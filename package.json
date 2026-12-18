@@ -15,7 +15,8 @@
     "test:int": "node scripts/tasks.mjs test:int --concurrency=1",
     "lint": "biome check .",
     "fix": "biome check --write .",
-    "ci": "pnpm lint && pnpm typecheck && pnpm test"
+    "arch": "depcruise --config .dependency-cruiser.cjs apps modules packages scenarios && node scripts/fitness/check-modules.mjs && node scripts/fitness/check-context-map.mjs",
+    "ci": "pnpm lint && pnpm arch && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",

@@ -1,0 +1,7 @@
+# Normalise line endings to LF in the repo regardless of core.autocrlf.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary

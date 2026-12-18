@@ -1,0 +1,16 @@
+node_modules/
+.turbo/
+.next/
+dist/
+coverage/
+reports/
+.stryker-tmp/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+data/
+*.log
+.DS_Store
+infra/terraform/.terraform/
+infra/terraform/*.tfstate*

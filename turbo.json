@@ -1,0 +1,32 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "ui": "stream",
+  "concurrency": "3",
+  "globalDependencies": ["tsconfig.base.json", "vitest.shared.ts"],
+  "tasks": {
+    "typecheck": {
+      "dependsOn": ["^typecheck"],
+      "inputs": ["src/**", "test/**", "scripts/**", "tsconfig.json", "package.json"],
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["^typecheck"],
+      "inputs": ["src/**", "test/**", "schemas/**", "package.json"],
+      "outputs": []
+    },
+    "test:int": {
+      "dependsOn": ["^typecheck"],
+      "inputs": ["src/**", "test/**", "migrations/**", "package.json"],
+      "outputs": [],
+      "cache": false
+    },
+    "build": {
+      "dependsOn": ["^typecheck"],
+      "outputs": [".next/**", "!.next/cache/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    }
+  }
+}

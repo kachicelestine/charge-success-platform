@@ -1,0 +1,29 @@
+{
+  "name": "charge-success-platform",
+  "version": "0.0.0",
+  "private": true,
+  "description": "OCPP gateway and analytics pipeline that measures first-time charge success next to uptime. All data is simulated.",
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=26.15.1 <27",
+    "pnpm": ">=12.25.1"
+  },
+  "scripts": {
+    "typecheck": "node scripts/tasks.mjs typecheck",
+    "test": "node scripts/tasks.mjs test",
+    "test:int": "node scripts/tasks.mjs test:int --concurrency=1",
+    "lint": "biome check .",
+    "fix": "biome check --write .",
+    "ci": "pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@types/node": "catalog:",
+    "dependency-cruiser": "catalog:",
+    "fast-check": "catalog:",
+    "turbo": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

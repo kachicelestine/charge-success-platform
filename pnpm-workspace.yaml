@@ -1,0 +1,20 @@
+packages:
+  - apps/*
+  - modules/*
+  - packages/*
+  - scenarios
+
+# Supply chain: never install a version younger than 24 hours,
+# pin exact versions, and run no dependency lifecycle scripts unless approved in allowBuilds.
+minimumReleaseAge: 1440
+saveExact: true
+strictPeerDependencies: false
+# One version per dependency across the monorepo. Packages reference "catalog:".
+catalog:
+  "@biomejs/biome": 2.6.11
+  "@types/node": 26.6.12
+  dependency-cruiser: 18.9.1
+  fast-check: 5.0.1
+  turbo: 2.11.17
+  typescript: 7.1.2
+  vitest: 5.1.2

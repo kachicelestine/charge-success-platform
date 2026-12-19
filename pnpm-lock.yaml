@@ -312,6 +312,31 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1))
 
+  packages/testing:
+    dependencies:
+      '@csp/event-contracts':
+        specifier: workspace:*
+        version: link:../event-contracts
+      '@csp/ocpp-protocol':
+        specifier: workspace:*
+        version: link:../ocpp-protocol
+      '@csp/platform':
+        specifier: workspace:*
+        version: link:../platform
+      '@csp/shared-kernel':
+        specifier: workspace:*
+        version: link:../shared-kernel
+      '@testcontainers/postgresql':
+        specifier: 'catalog:'
+        version: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
+      fast-check:
+        specifier: 'catalog:'
+        version: 5.0.1
+    devDependencies:
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1))
+
 packages:
 
   '@balena/dockerignore@1.0.2':

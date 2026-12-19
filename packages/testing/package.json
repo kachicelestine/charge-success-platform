@@ -1,0 +1,26 @@
+{
+  "name": "@csp/testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test kit: Given-When-Then specs, reference CSMS, virtual chargers (1.6 / 2.0.1), offline mirror recorder, chaos arbitraries. Subpath ./postgres starts a migrated Testcontainers Postgres.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./postgres": "./src/postgres.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --config ../../vitest.shared.ts"
+  },
+  "dependencies": {
+    "@csp/event-contracts": "workspace:*",
+    "@csp/ocpp-protocol": "workspace:*",
+    "@csp/platform": "workspace:*",
+    "@csp/shared-kernel": "workspace:*",
+    "@testcontainers/postgresql": "catalog:",
+    "fast-check": "catalog:"
+  },
+  "devDependencies": {
+    "vitest": "catalog:"
+  }
+}

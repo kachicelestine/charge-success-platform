@@ -1,0 +1,26 @@
+{
+  "name": "@csp/platform",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Driver plumbing shared by composition roots: typed config, logging, metrics, Postgres (transactions, migrations, outbox relay), Kafka. No business rules.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --config ../../vitest.shared.ts",
+    "test:int": "vitest run --config ../../vitest.integration.ts"
+  },
+  "dependencies": {
+    "@confluentinc/kafka-javascript": "catalog:",
+    "@csp/shared-kernel": "workspace:*",
+    "pg": "catalog:",
+    "pino": "catalog:"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "catalog:",
+    "@types/pg": "catalog:",
+    "vitest": "catalog:"
+  }
+}

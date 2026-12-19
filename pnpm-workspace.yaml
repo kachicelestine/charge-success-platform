@@ -12,10 +12,23 @@ strictPeerDependencies: false
 # One version per dependency across the monorepo. Packages reference "catalog:".
 catalog:
   "@biomejs/biome": 2.6.11
+  "@confluentinc/kafka-javascript": 1.11.1
+  "@testcontainers/kafka": 12.2.3
+  "@testcontainers/postgresql": 12.2.3
   "@types/node": 26.6.12
+  "@types/pg": 8.23.1
   ajv: 8.20.0
   dependency-cruiser: 18.9.1
   fast-check: 5.0.1
+  pg: 8.23.1
+  pino: 10.4.0
+  testcontainers: 12.2.3
   turbo: 2.11.17
   typescript: 7.1.2
   vitest: 5.1.2
+# Reviewed build scripts. All denied: none is needed to build or test.
+allowBuilds:
+  "@confluentinc/kafka-javascript": false
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

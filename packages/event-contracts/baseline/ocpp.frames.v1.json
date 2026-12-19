@@ -1,0 +1,151 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.csp.dev/ocpp-frames.v1.json",
+  "title": "ocpp.frames.v1",
+  "description": "One record per mirrored OCPP-J frame or connection event. `seq` is gap-free and monotonic per connection; consumers drop replays with a high-water mark.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "connectionId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "const": "Frame"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["ChargerToCsms", "CsmsToCharger"]
+        },
+        "raw": {
+          "type": "string"
+        }
+      },
+      "required": ["v", "chargerId", "connectionId", "seq", "at", "kind", "direction", "raw"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "connectionId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "const": "ConnectionOpened"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "remoteAddress": {
+          "type": "string"
+        }
+      },
+      "required": ["v", "chargerId", "connectionId", "seq", "at", "kind", "protocol"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "connectionId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "const": "ConnectionClosed"
+        },
+        "code": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "initiator": {
+          "type": "string",
+          "enum": ["Charger", "Csms", "Gateway"]
+        }
+      },
+      "required": ["v", "chargerId", "connectionId", "seq", "at", "kind", "code", "reason", "initiator"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "connectionId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "const": "MirrorGap"
+        },
+        "fromSeq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "toSeq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": ["v", "chargerId", "connectionId", "seq", "at", "kind", "fromSeq", "toSeq", "reason"],
+      "additionalProperties": true
+    }
+  ],
+  "x-extensible": true
+}

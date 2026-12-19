@@ -1,0 +1,167 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.csp.dev/sessions.v1.json",
+  "title": "sessions.v1",
+  "description": "Energy-delivery sessions. Delivered energy never decreases; a session ends exactly once.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "SessionStarted"
+        },
+        "session": {
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string"
+            },
+            "chargerId": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "connectorId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "transactionRef": {
+              "type": "string"
+            },
+            "attemptIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "endedAt": {
+              "type": ["string", "null"],
+              "format": "date-time"
+            },
+            "energyWh": {
+              "type": "number"
+            },
+            "endReason": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": [
+            "sessionId",
+            "chargerId",
+            "evseId",
+            "connectorId",
+            "transactionRef",
+            "attemptIds",
+            "startedAt",
+            "endedAt",
+            "energyWh",
+            "endReason"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "chargerId", "seq", "occurredAt", "type", "session"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "SessionEnded"
+        },
+        "session": {
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string"
+            },
+            "chargerId": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "connectorId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "transactionRef": {
+              "type": "string"
+            },
+            "attemptIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "endedAt": {
+              "type": ["string", "null"],
+              "format": "date-time"
+            },
+            "energyWh": {
+              "type": "number"
+            },
+            "endReason": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": [
+            "sessionId",
+            "chargerId",
+            "evseId",
+            "connectorId",
+            "transactionRef",
+            "attemptIds",
+            "startedAt",
+            "endedAt",
+            "energyWh",
+            "endReason"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "chargerId", "seq", "occurredAt", "type", "session"],
+      "additionalProperties": true
+    }
+  ],
+  "x-extensible": true
+}

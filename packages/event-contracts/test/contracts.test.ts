@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type AttemptEventV1,
+  type ChargerEventV1,
+  compareSchemas,
+  createContractValidator,
+  type JsonSchema,
+  type OcppFrameRecordV1,
+  type SessionEventV1,
+  TOPICS,
+} from '../src/index.ts';
+
+const v = createContractValidator();
+const at = '2026-01-05T08:00:00.000Z';
+const envelope = {
+  id: 'CP-1:1',
+  chargerId: 'CP-1',
+  seq: 1,
+  occurredAt: at,
+  receivedAt: at,
+  ocppVersion: '1.6',
+  offline: false,
+  source: { connectionId: 'c1', frameSeq: 3, messageId: 'm1', action: 'StatusNotification' },
+} as const;
+
+describe('conformance: TS types and JSON Schemas agree', () => {
+  it('accepts one of every frame record kind', () => {
+    const records: OcppFrameRecordV1[] = [
+      {
+        v: 1,
+        chargerId: 'CP-1',
+        connectionId: 'c1',
+        seq: 0,
+        at,
+        kind: 'ConnectionOpened',
+        protocol: 'ocpp1.6',
+      },
+      {
+        v: 1,
+        chargerId: 'CP-1',
+        connectionId: 'c1',
+        seq: 1,
+        at,
+        kind: 'Frame',
+        direction: 'ChargerToCsms',
+        raw: '[2,"1","Heartbeat",{}]',
+      },
+      {
+        v: 1,
+        chargerId: 'CP-1',
+        connectionId: 'c1',
+        seq: 2,
+        at,
+        kind: 'MirrorGap',
+        fromSeq: 2,
+        toSeq: 9,
+        reason: 'WalFull',
+      },
+      {
+        v: 1,
+        chargerId: 'CP-1',
+        connectionId: 'c1',
+        seq: 10,
+        at,
+        kind: 'ConnectionClosed',
+        code: 1000,
+        reason: '',
+        initiator: 'Charger',
+      },
+    ];
+    for (const r of records) expect(v.check('ocpp.frames.v1', r)).toMatchObject({ ok: true });
+  });
+
+  it('accepts charger events and rejects a missing field', () => {
+    const e: ChargerEventV1 = {
+      ...envelope,
+      type: 'ConnectorStatusReported',
+      data: {
+        evseId: 1,
+        connectorId: 1,
+        availability: 'Occupied',
+        phase: 'Preparing',
+        errorCode: null,
+        vendorErrorCode: null,
+        info: null,
+      },
+    };
+    expect(v.check('charger-events.v1', e)).toMatchObject({ ok: true });
+    const { connectorId: _, ...broken } = e.data;
+    expect(v.check('charger-events.v1', { ...e, data: broken }).ok).toBe(false);
+  });
+
+  it('accepts attempt and session events', () => {
+    const a: AttemptEventV1 = {
+      id: 'CP-1:a:1',
+      chargerId: 'CP-1',
+      seq: 1,
+      occurredAt: at,
+      type: 'AttemptFailed',
+      attempt: {
+        attemptId: 'CP-1#a1',
+        chargerId: 'CP-1',
+        evseId: 1,
+        connectorId: 1,
+        startedAt: at,
+        trigger: 'PlugIn',
+        first: true,
+        policyVersion: 'success-policy/v1',
+        tokenHash: null,
+        sessionId: null,
+        status: 'Failed',
+        decidedAt: at,
+        failureReason: 'AuthorizationRejected',
+        energyWh: 0,
+        chargingDurationMs: 0,
+        evidence: { chargerEventSeqs: [1, 2] },
+      },
+    };
+    const s: SessionEventV1 = {
+      id: 'CP-1:s:1',
+      chargerId: 'CP-1',
+      seq: 2,
+      occurredAt: at,
+      type: 'SessionStarted',
+      session: {
+        sessionId: 'CP-1#s1',
+        chargerId: 'CP-1',
+        evseId: 1,
+        connectorId: 1,
+        transactionRef: 'CP-1/7',
+        attemptIds: ['CP-1#a1'],
+        startedAt: at,
+        endedAt: null,
+        energyWh: 0,
+        endReason: null,
+      },
+    };
+    expect(v.check('attempts.v1', a)).toMatchObject({ ok: true });
+    expect(v.check('sessions.v1', s)).toMatchObject({ ok: true });
+  });
+});
+
+describe('compatibility checker', () => {
+  const base: JsonSchema = TOPICS['sessions.v1'];
+
+  it('finds no breaks against itself', () => {
+    expect(compareSchemas(base, base)).toEqual([]);
+  });
+
+  it('allows adding an optional property and an extensible variant', () => {
+    const after: JsonSchema = {
+      ...base,
+      oneOf: [
+        ...(base.oneOf ?? []),
+        { type: 'object', properties: { type: { const: 'SessionPaused' } }, required: [] },
+      ],
+    };
+    expect(compareSchemas(base, after)).toEqual([]);
+  });
+
+  it('flags removed properties, new required fields, type changes and closed enums', () => {
+    const before: JsonSchema = {
+      type: 'object',
+      properties: { a: { type: 'string' }, b: { type: 'integer' }, c: { type: 'string', enum: ['x'] } },
+      required: ['a'],
+    };
+    const after: JsonSchema = {
+      type: 'object',
+      properties: { a: { type: 'integer' }, c: { type: 'string', enum: ['x', 'y'] }, d: { type: 'string' } },
+      required: ['a', 'd'],
+    };
+    const rules = compareSchemas(before, after).map((b) => b.rule);
+    expect(rules).toContain('type changed: string → integer');
+    expect(rules).toContain('property removed: b');
+    expect(rules).toContain('property became required: d');
+    expect(rules).toContain('enum value added to a closed enum: y');
+  });
+});

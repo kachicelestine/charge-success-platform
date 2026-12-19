@@ -1,0 +1,354 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.csp.dev/attempts.v1.json",
+  "title": "attempts.v1",
+  "description": "Attempt lifecycle facts. Every event carries the full attempt snapshot (event-carried state transfer).",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "AttemptStarted"
+        },
+        "attempt": {
+          "type": "object",
+          "properties": {
+            "attemptId": {
+              "type": "string"
+            },
+            "chargerId": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "connectorId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "trigger": {
+              "type": "string",
+              "enum": ["PlugIn", "Authorize", "RemoteStart", "TransactionStart"],
+              "x-extensible": true
+            },
+            "first": {
+              "type": "boolean"
+            },
+            "policyVersion": {
+              "type": "string"
+            },
+            "tokenHash": {
+              "type": ["string", "null"]
+            },
+            "sessionId": {
+              "type": ["string", "null"]
+            },
+            "status": {
+              "type": "string",
+              "enum": ["Open", "Succeeded", "Failed"]
+            },
+            "decidedAt": {
+              "type": ["string", "null"],
+              "format": "date-time"
+            },
+            "failureReason": {
+              "type": ["string", "null"]
+            },
+            "energyWh": {
+              "type": "number"
+            },
+            "chargingDurationMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "chargerEventSeqs": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "required": ["chargerEventSeqs"],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "attemptId",
+            "chargerId",
+            "evseId",
+            "connectorId",
+            "startedAt",
+            "trigger",
+            "first",
+            "policyVersion",
+            "tokenHash",
+            "sessionId",
+            "status",
+            "decidedAt",
+            "failureReason",
+            "energyWh",
+            "chargingDurationMs",
+            "evidence"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "chargerId", "seq", "occurredAt", "type", "attempt"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "AttemptSucceeded"
+        },
+        "attempt": {
+          "type": "object",
+          "properties": {
+            "attemptId": {
+              "type": "string"
+            },
+            "chargerId": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "connectorId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "trigger": {
+              "type": "string",
+              "enum": ["PlugIn", "Authorize", "RemoteStart", "TransactionStart"],
+              "x-extensible": true
+            },
+            "first": {
+              "type": "boolean"
+            },
+            "policyVersion": {
+              "type": "string"
+            },
+            "tokenHash": {
+              "type": ["string", "null"]
+            },
+            "sessionId": {
+              "type": ["string", "null"]
+            },
+            "status": {
+              "type": "string",
+              "enum": ["Open", "Succeeded", "Failed"]
+            },
+            "decidedAt": {
+              "type": ["string", "null"],
+              "format": "date-time"
+            },
+            "failureReason": {
+              "type": ["string", "null"]
+            },
+            "energyWh": {
+              "type": "number"
+            },
+            "chargingDurationMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "chargerEventSeqs": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "required": ["chargerEventSeqs"],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "attemptId",
+            "chargerId",
+            "evseId",
+            "connectorId",
+            "startedAt",
+            "trigger",
+            "first",
+            "policyVersion",
+            "tokenHash",
+            "sessionId",
+            "status",
+            "decidedAt",
+            "failureReason",
+            "energyWh",
+            "chargingDurationMs",
+            "evidence"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "chargerId", "seq", "occurredAt", "type", "attempt"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "AttemptFailed"
+        },
+        "attempt": {
+          "type": "object",
+          "properties": {
+            "attemptId": {
+              "type": "string"
+            },
+            "chargerId": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "connectorId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "trigger": {
+              "type": "string",
+              "enum": ["PlugIn", "Authorize", "RemoteStart", "TransactionStart"],
+              "x-extensible": true
+            },
+            "first": {
+              "type": "boolean"
+            },
+            "policyVersion": {
+              "type": "string"
+            },
+            "tokenHash": {
+              "type": ["string", "null"]
+            },
+            "sessionId": {
+              "type": ["string", "null"]
+            },
+            "status": {
+              "type": "string",
+              "enum": ["Open", "Succeeded", "Failed"]
+            },
+            "decidedAt": {
+              "type": ["string", "null"],
+              "format": "date-time"
+            },
+            "failureReason": {
+              "type": ["string", "null"]
+            },
+            "energyWh": {
+              "type": "number"
+            },
+            "chargingDurationMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "chargerEventSeqs": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "required": ["chargerEventSeqs"],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "attemptId",
+            "chargerId",
+            "evseId",
+            "connectorId",
+            "startedAt",
+            "trigger",
+            "first",
+            "policyVersion",
+            "tokenHash",
+            "sessionId",
+            "status",
+            "decidedAt",
+            "failureReason",
+            "energyWh",
+            "chargingDurationMs",
+            "evidence"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "chargerId", "seq", "occurredAt", "type", "attempt"],
+      "additionalProperties": true
+    }
+  ],
+  "x-extensible": true
+}

@@ -16,7 +16,8 @@
     "lint": "biome check .",
     "fix": "biome check --write .",
     "arch": "depcruise --config .dependency-cruiser.cjs apps modules packages scenarios && node scripts/fitness/check-modules.mjs && node scripts/fitness/check-context-map.mjs",
-    "ci": "pnpm lint && pnpm arch && pnpm typecheck && pnpm test"
+    "contracts:check": "node packages/event-contracts/scripts/check-compat.ts",
+    "ci": "pnpm lint && pnpm arch && pnpm contracts:check && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",

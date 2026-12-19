@@ -1,0 +1,68 @@
+asyncapi: 3.0.0
+info:
+  title: Charge Success Platform events
+  version: 1.0.0
+  description: |
+    Published Language of the Charge Success Platform. Every topic is keyed by chargerId, so all
+    events of one charger are totally ordered. Schemas live in src/schemas (TypeScript, the source of
+    truth) and baseline/ (released JSON snapshots). Consumers are tolerant readers: they ignore
+    unknown fields and unknown event types. All data in this project is simulated.
+  license:
+    name: Apache-2.0
+defaultContentType: application/json
+servers:
+  local:
+    host: localhost:10092
+    protocol: kafka
+    description: Local Kafka (compose project `csp`)
+channels:
+  ocppFrames:
+    address: ocpp.frames.v1
+    description: Raw OCPP-J frames and connection events mirrored by the gateway.
+    messages:
+      frameRecord:
+        payload:
+          $ref: './baseline/ocpp.frames.v1.json'
+  chargerEvents:
+    address: charger-events.v1
+    description: Canonical, OCPP-version-neutral charger events (ocpp-ingestion, Open Host Service).
+    messages:
+      chargerEvent:
+        payload:
+          $ref: './baseline/charger-events.v1.json'
+  attempts:
+    address: attempts.v1
+    description: Attempt lifecycle facts with full snapshots (charging-sessions).
+    messages:
+      attemptEvent:
+        payload:
+          $ref: './baseline/attempts.v1.json'
+  sessions:
+    address: sessions.v1
+    description: Energy-delivery sessions (charging-sessions).
+    messages:
+      sessionEvent:
+        payload:
+          $ref: './baseline/sessions.v1.json'
+operations:
+  gatewayMirrorsFrames:
+    action: send
+    channel: { $ref: '#/channels/ocppFrames' }
+  ingestionReadsFrames:
+    action: receive
+    channel: { $ref: '#/channels/ocppFrames' }
+  ingestionPublishesChargerEvents:
+    action: send
+    channel: { $ref: '#/channels/chargerEvents' }
+  sessionsReadChargerEvents:
+    action: receive
+    channel: { $ref: '#/channels/chargerEvents' }
+  healthReadsChargerEvents:
+    action: receive
+    channel: { $ref: '#/channels/chargerEvents' }
+  sessionsPublishAttempts:
+    action: send
+    channel: { $ref: '#/channels/attempts' }
+  sessionsPublishSessions:
+    action: send
+    channel: { $ref: '#/channels/sessions' }

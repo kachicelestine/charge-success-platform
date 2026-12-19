@@ -1,0 +1,1486 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.csp.dev/charger-events.v1.json",
+  "title": "charger-events.v1",
+  "description": "Canonical charger events produced by the ocpp-ingestion anti-corruption layer. `seq` is gap-free per charger. Consumers must ignore unknown `type` values and unknown fields.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "ChargerConnected"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "protocol": {
+              "type": "string"
+            }
+          },
+          "required": ["protocol"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "ChargerDisconnected"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "integer"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": ["code", "reason"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "ChargerBooted"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "vendor": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "firmwareVersion": {
+              "type": ["string", "null"]
+            },
+            "reason": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["vendor", "model", "firmwareVersion", "reason"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "HeartbeatObserved"
+        },
+        "data": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "ConnectorStatusReported"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "evseId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "connectorId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "availability": {
+              "type": "string",
+              "enum": ["Available", "Occupied", "Reserved", "Unavailable", "Faulted"]
+            },
+            "phase": {
+              "type": ["string", "null"],
+              "enum": ["Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing", null]
+            },
+            "errorCode": {
+              "type": ["string", "null"]
+            },
+            "vendorErrorCode": {
+              "type": ["string", "null"]
+            },
+            "info": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": [
+            "evseId",
+            "connectorId",
+            "availability",
+            "phase",
+            "errorCode",
+            "vendorErrorCode",
+            "info"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "AuthorizationResolved"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "evseId": {
+              "type": ["integer", "null"]
+            },
+            "tokenHash": {
+              "type": "string"
+            },
+            "accepted": {
+              "type": "boolean"
+            },
+            "status": {
+              "type": "string"
+            },
+            "via": {
+              "type": "string",
+              "enum": ["Authorize", "StartTransaction", "TransactionEvent"],
+              "x-extensible": true
+            }
+          },
+          "required": ["evseId", "tokenHash", "accepted", "status", "via"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "RemoteStartRequested"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "evseId": {
+              "type": ["integer", "null"]
+            },
+            "tokenHash": {
+              "type": "string"
+            },
+            "accepted": {
+              "type": "boolean"
+            }
+          },
+          "required": ["evseId", "tokenHash", "accepted"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "RemoteCommandIssued"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "enum": ["Reset", "UnlockConnector", "ChangeAvailability", "RemoteStop"],
+              "x-extensible": true
+            },
+            "evseId": {
+              "type": ["integer", "null"]
+            },
+            "accepted": {
+              "type": "boolean"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": ["command", "evseId", "accepted", "status"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "TransactionStarted"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "transactionRef": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "connectorId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "meterStartWh": {
+              "type": ["number", "null"]
+            },
+            "tokenHash": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["transactionRef", "evseId", "connectorId", "meterStartWh", "tokenHash"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "ChargingStateChanged"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "transactionRef": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": ["integer", "null"]
+            },
+            "state": {
+              "type": "string",
+              "enum": ["Charging", "EVConnected", "SuspendedEV", "SuspendedEVSE", "Idle"]
+            }
+          },
+          "required": ["transactionRef", "evseId", "state"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "MeterSampled"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "evseId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "connectorId": {
+              "type": ["integer", "null"]
+            },
+            "transactionRef": {
+              "type": ["string", "null"]
+            },
+            "energyWh": {
+              "type": ["number", "null"]
+            },
+            "powerW": {
+              "type": ["number", "null"]
+            },
+            "voltageV": {
+              "type": ["number", "null"]
+            },
+            "socPercent": {
+              "type": ["number", "null"]
+            }
+          },
+          "required": [
+            "evseId",
+            "connectorId",
+            "transactionRef",
+            "energyWh",
+            "powerW",
+            "voltageV",
+            "socPercent"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "TransactionEnded"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "transactionRef": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": ["integer", "null"]
+            },
+            "meterStopWh": {
+              "type": ["number", "null"]
+            },
+            "stopReason": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["transactionRef", "evseId", "meterStopWh", "stopReason"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "DeviceEventReported"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "evseId": {
+              "type": ["integer", "null"]
+            },
+            "component": {
+              "type": "string"
+            },
+            "variable": {
+              "type": "string"
+            },
+            "actualValue": {
+              "type": "string"
+            },
+            "techCode": {
+              "type": ["string", "null"]
+            },
+            "cleared": {
+              "type": "boolean"
+            }
+          },
+          "required": ["evseId", "component", "variable", "actualValue", "techCode", "cleared"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "OcppCallFailed"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "direction": {
+              "type": "string",
+              "enum": ["ChargerToCsms", "CsmsToCharger"]
+            },
+            "errorCode": {
+              "type": "string"
+            }
+          },
+          "required": ["action", "direction", "errorCode"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "OcppCallTimedOut"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "direction": {
+              "type": "string",
+              "enum": ["ChargerToCsms", "CsmsToCharger"]
+            }
+          },
+          "required": ["action", "direction"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "SequenceGapDetected"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "transactionRef": {
+              "type": "string"
+            },
+            "expectedSeqNo": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "receivedSeqNo": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": ["transactionRef", "expectedSeqNo", "receivedSeqNo"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "receivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ocppVersion": {
+          "type": "string",
+          "enum": ["1.6", "2.0.1", "2.1"],
+          "x-extensible": true
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "frameSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "messageId": {
+              "type": ["string", "null"]
+            },
+            "action": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["connectionId", "frameSeq", "messageId", "action"],
+          "additionalProperties": true
+        },
+        "type": {
+          "const": "MirrorGapDetected"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "fromSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toSeq": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": ["connectionId", "fromSeq", "toSeq"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "seq",
+        "occurredAt",
+        "receivedAt",
+        "ocppVersion",
+        "offline",
+        "source",
+        "type",
+        "data"
+      ],
+      "additionalProperties": true
+    }
+  ],
+  "x-extensible": true
+}

@@ -1,0 +1,28 @@
+# One owner today. The file is laid out per bounded context so ownership can split as the team
+# grows without restructuring (the shared kernel needs every context owner).
+*                              @kachicelestine
+
+# Core domains
+/modules/charging-sessions/    @kachicelestine
+/modules/charger-health/       @kachicelestine
+/modules/diagnostics/          @kachicelestine
+
+# Supporting contexts
+/modules/ocpp-ingestion/       @kachicelestine
+/modules/compliance/           @kachicelestine
+/modules/recovery/             @kachicelestine
+/modules/charger-identity/     @kachicelestine
+
+# Shared kernel and published language: changes affect every context
+/packages/shared-kernel/       @kachicelestine
+/packages/event-contracts/     @kachicelestine
+
+# In the charging path: strictest review
+/apps/gateway/                 @kachicelestine
+
+# Decisions, specs and supply chain
+/docs/adr/                     @kachicelestine
+/docs/specs/                   @kachicelestine
+/infra/                        @kachicelestine
+/.github/                      @kachicelestine
+/pnpm-workspace.yaml           @kachicelestine

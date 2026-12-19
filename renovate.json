@@ -1,0 +1,41 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates (ADR 0010). Same 24 h release-age gate as pnpm's minimumReleaseAge; digests and action SHAs stay pinned; one PR per group, weekly.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "docker:pinDigests"],
+  "timezone": "Africa/Lagos",
+  "schedule": ["before 6am on monday"],
+  "minimumReleaseAge": "1 day",
+  "rangeStrategy": "pin",
+  "prConcurrentLimit": 5,
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "Toolchain moves together: Node, pnpm and TypeScript change the build for every package.",
+      "matchPackageNames": ["node", "pnpm", "typescript", "@typescript/native-preview"],
+      "groupName": "toolchain"
+    },
+    {
+      "description": "The Kafka client ships a native addon pinned by sha256 in infra/docker/native-binaries.json; a bump must re-pin it (ADR 0004).",
+      "matchPackageNames": ["@confluentinc/kafka-javascript"],
+      "prBodyNotes": [
+        "Re-pin `infra/docker/native-binaries.json` (URL, Node ABI, sha256 per arch) from the GitHub release's asset digests before merging."
+      ]
+    },
+    {
+      "description": "Infrastructure images in Compose: one PR, reviewed together.",
+      "matchManagers": ["docker-compose", "dockerfile"],
+      "groupName": "container images"
+    },
+    {
+      "description": "CI actions: grouped, digest-pinned.",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    },
+    {
+      "description": "Test-only tooling can auto-merge on green CI after the release-age gate.",
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["patch"],
+      "automerge": true
+    }
+  ]
+}

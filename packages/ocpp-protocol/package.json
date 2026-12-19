@@ -1,0 +1,22 @@
+{
+  "name": "@csp/ocpp-protocol",
+  "version": "0.0.0",
+  "private": true,
+  "description": "OCPP-J protocol library: framing, subprotocols, message types and JSON Schema validation. Protocol only, no domain logic.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --config ../../vitest.shared.ts"
+  },
+  "dependencies": {
+    "@csp/shared-kernel": "workspace:*",
+    "ajv": "catalog:"
+  },
+  "devDependencies": {
+    "fast-check": "catalog:",
+    "vitest": "catalog:"
+  }
+}

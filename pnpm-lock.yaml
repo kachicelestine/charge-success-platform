@@ -198,6 +198,9 @@ catalogs:
     '@types/pg':
       specifier: 8.23.1
       version: 8.23.1
+    '@types/ws':
+      specifier: 8.18.2
+      version: 8.18.2
     ajv:
       specifier: 8.20.0
       version: 8.20.0
@@ -222,6 +225,9 @@ catalogs:
     vitest:
       specifier: 5.1.2
       version: 5.1.2
+    ws:
+      specifier: 8.23.4
+      version: 8.23.4
 
 importers:
 
@@ -408,6 +414,40 @@ importers:
         specifier: 'catalog:'
         version: 5.0.1
     devDependencies:
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1))
+
+  scenarios:
+    dependencies:
+      '@csp/charger-health':
+        specifier: workspace:*
+        version: link:../modules/charger-health
+      '@csp/charging-sessions':
+        specifier: workspace:*
+        version: link:../modules/charging-sessions
+      '@csp/event-contracts':
+        specifier: workspace:*
+        version: link:../packages/event-contracts
+      '@csp/ocpp-ingestion':
+        specifier: workspace:*
+        version: link:../modules/ocpp-ingestion
+      '@csp/platform':
+        specifier: workspace:*
+        version: link:../packages/platform
+      '@csp/shared-kernel':
+        specifier: workspace:*
+        version: link:../packages/shared-kernel
+      '@csp/testing':
+        specifier: workspace:*
+        version: link:../packages/testing
+      ws:
+        specifier: 'catalog:'
+        version: 8.23.4
+    devDependencies:
+      '@types/ws':
+        specifier: 'catalog:'
+        version: 8.18.2
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1))
@@ -725,6 +765,9 @@ packages:
 
   '@types/ssh2@1.15.6':
     resolution: {integrity: sha512-oGdxhBqcRTwSTKFm+9EiKzkNVYRLEFkcW44lhguvBalGJbWfGnDt/ezwSUZc+SF9m9bMc3VyklNAtp7zICjS5w==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
@@ -1754,6 +1797,18 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   xtend@4.0.2:
     resolution: {integrity: sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ==}
     engines: {node: '>=0.4'}
@@ -2030,6 +2085,10 @@ snapshots:
   '@types/ssh2@1.15.6':
     dependencies:
       '@types/node': 18.19.130
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 26.6.12
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     optional: true
@@ -2945,6 +3004,8 @@ snapshots:
       strip-ansi: 6.0.1
 
   wrappy@1.0.2: {}
+
+  ws@8.23.4: {}
 
   xtend@4.0.2: {}
 

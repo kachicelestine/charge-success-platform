@@ -1,0 +1,113 @@
+import type { Rng } from '@csp/shared-kernel';
+import { seededRng } from '@csp/shared-kernel';
+import { type Behavior, type BehaviorContext, perform, type VirtualCharger } from '@csp/testing';
+import type { ScenarioSpec } from './spec.ts';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const SLOT = 30 * 60_000;
+/** Drivers arrive between 06:00 and 23:00 UTC, in 30-minute slots (one driver per slot). */
+const FIRST_SLOT = 6 * 2;
+const LAST_SLOT = 23 * 2;
+
+const pick = (rng: Rng, weights: Readonly<Partial<Record<Behavior, number>>>): Behavior => {
+  const entries = Object.entries(weights) as [Behavior, number][];
+  const total = entries.reduce((s, [, w]) => s + w, 0);
+  let r = rng.next() * total;
+  for (const [b, w] of entries) {
+    r -= w;
+    if (r < 0) return b;
+  }
+  return entries[entries.length - 1]?.[0] ?? 'success';
+};
+
+export type ChargerPlan = {
+  readonly chargerId: string;
+  readonly version: '1.6' | '2.0.1';
+  readonly seed: number;
+};
+
+/** Deterministic charger list for a scenario. */
+export const planFleet = (spec: ScenarioSpec): ChargerPlan[] => {
+  const rng = seededRng(spec.seed);
+  return Array.from({ length: spec.chargers }, (_, i) => ({
+    chargerId: `SIM-${String(i + 1).padStart(3, '0')}`,
+    version: rng.next() < spec.share201 ? '2.0.1' : '1.6',
+    seed: rng.int(1, 2 ** 31 - 1),
+  }));
+};
+
+/**
+ * Plays one charger through the whole scenario on a virtual charger (offline or live transport).
+ * Every random choice comes from the charger's own seeded RNG.
+ */
+export const playCharger = async (
+  spec: ScenarioSpec,
+  plan: ChargerPlan,
+  charger: VirtualCharger,
+): Promise<{ intents: number }> => {
+  const rng = seededRng(plan.seed);
+  const start = Date.parse(spec.start);
+  const evses = Array.from({ length: spec.evsesPerCharger }, (_, i) => i + 1);
+  const ctx = new Map<number, BehaviorContext>(
+    evses.map((e) => [e, { meterWh: rng.int(100_000, 900_000), n: 0 }]),
+  );
+  let intents = 0;
+
+  const moveTo = async (t: number) => {
+    // Clock-aligned readings every hour keep event time moving while nobody charges.
+    while (charger.clock.now() + HOUR <= t) {
+      charger.advance(HOUR);
+      for (const e of evses) await charger.clockAligned(e, ctx.get(e)?.meterWh ?? 0);
+    }
+    if (t > charger.clock.now()) charger.advance(t - charger.clock.now());
+  };
+
+  charger.clock.set(start as never);
+  await charger.connect();
+  await charger.boot();
+  for (const e of evses) await charger.status(e, 'Available');
+
+  for (let day = 0; day < spec.days; day++) {
+    const dayStart = start + day * DAY;
+    // A reported outage: the station says it is faulted for a few hours (no drivers then).
+    let outage: { from: number; to: number } | null = null;
+    if (day % 7 === 0 && rng.next() < spec.outage.weeklyProbability) {
+      const from = dayStart + rng.int(FIRST_SLOT, LAST_SLOT - 8) * SLOT;
+      outage = { from, to: from + rng.int(spec.outage.hours[0], spec.outage.hours[1]) * HOUR };
+    }
+    const drivers = rng.int(spec.driversPerDay[0], spec.driversPerDay[1]);
+    const slots = new Set<number>();
+    while (slots.size < drivers) slots.add(rng.int(FIRST_SLOT, LAST_SLOT - 1));
+    const events: { at: number; run: () => Promise<void> }[] = [...slots].map((slot) => {
+      const evse = evses[rng.int(0, evses.length - 1)] ?? 1;
+      const behavior = pick(rng, spec.behaviors);
+      return {
+        at: dayStart + slot * SLOT + rng.int(0, 10) * 60_000,
+        run: async () => {
+          intents += behavior === 'retryAfterRejection' ? 2 : 1;
+          await perform(charger, evse, behavior, ctx.get(evse) ?? { meterWh: 0, n: 0 });
+        },
+      };
+    });
+    if (outage) {
+      const o = outage;
+      events.push({
+        at: o.from,
+        run: async () => {
+          await charger.status(0, 'Faulted', { errorCode: 'PowerSwitchFailure' });
+          await moveTo(o.to);
+          await charger.status(0, 'Available');
+        },
+      });
+    }
+    events.sort((a, b) => a.at - b.at);
+    for (const ev of events) {
+      if (outage && ev.at > outage.from && ev.at < outage.to) continue; // drivers see a faulted station
+      await moveTo(ev.at);
+      await ev.run();
+    }
+  }
+  await moveTo(start + spec.days * DAY);
+  return { intents };
+};

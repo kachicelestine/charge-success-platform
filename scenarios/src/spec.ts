@@ -1,0 +1,23 @@
+import type { Behavior } from '@csp/testing';
+
+/**
+ * A fleet scenario. Everything is derived from `seed`, so a scenario is reproducible on any
+ * machine: same seed, same frames, same metrics. All data is simulated.
+ */
+export type ScenarioSpec = {
+  readonly name: string;
+  readonly description: string;
+  readonly seed: number;
+  readonly chargers: number;
+  readonly evsesPerCharger: number;
+  /** Share of chargers speaking OCPP 2.0.1; the rest speak 1.6J. */
+  readonly share201: number;
+  readonly start: string;
+  readonly days: number;
+  /** Drivers per charger per day: uniform in [min, max]. */
+  readonly driversPerDay: readonly [number, number];
+  /** Relative weights of driver behaviours (one behaviour = one driver intent). */
+  readonly behaviors: Readonly<Partial<Record<Behavior, number>>>;
+  /** Probability that a charger has a reported outage in a given week, and its length in hours. */
+  readonly outage: { readonly weeklyProbability: number; readonly hours: readonly [number, number] };
+};

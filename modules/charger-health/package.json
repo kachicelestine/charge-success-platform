@@ -1,0 +1,26 @@
+{
+  "name": "@csp/charger-health",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Core domain: charger-health truth — reported port uptime (NEVI formula), status-truth and power-quality signals.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --config ../../vitest.shared.ts",
+    "test:int": "vitest run --config ../../vitest.integration.ts"
+  },
+  "dependencies": {
+    "@csp/event-contracts": "workspace:*",
+    "@csp/platform": "workspace:*",
+    "@csp/shared-kernel": "workspace:*"
+  },
+  "devDependencies": {
+    "@csp/ocpp-ingestion": "workspace:*",
+    "@csp/testing": "workspace:*",
+    "fast-check": "catalog:",
+    "vitest": "catalog:"
+  }
+}

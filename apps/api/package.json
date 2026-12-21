@@ -1,0 +1,25 @@
+{
+  "name": "@csp/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Deployable: Fastify query API (OpenAPI 3.1) over the module read models.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run --config ../../vitest.shared.ts"
+  },
+  "dependencies": {
+    "@csp/charger-health": "workspace:*",
+    "@csp/charging-sessions": "workspace:*",
+    "@csp/platform": "workspace:*",
+    "@fastify/cors": "catalog:",
+    "@fastify/swagger": "catalog:",
+    "@fastify/swagger-ui": "catalog:",
+    "fastify": "catalog:"
+  },
+  "devDependencies": {
+    "@csp/scenarios": "workspace:*",
+    "vitest": "catalog:"
+  }
+}

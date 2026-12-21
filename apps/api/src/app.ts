@@ -1,0 +1,236 @@
+import type { HealthQueries } from '@csp/charger-health';
+import type { ChargingQueries } from '@csp/charging-sessions';
+import cors from '@fastify/cors';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import Fastify, { type FastifyInstance } from 'fastify';
+import * as s from './schemas.ts';
+
+export type ApiDeps = {
+  readonly charging: ChargingQueries;
+  readonly health: HealthQueries;
+  readonly ready: () => Promise<boolean>;
+  readonly defaultRange: { readonly from: string; readonly to: string };
+  readonly policies: Readonly<Record<string, string>>;
+  readonly corsOrigins: readonly string[];
+  readonly logger?: boolean;
+};
+
+const NOTICE = 'Simulated data. No real operator, charger or driver is represented.';
+const DAY_MS = 86_400_000;
+const MAX_DAYS = 400;
+
+type Range = { from: string; to: string };
+/** UTC days → the instant range the charging read model buckets by. */
+const instants = (r: Range) => ({ from: `${r.from}T00:00:00.000Z`, to: `${r.to}T00:00:00.000Z` });
+const days = (r: Range) => ({ fromDay: r.from, toDay: r.to });
+
+const badRange = (r: Range): string | null => {
+  const span = (Date.parse(r.to) - Date.parse(r.from)) / DAY_MS;
+  if (Number.isNaN(span)) return 'from and to must be real dates';
+  if (span <= 0) return 'to must be after from';
+  if (span > MAX_DAYS) return `range is limited to ${MAX_DAYS} days`;
+  return null;
+};
+
+/**
+ * The query API: a thin backend-for-frontend over two bounded contexts' public query use cases.
+ * It joins their answers by day or charger for display and owns no metric formula: every number
+ * comes from a context's domain function.
+ */
+export const buildApi = async (deps: ApiDeps): Promise<FastifyInstance> => {
+  const app = Fastify({ logger: deps.logger ?? false, ajv: { customOptions: { removeAdditional: false } } });
+  await app.register(cors, { origin: [...deps.corsOrigins] });
+  await app.register(swagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: {
+        title: 'Charge Success Platform API',
+        version: '1.0.0',
+        description: `First-time charge success next to reported uptime. ${NOTICE}`,
+      },
+      tags: [{ name: 'fleet' }, { name: 'chargers' }, { name: 'ops' }],
+    },
+  });
+  await app.register(swaggerUi, { routePrefix: '/docs' });
+
+  const guard = (r: Range) => {
+    const problem = badRange(r);
+    if (problem) throw Object.assign(new Error(problem), { statusCode: 400 });
+  };
+
+  app.get('/healthz', { schema: { tags: ['ops'], hide: true } }, async () => ({ ok: true }));
+  app.get('/readyz', { schema: { tags: ['ops'], hide: true } }, async (_req, reply) =>
+    (await deps.ready()) ? { ready: true } : reply.code(503).send({ ready: false }),
+  );
+
+  app.get('/v1/meta', { schema: { tags: ['ops'], response: { 200: s.metaResponse } } }, async () => ({
+    simulated: true,
+    notice: NOTICE,
+    defaultRange: deps.defaultRange,
+    policies: deps.policies,
+  }));
+
+  app.get<{ Querystring: Range }>(
+    '/v1/fleet/summary',
+    {
+      schema: {
+        tags: ['fleet'],
+        summary: 'FTCSR and attempt success next to reported uptime, for the whole fleet',
+        querystring: s.rangeQuery,
+        response: { 200: s.summaryResponse, 400: s.problem },
+      },
+    },
+    async (req) => {
+      guard(req.query);
+      const [attempts, uptime] = await Promise.all([
+        deps.charging.fleet(instants(req.query)),
+        deps.health.fleet(days(req.query)),
+      ]);
+      return {
+        simulated: true,
+        ...req.query,
+        ftcsr: attempts.ftcsr,
+        attemptSuccessRate: attempts.attemptSuccessRate,
+        uptimePct: uptime.uptimePct,
+        counts: attempts.counts,
+        portTime: uptime.time,
+      };
+    },
+  );
+
+  app.get<{ Querystring: Range }>(
+    '/v1/fleet/daily',
+    {
+      schema: {
+        tags: ['fleet'],
+        summary: 'The same metrics per UTC day',
+        querystring: s.rangeQuery,
+        response: { 200: s.dailyResponse, 400: s.problem },
+      },
+    },
+    async (req) => {
+      guard(req.query);
+      const [byDay, uptime] = await Promise.all([
+        deps.charging.byDay(instants(req.query)),
+        deps.health.byDay(days(req.query)),
+      ]);
+      const uptimeByDay = new Map(uptime.map((u) => [u.day, u.uptimePct]));
+      const allDays = [...new Set([...byDay.map((d) => d.day), ...uptime.map((u) => u.day)])].sort();
+      const charging = new Map(byDay.map((d) => [d.day, d]));
+      return {
+        simulated: true,
+        days: allDays.map((day) => {
+          const c = charging.get(day);
+          return {
+            day,
+            ftcsr: c?.ftcsr ?? null,
+            attemptSuccessRate: c?.attemptSuccessRate ?? null,
+            uptimePct: uptimeByDay.get(day) ?? null,
+            counts: c?.counts ?? { firstSucceeded: 0, firstFailed: 0, succeeded: 0, failed: 0, open: 0 },
+          };
+        }),
+      };
+    },
+  );
+
+  app.get<{ Querystring: Range & { firstOnly: boolean } }>(
+    '/v1/fleet/failures',
+    {
+      schema: {
+        tags: ['fleet'],
+        summary: 'Failed attempts by failure reason, most frequent first',
+        querystring: s.failuresQuery,
+        response: { 200: s.failuresResponse, 400: s.problem },
+      },
+    },
+    async (req) => {
+      guard(req.query);
+      const reasons = await deps.charging.failureReasons({
+        ...instants(req.query),
+        firstOnly: req.query.firstOnly,
+      });
+      return { simulated: true, reasons };
+    },
+  );
+
+  app.get<{ Querystring: Range }>(
+    '/v1/chargers',
+    {
+      schema: {
+        tags: ['chargers'],
+        summary: 'Per-charger metrics: where reported uptime and driver success disagree',
+        querystring: s.rangeQuery,
+        response: { 200: s.chargersResponse, 400: s.problem },
+      },
+    },
+    async (req) => {
+      guard(req.query);
+      const [charging, uptime] = await Promise.all([
+        deps.charging.byCharger(instants(req.query)),
+        deps.health.byCharger(days(req.query)),
+      ]);
+      const uptimeBy = new Map(uptime.map((u) => [u.chargerId, u.uptimePct]));
+      return {
+        simulated: true,
+        chargers: charging.map((c) => ({
+          chargerId: c.chargerId,
+          ftcsr: c.ftcsr,
+          attemptSuccessRate: c.attemptSuccessRate,
+          uptimePct: uptimeBy.get(c.chargerId) ?? null,
+          counts: c.counts,
+        })),
+      };
+    },
+  );
+
+  app.get<{
+    Params: { chargerId: string };
+    Querystring: Range & { status?: 'Open' | 'Succeeded' | 'Failed'; limit: number };
+  }>(
+    '/v1/chargers/:chargerId/attempts',
+    {
+      schema: {
+        tags: ['chargers'],
+        summary: 'Attempts at one charger, newest first, with the evidence that decided each',
+        params: {
+          type: 'object',
+          required: ['chargerId'],
+          properties: { chargerId: { type: 'string', maxLength: 48 } },
+        },
+        querystring: s.attemptsQuery,
+        response: { 200: s.attemptsResponse, 400: s.problem },
+      },
+    },
+    async (req) => {
+      guard(req.query);
+      const { status, limit } = req.query;
+      const attempts = await deps.charging.attempts({
+        ...instants(req.query),
+        chargerId: req.params.chargerId,
+        limit,
+        ...(status ? { status } : {}),
+      });
+      return { simulated: true, attempts };
+    },
+  );
+
+  app.get<{ Params: { chargerId: string } }>(
+    '/v1/chargers/:chargerId/ports',
+    {
+      schema: {
+        tags: ['chargers'],
+        summary: 'Current reported state of each port',
+        params: {
+          type: 'object',
+          required: ['chargerId'],
+          properties: { chargerId: { type: 'string', maxLength: 48 } },
+        },
+        response: { 200: s.portsResponse },
+      },
+    },
+    async (req) => ({ simulated: true, ports: await deps.health.portStates(req.params.chargerId) }),
+  );
+
+  return app;
+};

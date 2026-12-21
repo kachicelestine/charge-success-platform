@@ -18,6 +18,7 @@
     "arch": "depcruise --config .dependency-cruiser.cjs apps modules packages scenarios && node scripts/fitness/check-modules.mjs && node scripts/fitness/check-context-map.mjs",
     "contracts:check": "node packages/event-contracts/scripts/check-compat.ts",
     "demo:offline": "node scenarios/src/cli/offline.ts",
+    "doctor": "node scripts/doctor.mjs",
     "ci": "pnpm lint && pnpm arch && pnpm contracts:check && pnpm typecheck && pnpm test"
   },
   "devDependencies": {

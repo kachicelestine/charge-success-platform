@@ -1,0 +1,84 @@
+# Charge Success Platform — developer entry points. Works from Git Bash, WSL, macOS
+# and Linux. Every recipe is a single portable command line (node, pnpm, docker), no shell tricks.
+#   make bootstrap && make up && make demo
+
+PROFILES ?= core
+SCENARIO ?= smoke
+SEED     ?= 42
+COMPOSE  := cd infra/compose && docker compose $(foreach p,$(PROFILES),--profile $(p))
+
+.DEFAULT_GOAL := help
+.PHONY: help bootstrap doctor install up down stop reset logs logs-once ps top demo demo-offline \
+        test test-int typecheck lint fix arch contracts ci
+
+help: ## List targets
+	@node scripts/make-help.mjs Makefile
+
+bootstrap: ## Install every tool this project needs (pinned), then dependencies
+ifeq ($(OS),Windows_NT)
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1
+else
+	bash scripts/bootstrap.sh
+endif
+
+doctor: ## Check tool versions and Docker
+	node scripts/doctor.mjs
+
+install: ## Install workspace dependencies from the lockfile
+	pnpm install --frozen-lockfile
+
+up: ## Preflight (exclusive mode), then build and start PROFILES (default: core) and wait for health
+	node scripts/preflight.mjs
+	$(COMPOSE) up --detach --build --wait
+
+down: ## Stop and remove this project's containers (volumes kept)
+	$(COMPOSE) down
+
+stop: ## Stop containers without removing them
+	$(COMPOSE) stop
+
+reset: ## DESTRUCTIVE: remove containers AND volumes (Postgres, Kafka, WAL data)
+	$(COMPOSE) down --volumes
+
+logs: ## Follow logs
+	$(COMPOSE) logs --follow --tail=100
+
+logs-once: ## Print recent logs and exit (CI failure reports)
+	$(COMPOSE) logs --no-color --tail=200
+
+ps: ## Container status
+	$(COMPOSE) ps
+
+top: ## Live resource use per container (record ceilings in docs/capacity.md)
+	$(COMPOSE) stats --no-stream
+
+demo: ## Play SCENARIO (default smoke) through the live gateway, then verify completeness and equivalence
+	node scenarios/src/cli/live.ts $(SCENARIO) --seed=$(SEED)
+	node scenarios/src/cli/verify.ts $(SCENARIO) --seed=$(SEED)
+
+demo-offline: ## The same scenario through the real bounded contexts, in memory (no Docker)
+	node scenarios/src/cli/offline.ts $(SCENARIO) $(SEED)
+
+test: ## Unit, property and contract tests (in-memory)
+	pnpm test
+
+test-int: ## Integration tests against real Postgres (Testcontainers)
+	pnpm test:int
+
+typecheck: ## TypeScript 7 (native) per package
+	pnpm typecheck
+
+lint: ## Biome lint + format check
+	pnpm lint
+
+fix: ## Biome autofix
+	pnpm fix
+
+arch: ## Architecture fitness functions (dependency-cruiser, module READMEs, context map)
+	pnpm arch
+
+contracts: ## Event-contract backward-compatibility check against the baseline
+	pnpm contracts:check
+
+ci: ## The quality gate CI runs (lint, arch, contracts, typecheck, unit + property tests)
+	pnpm ci

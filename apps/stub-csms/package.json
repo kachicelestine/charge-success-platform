@@ -1,0 +1,20 @@
+{
+  "name": "@csp/stub-csms",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test double: a minimal accept-all CSMS (OCPP 1.6 / 2.0.1) with deterministic responses shared with the offline simulator.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@csp/ocpp-protocol": "workspace:*",
+    "@csp/platform": "workspace:*",
+    "@csp/testing": "workspace:*",
+    "ws": "catalog:"
+  },
+  "devDependencies": {
+    "@types/ws": "catalog:"
+  }
+}

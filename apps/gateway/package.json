@@ -1,0 +1,24 @@
+{
+  "name": "@csp/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Deployable: in-path, fail-open OCPP-J gateway. Mirrors every frame to a bounded local WAL and ships it to Kafka.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run --config ../../vitest.shared.ts"
+  },
+  "dependencies": {
+    "@csp/event-contracts": "workspace:*",
+    "@csp/ocpp-protocol": "workspace:*",
+    "@csp/platform": "workspace:*",
+    "@csp/shared-kernel": "workspace:*",
+    "ws": "catalog:"
+  },
+  "devDependencies": {
+    "@types/ws": "catalog:",
+    "fast-check": "catalog:",
+    "vitest": "catalog:"
+  }
+}

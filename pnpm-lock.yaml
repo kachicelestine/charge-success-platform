@@ -255,6 +255,34 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1))
 
+  apps/gateway:
+    dependencies:
+      '@csp/event-contracts':
+        specifier: workspace:*
+        version: link:../../packages/event-contracts
+      '@csp/ocpp-protocol':
+        specifier: workspace:*
+        version: link:../../packages/ocpp-protocol
+      '@csp/platform':
+        specifier: workspace:*
+        version: link:../../packages/platform
+      '@csp/shared-kernel':
+        specifier: workspace:*
+        version: link:../../packages/shared-kernel
+      ws:
+        specifier: 'catalog:'
+        version: 8.23.4
+    devDependencies:
+      '@types/ws':
+        specifier: 'catalog:'
+        version: 8.18.2
+      fast-check:
+        specifier: 'catalog:'
+        version: 5.0.1
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1))
+
   apps/stub-csms:
     dependencies:
       '@csp/ocpp-protocol':

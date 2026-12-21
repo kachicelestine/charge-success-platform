@@ -9,7 +9,7 @@ COMPOSE  := cd infra/compose && docker compose $(foreach p,$(PROFILES),--profile
 
 .DEFAULT_GOAL := help
 .PHONY: help bootstrap doctor install up down stop reset logs logs-once ps top demo demo-offline \
-        test test-int typecheck lint fix arch contracts ci
+        test test-int typecheck lint fix arch contracts verify
 
 help: ## List targets
 	@node scripts/make-help.mjs Makefile
@@ -80,5 +80,5 @@ arch: ## Architecture fitness functions (dependency-cruiser, module READMEs, con
 contracts: ## Event-contract backward-compatibility check against the baseline
 	pnpm contracts:check
 
-ci: ## The quality gate CI runs (lint, arch, contracts, typecheck, unit + property tests)
-	pnpm ci
+verify: ## The quality gate CI runs (lint, arch, contracts, typecheck, unit + property tests)
+	pnpm run verify

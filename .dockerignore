@@ -1,0 +1,15 @@
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/coverage
+**/reports
+.git
+.github
+.stryker-tmp
+data
+infra/terraform
+**/*.log
+.env
+.env.*
+!.env.example

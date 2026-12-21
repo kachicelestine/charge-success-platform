@@ -37,7 +37,9 @@ catalog:
   typescript: 7.1.2
   vitest: 5.1.2
   ws: 8.23.4
-# Reviewed build scripts. All denied: none is needed to build or test.
+# Reviewed build scripts. All denied (ADR 0010). The Kafka client's script would download its native
+# binary unpinned; images fetch it pinned by sha256 instead (ADR 0004). ssh2, cpu-features and
+# protobufjs are optional Testcontainers extras.
 allowBuilds:
   "@confluentinc/kafka-javascript": false
   cpu-features: false

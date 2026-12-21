@@ -1,0 +1,17 @@
+{
+  "$comment": "Prebuilt native addons, pinned by sha256 (ADR 0004, ADR 0010). pnpm install scripts stay off; infra/docker/fetch-native.mjs places these instead. Bumping Node or the package means re-pinning here: take the digests from the GitHub release API (assets[].digest).",
+  "binaries": [
+    {
+      "package": "@confluentinc/kafka-javascript",
+      "version": "1.11.1",
+      "nodeAbi": "147",
+      "url": "https://github.com/confluentinc/confluent-kafka-javascript/releases/download/v1.11.1/confluent-kafka-javascript-v1.11.1-node-v147-linux-glibc-{arch}.tar.gz",
+      "sha256": {
+        "x64": "8d279b6cee306baf878b8cfc8f91aacd98b53f272947904404ad93e5d7f2b8c9",
+        "arm64": "12703f9efc649abdb3a29f1ae57448942350049490a2c356d8f36642ffcb87fa"
+      },
+      "member": "Release/confluent-kafka-javascript.node",
+      "into": "build"
+    }
+  ]
+}

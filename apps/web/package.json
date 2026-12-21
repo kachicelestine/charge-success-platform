@@ -1,0 +1,24 @@
+{
+  "name": "@csp/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Deployable: Next.js dashboard — reported uptime next to first-time charge success, over the query API. Simulated data.",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "next": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "typescript": "catalog:"
+  }
+}

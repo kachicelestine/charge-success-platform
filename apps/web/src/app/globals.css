@@ -1,0 +1,86 @@
+/* Tokens follow the dataviz reference palette (light and dark are each selected, not flipped). */
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --text: #191919;
+  --text-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1);
+  --series-1: #257de0; /* reported uptime */
+  --series-2: #f47230; /* first-time charge success */
+  --bar: #257de0;
+  --notice-bg: #fff4d6;
+  --notice-ink: #5c4300;
+  --good: #006c10;
+  --critical: #dc3c3d;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --text: #efefef;
+    --text-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.1);
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --bar: #338ced;
+    --notice-bg: #3a2e05;
+    --notice-ink: #ffe08a;
+    --good: #53c556;
+    --critical: #eb6263;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font-size: 15px; line-height: 1.45; }
+a { color: inherit; }
+.notice { background: var(--notice-bg); color: var(--notice-ink); padding: 8px 24px; font-size: 13px; }
+.shell { max-width: 1180px; margin: 0 auto; padding: 24px; }
+header.top { display: flex; align-items: baseline; gap: 16px; margin-bottom: 4px; }
+header.top h1 { font-size: 20px; margin: 0; font-weight: 600; }
+header.top .sub { color: var(--text-2); font-size: 14px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0 20px; }
+.filters a, .filters button { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
+.filters a[aria-current='true'] { font-weight: 600; outline: 2px solid var(--text); outline-offset: -2px; }
+.filters input { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 14px; }
+.filters label { color: var(--text-2); font-size: 13px; }
+.kpis { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+.card h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+.card .desc { color: var(--text-2); font-size: 13px; margin: 0 0 12px; }
+.tile .label { color: var(--text-2); font-size: 13px; }
+.tile .value { font-size: 30px; font-weight: 600; margin-top: 4px; }
+.tile .note { color: var(--text-2); font-size: 12px; margin-top: 2px; }
+.tile.hero .value { font-size: 56px; line-height: 1.05; }
+.tile.hero .compare { font-size: 14px; color: var(--text-2); margin-top: 6px; }
+.grid2 { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; margin-bottom: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; color: var(--text-2); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+td { padding: 7px 8px; border-bottom: 1px solid var(--grid); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+details.tableview { margin-top: 8px; font-size: 13px; }
+details.tableview summary { color: var(--text-2); cursor: pointer; }
+.legend { display: flex; gap: 16px; color: var(--text-2); font-size: 13px; margin-bottom: 6px; }
+.legend .key { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; border-radius: 1px; }
+.tooltip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); white-space: nowrap; z-index: 2; }
+.tooltip .row { display: flex; align-items: center; gap: 8px; }
+.tooltip .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tooltip .n { color: var(--text-2); }
+.status { font-size: 13px; }
+.status.ok::before { content: '✓ '; color: var(--good); }
+.status.bad::before { content: '✕ '; color: var(--critical); }
+.status.open::before { content: '… '; }
+.error { border-left: 3px solid var(--critical); padding: 12px 16px; background: var(--surface); }
+.muted { color: var(--text-2); }
+code { font-size: 12px; }
+@media (max-width: 860px) {
+  .kpis, .grid2 { grid-template-columns: 1fr; }
+}
+@media (forced-colors: active) {
+  .legend .key { forced-color-adjust: none; }
+}

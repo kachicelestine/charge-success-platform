@@ -1,0 +1,133 @@
+import type { OcppFrameRecordV1 } from '@csp/event-contracts';
+
+/**
+ * Verifying a live run against evidence, not against a second simulation.
+ *
+ * A live run compresses simulated days into seconds, so the gateway's receive clock can't date
+ * timestamp-less messages (Authorize, in OCPP 1.6 and 2.0.1) the way the simulation did. Comparing the live
+ * stack with the faithful simulation therefore mixes two questions. They are checked apart:
+ *
+ *  1. Completeness: every record the gateway mirrored reached the evidence store exactly once,
+ *     and every CALL each charger sent is among them.
+ *  2. Equivalence: replaying that evidence, with the gateway's own receive times, through the
+ *     in-memory domain gives exactly what the distributed stack (WAL → Kafka → pipeline → outbox →
+ *     Postgres read models) published, attempt by attempt.
+ *
+ * Timing fidelity against the faithful simulation is then reported, and explained, separately.
+ */
+
+/** A row of `ingestion.frames`: the evidence the pipeline stores for every mirrored record. */
+export type EvidenceRow = {
+  readonly charger_id: string;
+  readonly connection_id: string;
+  readonly seq: number;
+  readonly received_at: string;
+  readonly kind: string;
+  readonly direction: string | null;
+  readonly raw: string | null;
+  readonly detail: Record<string, unknown>;
+};
+
+/** What the live driver did, per charger, written by `cli/live.ts`. */
+export type LiveManifest = {
+  readonly scenario: string;
+  readonly seed: number;
+  readonly chargers: readonly {
+    readonly chargerId: string;
+    readonly version: string;
+    readonly connections: number;
+    readonly callsSent: number;
+  }[];
+};
+
+/** Code-point order: deterministic everywhere, unlike locale collation. */
+const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const str = (v: unknown, fallback: string): string => (typeof v === 'string' ? v : fallback);
+const num = (v: unknown, fallback: number): number => (typeof v === 'number' ? v : fallback);
+
+/** Evidence rows back into `ocpp.frames.v1` records, in the order the gateway mirrored them. */
+export const toFrameRecords = (rows: readonly EvidenceRow[]): OcppFrameRecordV1[] =>
+  [...rows]
+    .sort(
+      (a, b) =>
+        byCode(a.charger_id, b.charger_id) ||
+        Date.parse(a.received_at) - Date.parse(b.received_at) ||
+        byCode(a.connection_id, b.connection_id) ||
+        a.seq - b.seq,
+    )
+    .map((r): OcppFrameRecordV1 => {
+      const common = {
+        v: 1,
+        chargerId: r.charger_id,
+        connectionId: r.connection_id,
+        seq: r.seq,
+        at: r.received_at,
+      } as const;
+      switch (r.kind) {
+        case 'Frame':
+          return {
+            ...common,
+            kind: 'Frame',
+            direction: r.direction === 'CsmsToCharger' ? 'CsmsToCharger' : 'ChargerToCsms',
+            raw: r.raw ?? '',
+          };
+        case 'ConnectionOpened':
+          return { ...common, kind: 'ConnectionOpened', protocol: str(r.detail['subprotocol'], 'ocpp1.6') };
+        case 'ConnectionClosed':
+          // The initiator is not part of the evidence and does not affect processing.
+          return {
+            ...common,
+            kind: 'ConnectionClosed',
+            code: num(r.detail['code'], 1006),
+            reason: str(r.detail['reason'], ''),
+            initiator: 'Gateway',
+          };
+        default:
+          return {
+            ...common,
+            kind: 'MirrorGap',
+            fromSeq: num(r.detail['fromSeq'], 0),
+            toSeq: num(r.detail['toSeq'], 0),
+            reason: 'NotRecorded',
+          };
+      }
+    });
+
+const isCall = (r: EvidenceRow): boolean => {
+  if (r.kind !== 'Frame' || r.direction !== 'ChargerToCsms' || r.raw === null) return false;
+  try {
+    const frame: unknown = JSON.parse(r.raw);
+    return Array.isArray(frame) && frame[0] === 2;
+  } catch {
+    return false;
+  }
+};
+
+/** Problems with the evidence of a live run; empty when it is complete. */
+export const checkCompleteness = (rows: readonly EvidenceRow[], manifest: LiveManifest): string[] => {
+  const problems: string[] = [];
+  for (const c of manifest.chargers) {
+    const mine = rows.filter((r) => r.charger_id === c.chargerId);
+    const calls = mine.filter(isCall).length;
+    if (calls !== c.callsSent) problems.push(`${c.chargerId}: sent ${c.callsSent} CALLs, ${calls} stored`);
+    const byConnection = Map.groupBy(mine, (r) => r.connection_id);
+    if (byConnection.size !== c.connections)
+      problems.push(`${c.chargerId}: opened ${c.connections} connection(s), ${byConnection.size} stored`);
+    for (const [id, records] of byConnection) {
+      const seqs = records.map((r) => r.seq).sort((a, b) => a - b);
+      const gapFree = seqs.every((s, i) => s === i);
+      if (!gapFree) problems.push(`${id}: sequence is not gap-free from 0 (${seqs.length} records)`);
+      const first = records.find((r) => r.seq === 0);
+      const last = records.find((r) => r.seq === seqs.at(-1));
+      if (first?.kind !== 'ConnectionOpened') problems.push(`${id}: does not start with ConnectionOpened`);
+      if (last?.kind !== 'ConnectionClosed') problems.push(`${id}: does not end with ConnectionClosed`);
+    }
+    const gaps = mine.filter((r) => r.kind === 'MirrorGap').length;
+    if (gaps > 0) problems.push(`${c.chargerId}: ${gaps} gateway buffer gap(s) recorded`);
+  }
+  const known = new Set(manifest.chargers.map((c) => c.chargerId));
+  const strangers = new Set(rows.map((r) => r.charger_id).filter((id) => !known.has(id)));
+  if (strangers.size > 0)
+    problems.push(`evidence for chargers outside this run: ${[...strangers].join(', ')}`);
+  return problems;
+};

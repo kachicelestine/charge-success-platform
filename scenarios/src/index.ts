@@ -1,4 +1,10 @@
 export { BASELINE, SCENARIOS, SMOKE } from './catalog.ts';
+export {
+  checkCompleteness,
+  type EvidenceRow,
+  type LiveManifest,
+  toFrameRecords,
+} from './evidence-replay.ts';
 export { type ChargerPlan, planFleet, playCharger } from './fleet.ts';
 export {
   createOfflinePipeline,

@@ -1,0 +1,176 @@
+// Usage: node scenarios/src/cli/verify.ts [scenario=smoke] [--seed=42] [--api=http://localhost:10010]
+//        [--db=postgres://csp:csp-dev-only@localhost:10432/csp]
+// Verifies a live run (cli/live.ts) in three steps; see src/evidence-replay.ts for why:
+//   1. completeness   every CALL each charger sent reached the evidence store, exactly once, gap-free
+//   2. equivalence    the evidence replayed through the in-memory domain = what the live API serves,
+//                     attempt by attempt
+//   3. fidelity       live vs the faithful (uncompressed) simulation: reported and explained, not gated
+// Exit code 1 when 1 or 2 fails. SIMULATED DATA.
+import { readFileSync } from 'node:fs';
+import type { AttemptView } from '@csp/charging-sessions';
+import { createDatabase } from '@csp/platform';
+import {
+  checkCompleteness,
+  createOfflinePipeline,
+  type EvidenceRow,
+  type LiveManifest,
+  reportOf,
+  runOffline,
+  SCENARIOS,
+  toFrameRecords,
+} from '../index.ts';
+
+const args = process.argv.slice(2);
+const flag = (n: string, f: string) => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? f;
+const name = args.find((a) => !a.startsWith('--')) ?? 'smoke';
+const base = SCENARIOS[name];
+if (!base) {
+  console.error(`Unknown scenario "${name}"`);
+  process.exit(2);
+}
+const spec = { ...base, seed: Number(flag('seed', String(base.seed))) };
+const api = flag('api', process.env['API_URL'] ?? 'http://localhost:10010');
+const dbUrl = flag('db', process.env['DATABASE_URL'] ?? 'postgres://csp:csp-dev-only@localhost:10432/csp');
+const fromIso = spec.start;
+const toIso = new Date(Date.parse(spec.start) + spec.days * 86_400_000).toISOString();
+const [from, to] = [fromIso.slice(0, 10), toIso.slice(0, 10)];
+
+const manifestPath = `reports/live/${spec.name}-${spec.seed}.json`;
+let manifest: LiveManifest;
+try {
+  manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as LiveManifest;
+} catch {
+  console.error(
+    `No live run found (${manifestPath}). Run: node scenarios/src/cli/live.ts ${name} --seed=${spec.seed}`,
+  );
+  process.exit(2);
+}
+
+const get = async <T>(path: string): Promise<T> => {
+  const r = await fetch(`${api}${path}`);
+  if (!r.ok) throw new Error(`API ${path} answered ${r.status}`);
+  return (await r.json()) as T;
+};
+type Summary = {
+  ftcsr: number | null;
+  attemptSuccessRate: number | null;
+  uptimePct: number | null;
+  counts: Record<string, number>;
+};
+
+// ── wait until the stack has settled: the same answer twice, nothing open ──────
+let previous = '';
+let live: Summary | null = null;
+for (let i = 0; i < 60; i++) {
+  try {
+    live = await get<Summary>(`/v1/fleet/summary?from=${from}&to=${to}`);
+    const now = JSON.stringify(live);
+    if (now === previous && live.counts['open'] === 0) break;
+    previous = now;
+  } catch (e) {
+    console.error(`waiting for the API: ${(e as Error).message}`);
+  }
+  await new Promise((r) => setTimeout(r, 3_000));
+}
+if (!live) process.exit(1);
+
+const pct = (v: number | null, scale = 100) => (v === null ? 'n/a' : `${(v * scale).toFixed(2)}%`);
+const attemptsOf = (s: Summary) =>
+  (s.counts['succeeded'] ?? 0) + (s.counts['failed'] ?? 0) + (s.counts['open'] ?? 0);
+console.log(
+  `\nScenario "${spec.name}" · seed ${spec.seed} · ${manifest.chargers.length} chargers · SIMULATED DATA`,
+);
+
+// ── 1. completeness ────────────────────────────────────────────────────────────
+const db = createDatabase({ url: dbUrl, applicationName: 'csp-verify', max: 2 });
+const ids = manifest.chargers.map((c) => c.chargerId);
+const { rows } = await db.query<EvidenceRow>(
+  `SELECT charger_id, connection_id, seq, received_at, kind, direction, raw, detail
+     FROM ingestion.frames WHERE charger_id = ANY($1::text[])`,
+  [ids],
+);
+await db.close();
+const problems = checkCompleteness(rows, manifest);
+const sent = manifest.chargers.reduce((n, c) => n + c.callsSent, 0);
+console.log(`\n1. Completeness (driver → gateway → WAL → Kafka → evidence store)`);
+console.log(
+  `   ${sent} CALLs sent · ${rows.length} records stored · ${problems.length === 0 ? 'complete, gap-free, no duplicates' : 'INCOMPLETE'}`,
+);
+for (const p of problems) console.log(`   ✗ ${p}`);
+
+// ── 2. equivalence ─────────────────────────────────────────────────────────────
+const replay = createOfflinePipeline();
+await replay.push(toFrameRecords(rows));
+const expected = await reportOf(replay, spec, { frames: rows.length, intents: 0 });
+// Every field a consumer sees, evidence included: equal evidence means equal charger-event seqs.
+const project = (a: AttemptView) =>
+  JSON.stringify([
+    a.attemptId,
+    a.evseId,
+    a.connectorId,
+    a.startedAt,
+    a.trigger,
+    a.first,
+    a.status,
+    a.decidedAt,
+    a.failureReason,
+    a.energyWh,
+    a.chargingDurationMs,
+    a.sessionId,
+    a.policyVersion,
+    a.evidence,
+  ]);
+const mismatches: string[] = [];
+for (const id of ids) {
+  const fromApi = await get<{ attempts: AttemptView[] }>(
+    `/v1/chargers/${encodeURIComponent(id)}/attempts?from=${from}&to=${to}&limit=500`,
+  );
+  const fromReplay = await replay.queries.charging.attempts({
+    from: fromIso,
+    to: toIso,
+    chargerId: id,
+    limit: 500,
+  });
+  const a = new Set(fromApi.attempts.map(project));
+  const b = new Set(fromReplay.map(project));
+  for (const x of b) if (!a.has(x)) mismatches.push(`${id}: replay has ${x}`);
+  for (const x of a) if (!b.has(x)) mismatches.push(`${id}: live has ${x}`);
+}
+const rowsEq: [string, string, string][] = [
+  ['Reported uptime (NEVI)', pct(expected.reportedUptimePct, 1), pct(live.uptimePct, 1)],
+  ['FTCSR', pct(expected.ftcsr), pct(live.ftcsr)],
+  ['Attempt success', pct(expected.attemptSuccessRate), pct(live.attemptSuccessRate)],
+  ['Attempts', String(expected.attempts), String(attemptsOf(live))],
+];
+console.log(`\n2. Equivalence (evidence replayed in memory = live API)`);
+console.log(`   ${'Metric'.padEnd(24)}${'Replay (in-memory)'.padEnd(21)}Live (Kafka → Postgres)`);
+for (const [m, e, l] of rowsEq)
+  console.log(`   ${m.padEnd(24)}${e.padEnd(21)}${l}${e === l ? '' : '   ✗ differs'}`);
+console.log(
+  `   attempt-by-attempt: ${mismatches.length === 0 ? `${expected.attempts} identical` : `${mismatches.length} differ`}`,
+);
+for (const m of mismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
+const equivalent = mismatches.length === 0 && rowsEq.every(([, e, l]) => e === l);
+
+// ── 3. fidelity to the uncompressed simulation (informational) ─────────────────
+const faithful = await runOffline(spec);
+const rowsFid: [string, string, string][] = [
+  ['Reported uptime (NEVI)', pct(faithful.reportedUptimePct, 1), pct(live.uptimePct, 1)],
+  ['FTCSR', pct(faithful.ftcsr), pct(live.ftcsr)],
+  ['Attempt success', pct(faithful.attemptSuccessRate), pct(live.attemptSuccessRate)],
+  ['Attempts', String(faithful.attempts), String(attemptsOf(live))],
+];
+console.log(`\n3. Fidelity (faithful simulation vs compressed live run): informational`);
+console.log(`   ${'Metric'.padEnd(24)}${'Simulation'.padEnd(21)}Live`);
+for (const [m, f, l] of rowsFid) console.log(`   ${m.padEnd(24)}${f.padEnd(21)}${l}`);
+if (rowsFid.some(([, f, l]) => f !== l)) {
+  console.log(
+    '   Differences come from replaying days in seconds: messages without a charger timestamp (Authorize, in\n' +
+      '   OCPP 1.6 and 2.0.1) are dated by the receive clock, which did not advance with simulated time.\n' +
+      '   See docs/specs/metric-ftcsr.md §9.',
+  );
+}
+
+const ok = problems.length === 0 && equivalent;
+console.log(ok ? '\n✔ Live run verified: complete and equivalent.' : '\n✗ Live run NOT verified.');
+process.exit(ok ? 0 : 1);

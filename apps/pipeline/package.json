@@ -1,0 +1,19 @@
+{
+  "name": "@csp/pipeline",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Deployable: hosts the ocpp-ingestion, charging-sessions and charger-health consumers and their outbox relays.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@csp/charger-health": "workspace:*",
+    "@csp/charging-sessions": "workspace:*",
+    "@csp/event-contracts": "workspace:*",
+    "@csp/ocpp-ingestion": "workspace:*",
+    "@csp/platform": "workspace:*",
+    "@csp/shared-kernel": "workspace:*"
+  }
+}

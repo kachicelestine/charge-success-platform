@@ -1,0 +1,298 @@
+# Design doc 0002 · M2: why charging fails — did it fail, who failed, who pays
+
+| | |
+|---|---|
+| Author | Kachi Celestine |
+| Status | **Accepted, in progress.** Supersedes the M2 row of [design doc 0001](0001-charge-success-platform.md) §10. |
+| Last updated | 2026-12-22 |
+| Builds on | [FTCSR spec](../specs/metric-ftcsr.md) · [NEVI uptime spec](../specs/nevi-uptime.md) · [threat model](../threat-model.md) · ADRs 0006, 0008, 0009 |
+
+## 1. Why this milestone
+
+M1 measures what drivers experience: in a simulated fleet, chargers report over 99% uptime while
+about one first attempt in four fails. Public data says the same of real networks: 12% of US public
+charging visits end without a charge ([J.D. Power, Aug 2026](https://www.jdpower.com/business/press-releases/2026-u-s-electric-vehicle-experience-evx-public-charging-study/)),
+and reported uptime of 98.7–99.9% sits next to 71% attempt success
+([ChargerHelp 2025, via Business Wire](https://www.businesswire.com/news/home/20250924845665/en)).
+
+Every failed visit raises three questions, and M2 answers each one with evidence:
+
+| Question | Who asks it | What M2 builds |
+|---|---|---|
+| **Did it really fail?** | Regulators, drivers, anyone who doubts a 99% | Real, legally published charger status from UK and EU operators, measured the way each regulation defines reliability (§3) |
+| **Who failed?** | Operator operations teams, car makers, site and energy teams | Each failed attempt attributed to the car, the charger, the power or the service, or Unknown with a reason (§4) |
+| **Who pays?** | Drivers, payment and roaming teams | A check that no driver is charged for an attempt that delivered nothing, with every hold released and no double holds (§5) |
+
+M1's demo numbers come from a configured failure mix. M2 makes the platform's claims rest on real
+data where real data exists (§3), and on measured accuracy against hidden ground truth where it
+doesn't (§4.4).
+
+## 2. Goals and non-goals
+
+### Goals
+1. Measure **real chargers' reported reliability** from mandatory open data, with a data-quality
+   report, under UK and EU rules.
+2. **Attribute every failed attempt** to exactly one fault domain, or Unknown with a reason, with a
+   ChargeX MREC code where one applies and an evidence bundle that is never empty.
+3. Recommend **the next action** for each failure: remote reset, technician with an evidence pack,
+   a case for the car maker's service team, or the site's energy team.
+4. **Audit payments against attempts**: flag drivers charged for failed attempts, holds never
+   released, and double holds, in money, with evidence.
+5. Report through **region rule packs** (UK regulation 7, US NEVI, EU AFIR data duties), so a new
+   region is a new pack, not a new design.
+6. **Prove accuracy** against ground truth the pipeline can't see, and prove "works with any CSMS"
+   with an open-source charger stack and an open-source CSMS.
+
+### Non-goals (cut from M2, on purpose)
+- **Billing or moving money.** Payment assurance audits; it never charges, refunds or sets tariffs
+  (the platform is not a CSMS).
+- **Dispatch workflows** (M3), **OCPP security profiles** (M4: the threat model lists what's open),
+  **scale and cost proof at 10k chargers** (M5).
+- **Machine learning.** Rules and counting are explainable, testable and enough to measure first
+  (ADR 0012).
+- **Battery health** and **bidirectional charging (OCPP 2.1)**. Different problems for different
+  buyers.
+- **Seeing the ISO 15118 conversation** between car and charger. The platform sits on the OCPP
+  side (§4.1).
+
+## 3. Did it really fail? Real open status data
+
+### 3.1 What the law makes public
+- **UK, Public Charge Point Regulations 2023, regulation 10.** Operators must publish open data
+  through OCPI 2.2.1, including each EVSE's status, updated within 30 seconds of a change, under
+  the Open Government Licence. It has applied since 24 November 2024
+  ([guidance](https://www.gov.uk/government/publications/the-public-charge-point-regulations-2023-guidance/public-charge-point-regulations-2023-guidance),
+  [Part 4](https://www.legislation.gov.uk/en/uksi/2023/1168/part/4/made)).
+- **EU, AFIR Article 20.** Since 14 April 2025, operators must make static and dynamic data
+  (operational status, availability, ad hoc price) available through each member state's national
+  access point ([Delegated Regulation 2025/671](https://eur-lex.europa.eu/eli/reg_del/2025/671/oj),
+  [Implementing Regulation 2025/655](https://eur-lex.europa.eu/eli/reg_impl/2025/655/oj/eng)).
+  Germany's coordination office reports that only a few operators provide the dynamic data so far
+  ([Nationale Leitstelle](https://nationale-leitstelle.de/en/bestand-ausbau/afir/)).
+
+These points come from official guidance and summaries. Slice 1 checks each against the
+regulation text before code depends on it.
+
+### 3.2 Design
+- **New bounded context `open-data-ingestion`**, an anti-corruption layer like `ocpp-ingestion`.
+  Adapters poll OCPI 2.2.1 Locations endpoints and a DATEX II national access point, and translate
+  each EVSE status into a canonical `StatusObserved` fact with provenance: feed, fetch time, and the
+  feed's own `last_updated`. It publishes `status-observations.v1`. No OCPI or DATEX II type leaves
+  the module.
+- **`charger-health` consumes it** and keeps status time per EVSE, the input to UK regulation 7:
+  available, charging or reserved count as working; *unknown or blocked count as reliable*;
+  inoperative or out of order count against; only access hours are assessed
+  ([Part 3](https://legislation.gov.uk/uksi/2023/1168/part/3/made)).
+- **Data quality is a first-class output**: feeds that stop updating, status older than the feed
+  claims, EVSEs that vanish, and the share of time counted as reliable only because the status was
+  unknown. A poller can't verify the 30-second rule below its own polling interval, and the report
+  says so.
+- **Licences and courtesy:** each feed's licence is recorded with its data; polling respects
+  rate limits and conditional requests.
+- **Anonymised results.** Published reports show aggregates only: no operator is named or ranked,
+  and feed identifiers are replaced with keyed hashes. The repository stays brand-free.
+
+### 3.3 What real status data can't show
+Status is what a charger says about itself, not whether a driver charged. Real data gives
+status-based reliability and data quality. Attempt-level truth still comes from simulation and
+from the real charger stack (§4.4). The gap between "the feed said available" and "one visit in
+eight fails" is the argument the project makes, and both sides are labelled with their source.
+
+### 3.4 Gate
+Slice 1 starts with a one-day check: are UK operator feeds and one EU access point reachable,
+licensed for this use, and usable? The answer is recorded in ADR 0014 either way. If no feed is
+usable, M2 continues on simulated status and the README says so.
+
+## 4. Who failed? The car, the charger, the power or the service
+
+### 4.1 Fault domains, and what the platform can see
+
+| Fault domain | Typical causes | Who fixes it |
+|---|---|---|
+| **Vehicle** | A handshake the charger can't complete, battery management refuses, the EV stops the session | The car maker (often a software update), or nobody: exclude it with evidence |
+| **Charger** | Connector lock, cooling derate, power module or firmware fault, crash and reboot | The operator: remote reset, then a technician with the right part |
+| **Power** | Site supply undervoltage or loss, a site power cap, a depleted on-site battery | The utility or site design: not a truck roll |
+| **Service** | Authorization timeout, payment terminal, backend or roaming partner unreachable | The operator's software or a roaming partner |
+
+Anything the evidence can't place is **Unknown, with the reason**. A guess is worse than Unknown:
+blaming the car hides a broken charger, and blaming the charger sends a wasted truck.
+
+The gateway sees OCPP between charger and CSMS, not the ISO 15118 or DIN 70121 conversation
+between car and charger. Everything about the car arrives second-hand:
+
+| Evidence | Source | Strength |
+|---|---|---|
+| Why a transaction stopped | 2.0.1 `TransactionEvent.stoppedReason` (for example `StoppedByEV`, `EVDisconnected`, `PowerLoss`, `GroundFault`, `EmergencyStop`, `DeAuthorized`); 1.6 `StopTransaction.reason` | Direct, when sent |
+| What triggered an event | 2.0.1 `triggerReason` (for example `EVCommunicationLost`, `EVConnectTimeout`, `AbnormalCondition`) | Direct, but "communication lost" can be either side |
+| Fault codes | 1.6 `StatusNotification.errorCode` and `vendorErrorCode`; 2.0.1 `NotifyEvent`; ChargeX MREC codes where sent | Direct |
+| Power offered vs drawn | `MeterValues`: `Power.Offered`, `Power.Active.Import`, `SoC` | Inferred: derating is visible, its cause isn't |
+| Station-wide pattern | Every EVSE at a site failing or derating together | Inferred: points at power or the site |
+| Which car | An Autocharge `idToken` of type `MacAddress`, or a device-model component the charger maker chose to publish | Often missing (§4.5) |
+
+The enum values above come from generated typings; slice 3 checks them against the OCA's OCPP
+2.0.1 specification. The design rule: **per-attempt evidence decides when it is direct; population
+evidence decides when it is not; otherwise the answer is Unknown.**
+
+### 4.2 Attribution
+- **`FailureCase`** (new context `diagnostics`), one per failed attempt, created by
+  `ClassifyFailure` when `attempts.v1` reports a failure. `AttributionPolicy v1`, a pure, versioned
+  rule set, returns one fault domain (or Unknown with a reason), an MREC code (or `unmapped` with a
+  reason), the evidence bundle by reference, a confidence (`direct`, `pattern` or `none`), and a
+  **recommended next action**.
+- Example rules, written out in `docs/specs/fault-attribution.md`:
+  - `stoppedReason = PowerLoss`, or MREC CX015 → Power, `direct`;
+  - every EVSE at the station stops within the same minute with no hardware fault → Power, `pattern`;
+  - MREC CX001 ConnectorLockFailure → Charger, `direct`;
+  - authorization never answered (CX009, or no `Authorize` response) → Service, `direct`;
+  - `StoppedByEV` within 60 s of start with no charger fault → Vehicle, `direct`;
+  - `EVCommunicationLost` and nothing else → Unknown ("either side can lose communication").
+- **Errors are not symmetric.** v1 prefers Unknown to any attribution below its evidence
+  threshold, and the confusion matrix reports each cross-domain error separately.
+- **Reclassification appends** a `FailureReclassified` event; it never overwrites.
+- **Power signals** come from `charger-health` on `signals.v1`: derating with no charger fault,
+  derating that tracks back-to-back sessions (a depleting on-site battery), site-wide simultaneity.
+  A session at a fraction of the promised power still succeeds under `success-policy/v1`, so M2
+  reports a **delivered-power ratio** next to FTCSR, never folded into it.
+
+### 4.3 Stretch: car × charger incompatibilities
+If slices 2–4 finish early: a read model counting first-attempt outcomes per vehicle cohort ×
+charger model and firmware, with Wilson intervals. A cell significantly below both its row and its
+column is an **incompatibility**: the car works elsewhere, the charger works with other cars,
+together they fail. Cells below a minimum sample are never flagged.
+
+### 4.4 Ground truth, without grading our own exam
+The simulator and the rules have the same author, so accuracy measured on the simulator could
+flatter the rules. Four safeguards:
+1. **Labels the pipeline can't see.** Fault labels live only in the run manifest, read only by the
+   verifier. A dependency-cruiser rule forbids any module or app from importing them.
+2. **Targets fixed before measuring** (§7), and the full confusion matrix published either way.
+3. **Deliberately ambiguous scenarios** whose correct answer is Unknown.
+4. **A real charger stack.** EVerest (open-source charger software, run as software-in-the-loop)
+   behind the gateway, with CitrineOS (an open-source CSMS) in front, as a CI job. Faults injected
+   on the EVerest side must be attributed correctly. This also turns "works with any CSMS" from a
+   claim into a test.
+
+Injected faults: vehicle handshake failures and battery-management refusals, connector and cooling
+faults, firmware crashes, site undervoltage and power loss, on-site battery depletion under
+queues, and authorization and payment timeouts. Existing behaviours such as `earlyStop` and
+`noEnergy` get a true domain. The simulator also starts recording the expected outcome of every
+driver intent, so the README can report measured accuracy instead of a configured rate.
+
+### 4.5 Vehicle identification and privacy
+A **vehicle cohort** is the best available signature, with its provenance: the vendor prefix (OUI)
+of an Autocharge MAC address; else protocol and voltage class, where published; else
+**unidentified**. A MAC address identifies a car and so its owner: the platform keeps the 24-bit
+prefix and a keyed hash with a retention limit, never the address (ADR 0013). Cohorts in
+simulation are synthetic.
+
+## 5. Who pays? Payment assurance
+
+### 5.1 Why
+Drivers pay at public chargers through a card pre-authorisation hold that should become the
+session's cost or be released. When no energy is delivered, the whole hold should be released, and
+paying through an app while also tapping a card can create two holds
+([Best Chargers guide](https://www.bestchargers.co.uk/public-charger-takes-payment-no-charge/)).
+In the EU, from 1 January 2027, publicly accessible chargers of 50 kW and above on the TEN-T
+network must take card or contactless payment, including chargers installed before 13 April 2024
+([AFIR](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32023R1804)). More
+terminals mean more holds, and more chances to take money for a charge that never happened.
+
+### 5.2 Design
+- **New bounded context `payment-assurance`.** It consumes `attempts.v1` and `sessions.v1`, plus
+  payment events (hold, capture, release, refund) through a `PaymentEventFeed` port. In this repo
+  the adapter is a simulated payment provider's webhook stream. Real sources would be a payment
+  provider's webhooks, OCPI CDRs, or the charger's payment-terminal messages; which OCPP messages
+  carry those is checked before the port is final.
+- **`PaymentCase`**, one per attempt with payment activity. Invariants:
+  - every hold ends exactly once, captured or released, within a configured window;
+  - a capture never exceeds its hold;
+  - no capture when the attempt failed under the success policy (a zero-energy capture is a
+    finding, not a sale);
+  - at most one active hold per attempt; a second is a `DoubleHold` finding;
+  - money is conserved: holds = captures + releases + still open, in minor units with currency;
+  - webhook processing is idempotent under duplicates and reordering.
+- **Findings** on `payment-findings.v1`: `ChargedForFailedAttempt`, `StaleHold`, `DoubleHold`,
+  `CaptureExceedsHold`, each with the amount, the attempt's evidence and a recommended refund.
+  The module recommends; it never moves money.
+- **Scenarios:** payment timeout, double tap, a capture bug on zero-energy sessions, holds never
+  released.
+
+## 6. Region rule packs
+
+Reliability is defined differently in each jurisdiction. `compliance` (new context) holds each
+definition as a **versioned, pure policy** with its own spec and hand-computed fixtures:
+
+| Pack | Measures | Spec |
+|---|---|---|
+| `uk-pcpr-2023-reg7@v1` | Rapid-network reliability from EVSE status time; unknown and blocked count as reliable; access hours only | `docs/specs/uk-reliability.md` (new) |
+| `us-nevi-680.116@v1` | Port uptime above 97%; exclusions only with evidence (utility interruption, vehicle fault) | [`docs/specs/nevi-uptime.md`](../specs/nevi-uptime.md) |
+| `eu-afir-art20-data@v1` | Completeness and freshness of the dynamic data operators must publish | `docs/specs/eu-afir-data.md` (new) |
+
+Each report shows its regulation's number next to attempt success, so the gap is visible. NEVI
+exclusions are populated only for outages attributed to Power or Vehicle with `direct` evidence,
+each linking its evidence bundle. Adding a region means adding a pack, a spec and fixtures.
+
+## 7. Exit criteria
+
+**Did it fail?**
+1. ADR 0014 records the feeds used, their licences and the polling policy, or why none was usable.
+2. At least one real feed measured for at least 7 days: a regulation 7 reliability report and a
+   data-quality report, reproducible from the stored snapshots, anonymised.
+
+**Who failed?**
+3. Every failed attempt has exactly one domain or Unknown with a reason; the evidence bundle is
+   never empty; the policy version is recorded; reclassification only appends (property tests).
+4. On the seeded mixed-fault scenario: per-domain precision ≥ 90% and recall ≥ 80%, Unknown ≤ 10%,
+   Power misattributed to Charger ≤ 2%. Targets set now, before measuring; the matrix is published
+   either way.
+5. Live equals replay for `failures.v1`; mutation score ≥ 80% on the diagnostics domain (Stryker).
+6. The EVerest → gateway → CitrineOS job passes in CI and attributes its injected faults
+   correctly.
+
+**Who pays?**
+7. Every injected payment fault is found, with no findings on clean sessions; money conservation
+   and idempotency hold under property tests.
+
+**All of M2**
+8. The UK, NEVI and AFIR packs match their hand-computed fixtures.
+9. ADRs 0012 (rules, not ML), 0013 (vehicle identification and privacy), 0014 (open-data
+   collection) and 0015 (payment assurance audits, never bills) merged.
+10. The threat model is updated for the open-data collector and the payment feed.
+
+## 8. Slices
+
+| # | Slice | Estimate |
+|---|---|---|
+| 1 | Open-data gate (ADR 0014); `open-data-ingestion` with OCPI and DATEX II adapters; `status-observations.v1` | 4 days |
+| 2 | Status time in `charger-health`; `compliance` with the UK and AFIR packs; data-quality report | 3 days |
+| 3 | Labelled fault injection and per-intent expected outcomes in the simulator; the no-peeking rule | 3 days |
+| 4 | `diagnostics`: `FailureCase`, `AttributionPolicy v1`, MREC mapping spec, `failures.v1`, next actions; power signals on `signals.v1` | 5 days |
+| 5 | Attribution report in `verify`, Stryker, API and dashboard "who failed" view, NEVI exclusions | 3 days |
+| 6 | EVerest and CitrineOS in a Compose profile and a CI job | 3–5 days |
+| 7 | `payment-assurance`: `PaymentCase`, simulated provider feed, findings, scenarios | 5 days |
+| 8 | Hosted read-only demo (a static snapshot of a seeded run), case study, README results | 4 days |
+
+About seven weeks of focused work. Order: 1–2 first (real data changes the README most), then 3–6,
+then 7, then 8. The stretch in §4.3 fits only if slices 3–5 finish early.
+
+## 9. Risks
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| Open feeds are hard to find, need registration, or are too stale to use | Medium | High | The day-one gate (§3.4); one usable feed is enough for v1; the fallback is stated in the README |
+| The collector must run for days without gaps | High | Medium | Gaps are measured and reported, never hidden; hosting decided at the gate |
+| Real chargers report too little about the car | High | High | Unknown is a first-class answer; the unidentified share is reported |
+| Rules tuned to the simulator, not reality | High | Medium | §4.4: hidden labels, fixed targets, ambiguous scenarios, the EVerest job |
+| The OCPP-to-UK-status mapping is contested | Medium | Medium | Written spec with worked examples; the mapping is versioned like the success policy |
+| Scope grows past seven weeks | Medium | High | §2 non-goals; the stretch only if early; each slice ships on its own |
+
+## 10. Open questions
+
+1. Where does the collector run for a week or more: a laptop with reported gaps, or a small cloud
+   instance? Decided at the gate, because the second has a running cost.
+2. Which vehicle details do real OCPP 2.0.1 chargers publish in practice? Check the OCA
+   specification and EVerest's device model before relying on anything beyond Autocharge.
+3. Which OCPP messages carry payment-terminal outcomes, and does the payment port need them, or
+   are provider webhooks and CDRs enough?
+4. Should a session at a fraction of the promised power ever count as a failed attempt? A v2
+   success policy, decided with the delivered-power data in hand.

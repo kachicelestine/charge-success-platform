@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | Author | Kachi Celestine |
-| Status | **M1 implemented** (gateway, ingestion, attempts and sessions, NEVI uptime, dashboard). M2–M5 designed here, not built. |
+| Status | **M1 implemented** (gateway, ingestion, attempts and sessions, NEVI uptime, dashboard). **M2 in progress** ([design doc 0002](0002-m2-why-charging-fails.md)). M3–M5 designed here, not built. |
 | Last updated | 2026-12-22 |
-| Decisions | [ADRs 0001–0011](../adr/README.md) · Specs: [FTCSR](../specs/metric-ftcsr.md), [NEVI uptime](../specs/nevi-uptime.md) |
+| Decisions | [ADRs 0001–0011](../adr/README.md) · Specs: [FTCSR](../specs/metric-ftcsr.md), [NEVI uptime](../specs/nevi-uptime.md) · M2 plan: [design doc 0002](0002-m2-why-charging-fails.md) · [Threat model](../threat-model.md) |
 
 All data in this project is simulated and labelled as such. No operator, OEM or customer data is
 used, and no relationship with any of them is implied.
@@ -37,9 +37,11 @@ networks. Operators need a measurement they can defend, and the evidence to fix 
 4. **Never lose an acknowledged frame, and never count an attempt twice.** Prove both with tests,
    not adjectives.
 5. Explain every decision with **evidence**: the charger events and raw frames behind it.
-6. Later milestones: classify failures to ChargeX MREC codes (M2); detect status discrepancies
-   and power-quality clusters (M2); NEVI and UK reports (M2); dispatch and MTTR (M3); OCPP
-   security profiles and impersonation detection (M4).
+6. Later milestones. M2 ([design doc 0002](0002-m2-why-charging-fails.md)) answers three
+   questions with evidence: did it fail (real open status data from UK and EU operators), who
+   failed (the car, the charger, the power or the service), and who pays (no driver charged for a
+   failed attempt; an audit, never billing). Then dispatch and MTTR (M3), and OCPP security
+   profiles and impersonation detection (M4).
 
 ### Non-goals
 - Being a CSMS: no billing, tariffs, smart charging or roaming.
@@ -252,10 +254,10 @@ OpenTelemetry traces through Kafka headers are planned with the `obs` profile.
 |---|---|---|
 | M0 Foundations | Repo, fitness functions, CI, compose, ADRs | Done |
 | M1 Truth | Gateway, ingestion, attempts and sessions, uptime, dashboard, seeded demo | Done: live run verified |
-| M2 Why | Diagnostics (MREC), status truth, power quality, NEVI and UK reports | Next |
+| M2 Why charging fails | Did it fail (real open status data, UK regulation 7 and EU AFIR), who failed (car, charger, power or service, with evidence), who pays (payment assurance); region rule packs; a real charger stack and CSMS in CI; hosted read-only demo ([design doc 0002](0002-m2-why-charging-fails.md)) | In progress |
 | M3 Fix | Temporal dispatch, MTTR, repeat visits, SLA timers | Planned |
-| M4 Trust | Security profiles, certificates, impersonation detection, threat model | Planned |
-| M5 Proof | Load and chaos at 10k chargers, cost model, hosted demo, case study | Planned |
+| M4 Trust | Security profiles, certificates, impersonation detection; closes the open items in the [threat model](../threat-model.md) | Planned |
+| M5 Proof | Load and chaos at 10k chargers, cost model | Planned |
 
 A real deployment would start in **shadow mode**: the gateway in front of a small set of chargers,
 with metrics compared against the CSMS's own reports, before the fleet routes through it.

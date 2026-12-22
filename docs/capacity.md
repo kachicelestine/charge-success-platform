@@ -135,14 +135,14 @@ compression and a retention policy are open items (see the design doc's privacy 
 ```bash
 cd infra/compose
 docker compose -p csp stop                         # keep the demo stack's data; free the ports
-docker compose -p csp-cap --profile core up -d --wait
+SCENARIO=none docker compose -p csp-cap up -d --wait   # start empty: no demo fleet
 cd ../..
 node scenarios/src/cli/live.ts baseline --seed=42  # through the gateway
 node scenarios/src/cli/verify.ts baseline --seed=42
 node scenarios/src/cli/live.ts baseline --seed=42 --gateway=ws://localhost:10020/ocpp --no-manifest   # straight to the stub CSMS
 cd infra/compose
-docker compose -p csp-cap --profile core down --volumes   # throwaway project only
-docker compose -p csp --profile core start
+docker compose -p csp-cap down --volumes   # throwaway project only
+docker compose -p csp start
 ```
 
 Sample `docker stats` and `/metrics` (gateway on port 10001, pipeline on 10002) while it runs. Read

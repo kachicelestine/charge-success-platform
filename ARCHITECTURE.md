@@ -102,7 +102,7 @@ constructor injection. No DI container.
 | One timeline per charger | Ingestion holds events until the charger clock is known, then dates everything on it (FrameStream invariant 6) | Property test: output doesn't depend on the charger-to-receive clock offset (±10 years) |
 | No attempt counted twice | One open attempt per connector, decided once, inside `StationActivity` | Property tests over generated traces (duplicates, reorders, reconnects, offline replays) |
 | Concurrent writers can't corrupt state | One JSON row per aggregate, optimistic `version` (ADR 0009) | Integration tests against real Postgres |
-| Live equals replay | `verify`: stored evidence replayed in memory must equal the live API, attempt by attempt | `make demo` (CI e2e job) |
+| Live equals replay | `verify`: stored evidence replayed in memory must equal the live API, attempt by attempt | The stack's `seed` service on every load (CI e2e job) |
 
 ## 6. Enforcement (architecture fitness functions)
 

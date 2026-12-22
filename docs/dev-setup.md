@@ -1,8 +1,10 @@
 # Developer setup
 
-From a fresh machine to a running stack: `make bootstrap && make up && make demo`. This page lists
-every tool that installs, why each one is pinned, and the problems we hit on Windows and how we got
-past them. `make doctor` checks it all; it reads only and changes nothing.
+Running the stack needs only Docker: `docker compose up -d --wait` from the repo root builds it,
+starts it and loads a verified demo fleet. Developing needs the tools below, from a fresh machine:
+`make bootstrap && make up`. This page lists every tool that installs, why each one is pinned, and
+the problems we hit on Windows and how we got past them. `make doctor` checks it all; it reads only
+and changes nothing.
 
 ## Tools
 
@@ -38,7 +40,8 @@ include the binary, and pnpm runs no install scripts here (ADR 0010). So the ima
 `infra/docker/fetch-native.mjs`, which:
 
 1. downloads the Node 26 (ABI 147) glibc build for the image's architecture from the package's
-   GitHub release, as pinned in `infra/docker/native-binaries.json`;
+   GitHub release, as pinned in `infra/docker/native-binaries.json`, once for every image, in a build
+   stage of its own that stays cached until the pins change;
 2. checks it against the pinned sha256 and refuses anything else;
 3. extracts it into the package and loads it once, so a broken binary fails the build, not the
    first Kafka call.
@@ -56,8 +59,10 @@ imported lazily), and integration tests use Postgres only.
 | `turbo.exe` blocked: "An Application Control policy has blocked this file" | Windows Smart App Control | `scripts/tasks.mjs` falls back to `pnpm -r` (ADR 0011). Never turn off Smart App Control to work around it. Turborepo has since been allowed on the development laptop, and both paths stay supported. |
 | Preflight reports "0 CPUs" | cmd.exe split an unquoted `docker info --format` template | Fixed in `scripts/lib/run.mjs`: it spawns directly, and on Windows falls back to a single quoted command line |
 | `pnpm ci` runs a clean install instead of the quality gate | pnpm 12 has a built-in `ci` command (clean install), and it shadows a script with that name | The gate is `pnpm run verify` (`make verify`) |
-| Compose `bake` fails from the repo root | Compose resolves build contexts from the compose file | `make` targets `cd infra/compose` first. Do the same when running `docker compose` by hand. |
+| Compose `bake` fails from the repo root | Compose resolves build contexts from the compose file | The root `compose.yaml` *includes* `infra/compose/compose.yaml`, so contexts still resolve from there. Run `docker compose` from the repo root. |
+| `node` is v24 though fnm installed v26 (`make doctor` fails) | Windows searches the machine PATH before the user PATH, so a system-wide Node install wins over fnm's | Load fnm in your shell. PowerShell: add `fnm env --use-on-cd --version-file-strategy=recursive --shell powershell \| Out-String \| Invoke-Expression` and `fnm use --silent-if-unchanged *> $null` to `$PROFILE`. Git Bash: add `eval "$(fnm env --use-on-cd --version-file-strategy=recursive --shell bash)"` to `~/.bashrc`, from Git Bash itself (PowerShell 5.1's `>>` writes UTF-16, which bash can't read). Then open a new terminal. Running the stack doesn't need this. |
 | Image builds take 12+ minutes on a slow link | pnpm's release-age gate fetched metadata for every package in the lockfile | The image install is frozen to the lockfile, so the gate is off for that step only (`--config.minimum-release-age=0`). CI re-checks the lockfile against the gate. |
+| First image build fails with `fetch-native: … fetch failed` | GitHub's release-download host was unreachable; the Kafka client's native binary comes from there, pinned by sha256 | Run the same command again. Once one build has it, the verified binary stays in the build cache, so rebuilds don't need GitHub |
 
 Keep the repo on a local disk. A clone inside the WSL2 filesystem is faster for Docker bind mounts,
 but the stack doesn't need any: images bake their code in.
@@ -74,17 +79,18 @@ processors=4
 swap=8GB
 ```
 
-`make up` runs `scripts/preflight.mjs` first. It checks Docker, stops any sibling portfolio stack
-(`osw`, `bhc`, `bph`; containers and volumes are kept), warns about other heavy containers, and
-prints the resource tier it detected. Measured resource use is in [capacity.md](capacity.md).
+`make up` and `make demo` run `scripts/preflight.mjs` first. It checks Docker (`doctor.mjs --stack`:
+the stack needs nothing else on the host), stops any sibling portfolio stack (`osw`, `bhc`, `bph`;
+containers and volumes are kept), warns about other heavy containers, and prints the resource tier
+it detected. Measured resource use is in [capacity.md](capacity.md).
 
 ## Day to day
 
 | Command | What it does |
 |---|---|
-| `make up` / `make down` | Start the core profile and wait for health / stop and remove containers (volumes kept) |
-| `make up PROFILES="core obs"` | Add Grafana LGTM at http://localhost:10300 |
-| `make demo SCENARIO=smoke SEED=42` | Play a seeded fleet through the live gateway, then verify completeness and equivalence |
+| `make up` / `make down` | Preflight, then start the stack and wait until the demo fleet is loaded and verified (first start only; data is kept) / stop and remove containers (volumes kept) |
+| `make up PROFILES=obs` | Add Grafana LGTM at http://localhost:10300 |
+| `make demo SCENARIO=baseline SEED=42` | Reload from empty: removes this stack's data (all simulated), then plays the scenario through the live gateway and verifies completeness and equivalence. Needs only Docker. `SCENARIO=none` starts empty |
 | `make demo-offline SCENARIO=baseline` | The same scenario through the real bounded contexts, in memory (no Docker) |
 | `make verify` | Lint, architecture rules, contract compatibility, typecheck, unit and property tests (what CI runs first) |
 | `make test-int` | Integration tests against real Postgres (Testcontainers) |

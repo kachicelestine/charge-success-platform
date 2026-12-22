@@ -31,15 +31,22 @@ Why the live attempt count differs from the simulation, and why that's expected,
 
 ## Quickstart
 
-Needs Docker Desktop (or Docker Engine); `make bootstrap` installs the rest, pinned.
+Docker is the only requirement: Docker Desktop, or Docker Engine with Compose 2.30 or later, with
+4 GB or more of memory and host ports 10000–10999 free. No Node, pnpm or Make on your machine.
 
 ```bash
-make bootstrap                    # fnm + Node 26.15.1, pnpm 12.25.1, dependencies; then `make doctor`
-make up                           # core stack: gateway, Kafka, Postgres/TimescaleDB, pipeline, API, web
-make demo SCENARIO=smoke SEED=42  # play 6 simulated chargers through the gateway, then verify
+git clone https://github.com/kachicelestine/charge-success-platform.git
+cd charge-success-platform
+docker compose up -d --wait   # build and start the stack, then load and verify a simulated demo fleet
 ```
 
-Then open the dashboard at http://localhost:10030 and the API docs at http://localhost:10010/docs.
+When the command returns, the data is loaded and checked: open the dashboard at
+http://localhost:10030 and the API docs at http://localhost:10010/docs. The first run builds the
+images and takes a few minutes; later runs start in seconds and keep the data. Stop with
+`docker compose down`.
+
+To develop: `make bootstrap` installs the pinned Node 26 and pnpm, `make verify` runs the quality
+gate, and `make demo SCENARIO=baseline SEED=42` reloads the stack from empty with that scenario.
 No Docker? `make demo-offline SCENARIO=baseline` runs the same bounded contexts in memory.
 Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 
@@ -75,7 +82,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 |---|---|
 | No attempt counted twice | Property tests over generated traces with duplicates, reordering, reconnects and offline replays; live equivalence |
 | No acknowledged frame lost | WAL tests (torn tails, fsync-only reads); one `MirrorGap` per refusal; live completeness |
-| Live equals domain | `make demo` runs `verify` (also the CI e2e job) |
+| Live equals domain | Every `docker compose up` that loads data runs `verify` (also the CI e2e job) |
 | Boundaries hold | `pnpm arch`: 13 dependency-cruiser rules, module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: four topics, FULL_TRANSITIVE compatibility |
 

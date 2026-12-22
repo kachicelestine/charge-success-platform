@@ -2,7 +2,7 @@
 
 One per alert in [`infra/observability/alerts.yaml`](../../infra/observability/alerts.yaml). Each one
 says what the alert means, what is at risk, how to diagnose it, how to mitigate it and what to
-follow up. Commands assume the local Compose stack (project `csp`, run from `infra/compose`); in a
+follow up. Commands assume the local Compose stack (project `csp`, run from the repo root); in a
 hosted environment, use the equivalent service and metrics endpoints.
 
 | Alert | Severity | Runbook |

@@ -1,0 +1,64 @@
+# Threat model
+
+A STRIDE review of the gateway and the data plane **as built today**, not as planned. Each threat
+says whether the current code mitigates it, and if not, what will. Reviewed 2026-12-22 against
+`main`.
+
+The short version: the design keeps charging safe from the analytics (fail-open relay, bounded
+write-ahead log), but **the gateway does not yet protect chargers or their credentials on the
+wire**. It accepts plain `ws://` connections and leaves authentication to the CSMS behind it. That
+is acceptable for a local, simulated stack and not for a real charger network. OCPP security
+profiles are milestone M4.
+
+## Scope and assets
+
+| Asset | Why it matters |
+|---|---|
+| Charging continuity (the charger ↔ CSMS path) | The gateway sits in the charging path. If it breaks, drivers can't charge. |
+| Frame evidence (WAL, Kafka `ocpp.frames.v1`, `ingestion.frames`) | Every metric and every future NEVI exclusion rests on it. Tampering falsifies reports. |
+| Charger credentials | Basic-auth passwords (OCPP security profiles 1 and 2) travel in the WebSocket `Authorization` header. |
+| Driver identifiers | `idTag` / `idToken` values (card UIDs, contract IDs) appear in frames and can identify a person. |
+| Metrics and API data | Uptime and success per charger: commercially sensitive for an operator. |
+
+## Trust boundaries
+
+```
+ Chargers (untrusted network) ──ws──▶ gateway ──ws──▶ CSMS (external)
+                                        │
+                                   WAL on local disk
+                                        ▼
+                     Kafka ◀──▶ pipeline ◀──▶ Postgres ──▶ API ──▶ dashboard ──▶ browser
+                     └──────── inside the Compose network; host ports on 127.0.0.1 only ────────┘
+```
+
+## Threats
+
+Status: **Mitigated** (the code or configuration handles it today), **Partly**, or **Open** (with
+the milestone that closes it).
+
+| | Threat | Status | What exists today | What closes it |
+|---|---|---|---|---|
+| **S** | An attacker who knows a station ID connects as that charger (the CVE-2026-27772 class) | **Open** | The charger ID is the last path segment. The `Authorization` header is forwarded and the CSMS decides (ADR 0001). The gateway does not detect two live connections under one identity. | M4: security profiles 2 and 3 terminated at the gateway, per-charger client certificates, and an `ImpersonationSuspected` signal on concurrent identities |
+| **S** | The gateway is pointed at a rogue CSMS, or the upstream link is intercepted | **Open** | The upstream URL is configuration; the upstream link is `ws://`. | M4: `wss://` upstream with certificate verification |
+| **T** | Frames modified in transit between charger and gateway | **Open** | Nothing on the wire: plain WebSocket. | M4: TLS (profile 2 or 3) |
+| **T** | Evidence altered at rest | **Partly** | WAL entries carry a CRC32, so torn or corrupted tails are detected after a crash. That catches accidents, not an attacker with disk access. Kafka and Postgres are reachable only inside the Compose network and on `127.0.0.1`. | Later: Kafka SASL and ACLs, a hash chain over stored frames |
+| **R** | An operator disputes what a charger reported | **Partly** | Frames are stored append-only with per-connection sequence numbers, and live results are re-derived from them on every demo run (live equals replay). Nothing is signed. | Later: signed export bundles for compliance evidence |
+| **I** | Charger passwords read on the wire | **Open** | Basic-auth credentials cross the gateway in clear text over `ws://`. The logger redacts `authorization` and `password` fields. | M4: TLS |
+| **I** | Driver identifiers exposed | **Partly** | The logger redacts `idTag` and `idToken`. Raw frames, including those identifiers, are stored in `ingestion.frames` as evidence. | Later: keyed hashing of identifiers in derived data, and a retention limit on raw frames |
+| **I** | Stack services reachable from the local network | **Mitigated** | Every Compose port is published on `127.0.0.1` only. Kafka (no authentication) and Postgres (development-only password) are not exposed to other machines. | — |
+| **I** | Per-charger metrics read by anyone who can reach the API | **Open** | The API has no authentication. It is read-only (GET routes only), and CORS limits browsers to the dashboard's origin. | Before any hosted deployment with real data: OIDC sign-in in front of the API and dashboard |
+| **D** | Analytics failure stops charging | **Mitigated** | Relay first, mirror second: frames are forwarded before they are mirrored, and a slow or failed sink never blocks the relay. The WAL is bounded; a refusal becomes a `MirrorGap` record, never a dropped charger connection. | — |
+| **D** | Oversized frames or connection floods exhaust the gateway | **Partly** | Frames are capped at 4 MiB. There is no per-source rate limit and no cap on connections. | M4: per-IP connection and message rate limits |
+| **E** | A compromised dependency runs code at install or in a container | **Partly** | Install scripts are off, new versions wait 24 h, images and Actions are pinned, containers run as a non-root user with read-only application code; OSV-Scanner, gitleaks and SBOMs run in CI (ADR 0010). The optional `obs` image (`grafana/otel-lgtm`) is pinned by tag only. | Pin the `obs` image by digest; add image signing |
+
+## What this means for a real deployment
+
+Before a real charger connects, three things must exist: TLS at the gateway (security profile 2 at
+least), authentication in front of the API and dashboard, and rate limits on the charger port.
+Until then the stack is for local, simulated use, which is how the README presents it.
+
+## Review
+
+Re-run this review when the gateway's network behaviour changes, when a new external interface is
+added (for example the open-data collector or a payment feed in M2), and before any hosted
+deployment.

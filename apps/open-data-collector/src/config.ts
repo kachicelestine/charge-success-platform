@@ -36,13 +36,18 @@ export const loadCatalogue = (path: string, only: readonly string[]): FeedDefini
   const seen = new Set<string>();
   const paused = new Set<string>();
   for (const [i, entry] of entries.entries()) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      problems.push(`feeds[${i}] must be an object`);
+      continue;
+    }
     const f = entry as Record<string, unknown>;
-    const id = FeedId.of(String(f['id']));
+    // Checked as a string first: String(undefined) would pass as the feed ID "undefined".
+    const id = typeof f['id'] === 'string' ? FeedId.of(f['id']) : null;
     const url = typeof f['url'] === 'string' ? URL.parse(f['url']) : null;
     const interval = f['intervalSeconds'];
     const pageDelay = f['pageDelayMs'];
     const pause = f['paused'];
-    if (!id.ok) problems.push(`feeds[${i}].id must be lower-case letters, digits and dashes`);
+    if (!id?.ok) problems.push(`feeds[${i}].id must be lower-case letters, digits and dashes`);
     else if (seen.has(id.value)) problems.push(`feeds[${i}].id ${id.value} is used twice`);
     if (url?.protocol !== 'https:') problems.push(`feeds[${i}].url must be an https URL`);
     if (typeof interval !== 'number' || !Number.isInteger(interval) || interval < MIN_INTERVAL_SECONDS)
@@ -56,7 +61,7 @@ export const loadCatalogue = (path: string, only: readonly string[]): FeedDefini
       problems.push(`feeds[${i}].paused must say why the feed is paused`);
     if (typeof f['source'] !== 'string')
       problems.push(`feeds[${i}].source must cite where the URL is published`);
-    if (id.ok && url && typeof interval === 'number') {
+    if (id?.ok && url && typeof interval === 'number') {
       seen.add(id.value);
       // A paused feed stays in the catalogue with its reason, as a record, and is never polled.
       if (pause !== undefined) {

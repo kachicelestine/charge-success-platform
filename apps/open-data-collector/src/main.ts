@@ -10,6 +10,7 @@ import {
   createFileRawArchive,
   createHttpFeedSource,
   type FeedDefinition,
+  FeedLogWriterStopped,
   type FeedPoller,
   nextPollDelayMs,
   type PollSummary,
@@ -24,6 +25,7 @@ import {
 } from '@csp/platform';
 import { Instant, type Rng, unwrap } from '@csp/shared-kernel';
 import { loadCatalogue, loadConfig } from './config.ts';
+import { after } from './timer.ts';
 
 const log = createLogger('open-data-collector');
 const cfg = loadConfig();
@@ -62,7 +64,7 @@ const feedLog = createFileFeedLog(cfg.dataDir, {
 });
 
 const pollers = new Map<FeedDefinition, FeedPoller>();
-const timers = new Set<NodeJS.Timeout>();
+const timers = new Set<() => void>();
 const inFlight = new Set<Promise<void>>();
 let restored = false;
 let stopping = false;
@@ -91,12 +93,13 @@ const record = (feed: FeedDefinition, poller: FeedPoller, s: PollSummary): void 
 
 const schedule = (feed: FeedDefinition, delayMs: number, run: () => Promise<void>): void => {
   if (stopping) return;
-  const t = setTimeout(() => {
-    timers.delete(t);
+  // `after`, not setTimeout: a Retry-After longer than ~24.8 days must not fire at once.
+  const cancel = after(delayMs, () => {
+    timers.delete(cancel);
     const p = run().finally(() => inFlight.delete(p));
     inFlight.add(p);
-  }, delayMs);
-  timers.add(t);
+  });
+  timers.add(cancel);
   log.debug({ feed: feed.id, inSeconds: Math.round(delayMs / 1000) }, 'next poll scheduled');
 };
 
@@ -121,6 +124,12 @@ const loop =
       );
       schedule(feed, s.nextDelayMs, loop(feed, poller));
     } catch (e) {
+      if (e instanceof FeedLogWriterStopped) {
+        // The log couldn't be put back after a failed append. Restarting repairs it (start-up cuts
+        // off the half-written line); Compose restarts the collector.
+        log.error({ feed: feed.id, err: e }, 'the poll log needs repair; exiting so start-up can repair it');
+        process.exit(1);
+      }
       // The archive or the log failed (disk full, permissions). Nothing was recorded, so try again later.
       log.error({ feed: feed.id, err: e }, 'could not record the poll; state unchanged');
       const delay = nextPollDelayMs(feed.intervalSeconds * 1000, storageFailures + 1, null, rng.next());
@@ -144,12 +153,12 @@ for (const feed of feeds) {
 }
 restored = true;
 for (const [feed, poller] of pollers) {
-  // A restart must not poll sooner than the interval since the last poll, nor all feeds at once.
-  const last = poller.snapshot().lastPolledAt;
-  const due = last === null ? 0 : Math.max(0, last + feed.intervalSeconds * 1000 - Date.now());
+  // A restart keeps the schedule the log implies (interval, backoff, Retry-After) and doesn't
+  // poll every feed at once.
   schedule(
     feed,
-    due + Math.floor(rng.next() * Math.min(cfg.startSpreadMs, feed.intervalSeconds * 1000)),
+    poller.resumeDelayMs() +
+      Math.floor(rng.next() * Math.min(cfg.startSpreadMs, feed.intervalSeconds * 1000)),
     loop(feed, poller),
   );
 }
@@ -160,7 +169,7 @@ onShutdown(log, [
     name: 'stop polling',
     close: async () => {
       stopping = true;
-      for (const t of timers) clearTimeout(t);
+      for (const cancel of timers) cancel();
       // An unfinished poll is safe to abandon: nothing is recorded until its log line is written.
       await Promise.race([Promise.allSettled([...inFlight]), new Promise((r) => setTimeout(r, 20_000))]);
     },

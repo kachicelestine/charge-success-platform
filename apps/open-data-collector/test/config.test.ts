@@ -61,6 +61,15 @@ describe('feed catalogue', () => {
     expect(() => loadCatalogue(path, ['uk-9'])).toThrow(
       /lower-case[\s\S]*https URL[\s\S]*at least 60[\s\S]*milliseconds[\s\S]*cite[\s\S]*used twice[\s\S]*uk-9/,
     );
+    // A missing or non-string ID is refused, not read as the feed "undefined"; so is an entry that isn't an object.
+    const { id: _id, ...noId } = entry();
+    expect(() => loadCatalogue(write('no-id.json', { feeds: [noId] }), [])).toThrow(/feeds\[0\]\.id must be/);
+    expect(() => loadCatalogue(write('num-id.json', { feeds: [entry({ id: 7 })] }), [])).toThrow(
+      /feeds\[0\]\.id must be/,
+    );
+    expect(() => loadCatalogue(write('null.json', { feeds: [null, 'uk-1'] }), [])).toThrow(
+      /feeds\[0\] must be an object[\s\S]*feeds\[1\] must be an object/,
+    );
     expect(() => loadCatalogue(join(dir, 'missing.json'), [])).toThrow(/could not be read/);
     expect(() => loadCatalogue(write('empty.json', {}), [])).toThrow(/no "feeds" list/);
   });

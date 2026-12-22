@@ -2,6 +2,7 @@ import { appendFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { durableDirectories, syncDir } from '../../src/adapters/outbound/durable-file.ts';
 import { createFileFeedLog, FeedLogCorrupted } from '../../src/adapters/outbound/file-feed-log.ts';
 import { createFileRawArchive, sha256Hex } from '../../src/adapters/outbound/file-raw-archive.ts';
 import { InMemoryFeedLog, InMemoryRawArchive } from '../../src/adapters/outbound/in-memory-archive.ts';
@@ -84,12 +85,38 @@ describe('file feed log', () => {
     await expect(readAll(log)).rejects.toThrow(/not a format-1 record/);
   });
 
+  it('after the clock goes back across midnight, writes to the newest day file, also after a restart', async () => {
+    const d = await tempDir();
+    await createFileFeedLog(d).append(record(1, T0 + 86_400_000));
+    await createFileFeedLog(d).append(record(2, T0));
+    expect(await readdir(join(d, 'log', FEED))).toEqual(['2026-12-23.ndjson']);
+    expect(await readAll(createFileFeedLog(d))).toEqual([record(1, T0 + 86_400_000), record(2, T0)]);
+  });
+
   it('ignores files that are not day files', async () => {
     const d = await tempDir();
     const log = createFileFeedLog(d);
     await log.append(record(1, T0));
     await writeFile(join(d, 'log', FEED, 'notes.txt'), 'hello');
     expect(await readAll(log)).toEqual([record(1, T0)]);
+  });
+});
+
+describe('durable files', () => {
+  it('skips the directory sync on Windows only; elsewhere a failure is an error', async () => {
+    const missing = join(await tempDir(), 'missing');
+    await expect(syncDir(missing, 'win32')).resolves.toBeUndefined();
+    await expect(syncDir(missing, 'linux')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('creates nested directories under the root, and again after they are removed', async () => {
+    const d = await tempDir();
+    const ensure = durableDirectories(d);
+    await ensure(join(d, 'raw', FEED, 'ab'));
+    await ensure(join(d, 'raw', FEED, 'ab'));
+    expect(await readdir(join(d, 'raw', FEED))).toEqual(['ab']);
+    await ensure(join(d, 'log', FEED));
+    expect((await readdir(d)).sort()).toEqual(['log', 'raw']);
   });
 });
 
@@ -106,6 +133,16 @@ describe('file raw archive', () => {
     expect(await readdir(folder)).toEqual([`${sha}.json.gz`]);
     const gz = await readFile(join(folder, `${sha}.json.gz`));
     expect([gz[0], gz[1]]).toEqual([0x1f, 0x8b]);
+  });
+
+  it('accepts a file an earlier process left behind, without writing it again', async () => {
+    const d = await tempDir();
+    const body = new TextEncoder().encode('{"data":[]}');
+    const page = { url: 'https://feed.example/locations', httpStatus: 200, notModified: false, body };
+    const [first] = await createFileRawArchive(d).save(FEED, [page]);
+    const [again] = await createFileRawArchive(d).save(FEED, [page]);
+    expect(again).toEqual(first);
+    expect(await createFileRawArchive(d).read(FEED, first?.sha256 ?? '')).toEqual(body);
   });
 
   it('reads nothing for a name that is not a SHA-256', async () => {

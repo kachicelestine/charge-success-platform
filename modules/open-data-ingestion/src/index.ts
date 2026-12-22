@@ -3,6 +3,7 @@
 export {
   createFileFeedLog,
   FeedLogCorrupted,
+  FeedLogWriterStopped,
   type FileFeedLogOptions,
 } from './adapters/outbound/file-feed-log.ts';
 export { createFileRawArchive, sha256Hex } from './adapters/outbound/file-raw-archive.ts';

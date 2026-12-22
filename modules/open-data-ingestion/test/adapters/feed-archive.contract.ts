@@ -64,6 +64,13 @@ export const feedArchiveContract = (
       expect(await readAll(log)).toEqual(records);
     });
 
+    it('loads records in the order they were appended even when the clock went back across midnight', async () => {
+      const { log } = await make();
+      const records = [record(1, T0 + 86_400_000), record(2, T0)];
+      for (const r of records) await log.append(r);
+      expect(await readAll(log)).toEqual(records);
+    });
+
     it('stores a body once per content and reads it back unchanged', async () => {
       const { archive } = await make();
       const body = new TextEncoder().encode('{"data":[]}');

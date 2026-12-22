@@ -1,0 +1,81 @@
+# Prometheus alerting rules: the SLOs in docs/slo.md as code. Every alert links to its runbook.
+# Status: written against the metrics the services export today. Not yet loaded into an evaluator:
+# the `obs` profile (grafana/otel-lgtm) has no scrape configuration for these services yet. Validate
+# with `promtool check rules` when it does.
+#   page   = wakes someone: charging traffic or acknowledged data is at risk
+#   ticket = next working day: correctness or freshness is degrading, nothing lost yet
+groups:
+  - name: gateway
+    rules:
+      - alert: GatewayDown
+        expr: up{job="csp-gateway"} == 0
+        for: 1m
+        labels: { severity: page, slo: gateway-availability }
+        annotations:
+          summary: 'Gateway {{ $labels.instance }} is not answering scrapes'
+          runbook_url: docs/runbooks/gateway-down.md
+
+      - alert: GatewayAddedLatencyHigh
+        expr: |
+          histogram_quantile(0.99, sum by (le) (rate(csp_gateway_frame_handler_ms_bucket[5m])))
+            + max(csp_gateway_event_loop_delay_ms{quantile="0.99"}) > 20
+        for: 10m
+        labels: { severity: page, slo: gateway-latency }
+        annotations:
+          summary: 'Gateway adds more than 20 ms p99 per frame (handler p99 + event-loop delay p99)'
+          runbook_url: docs/runbooks/gateway-latency.md
+
+      - alert: MirrorBacklogGrowing
+        expr: csp_gateway_wal_backlog_bytes > 100 * 1024 * 1024 and deriv(csp_gateway_wal_backlog_bytes[10m]) > 0
+        for: 10m
+        labels: { severity: ticket, slo: zero-lost-frames }
+        annotations:
+          summary: 'WAL backlog above 100 MiB and still growing: Kafka unreachable or the shipper is stuck'
+          runbook_url: docs/runbooks/mirror-backlog.md
+
+      - alert: MirrorRefusingRecords
+        expr: delta(csp_gateway_wal_refused_entries[5m]) > 0
+        labels: { severity: page, slo: zero-lost-frames }
+        annotations:
+          summary: 'The WAL is refusing records (full or failed): evidence is being lost (reported as MirrorGap)'
+          runbook_url: docs/runbooks/mirror-backlog.md
+
+      - alert: MirrorUnreportedGap
+        expr: increase(csp_gateway_mirror_unreported_gap_total[5m]) > 0
+        labels: { severity: page, slo: zero-lost-frames }
+        annotations:
+          summary: 'Mirror records were lost without a MirrorGap. This is a bug: the loss is invisible downstream'
+          runbook_url: docs/runbooks/mirror-backlog.md
+
+  - name: pipeline
+    rules:
+      - alert: PipelineFreshnessSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le, group) (rate(csp_pipeline_consumer_lag_ms_bucket[5m]))) > 5000
+        for: 10m
+        labels: { severity: ticket, slo: pipeline-freshness }
+        annotations:
+          summary: 'Consumer group {{ $labels.group }} is more than 5 s behind at p95'
+          runbook_url: docs/runbooks/pipeline-lag.md
+
+      - alert: PipelineBatchesFailing
+        expr: increase(csp_pipeline_batch_errors_total[10m]) > 3
+        labels: { severity: page, slo: pipeline-freshness }
+        annotations:
+          summary: 'Consumer group {{ $labels.group }} keeps failing batches (redelivered, so it is not advancing)'
+          runbook_url: docs/runbooks/pipeline-lag.md
+
+      - alert: ContractViolations
+        expr: increase(csp_pipeline_invalid_messages_total[15m]) > 0
+        labels: { severity: ticket, slo: correctness }
+        annotations:
+          summary: 'Messages on {{ $labels.topic }} failed their contract schema'
+          runbook_url: docs/runbooks/contract-violations.md
+
+      - alert: DataQualitySpike
+        expr: |
+          sum by (type) (increase(csp_pipeline_ingestion_notes_total{type=~"SequenceGapDetected|MirrorGapDetected|UncorrelatedResponse"}[30m])) > 50
+        labels: { severity: ticket, slo: correctness }
+        annotations:
+          summary: '{{ $value }} {{ $labels.type }} notes in 30 minutes'
+          runbook_url: docs/runbooks/data-quality.md

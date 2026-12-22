@@ -52,7 +52,7 @@ export type FeedPollerDeps = {
 };
 
 export type FeedPoller = {
-  /** Rebuilds the feed's state from its log. Call once, before the first poll. */
+  /** Repairs the feed's log, then rebuilds the feed's state from it. Call once, before the first poll. */
   restore(): Promise<RestoreSummary>;
   /**
    * One poll, in an order that keeps the log honest: fetch, archive the raw bodies, decide the
@@ -81,6 +81,8 @@ export const createFeedPoller = (deps: FeedPollerDeps): FeedPoller => {
 
   return {
     async restore() {
+      // This poller is the log's only writer, so its start-up is where a crash's half-line goes.
+      await deps.log.repair(deps.feed.id);
       let next = emptyFeedSnapshot(deps.feed.id);
       let records = 0;
       for await (const r of deps.log.read(deps.feed.id)) {

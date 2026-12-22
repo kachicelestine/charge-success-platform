@@ -27,8 +27,13 @@ export class InMemoryRawArchive implements RawArchive {
 
 export class InMemoryFeedLog implements FeedLog {
   readonly records: PollRecord[] = [];
+  /** Feeds repaired, in order; a fake log is never torn. */
+  readonly repaired: FeedId[] = [];
   async *read(feedId: FeedId): AsyncGenerator<PollRecord> {
     for (const r of this.records) if (r.feedId === feedId) yield structuredClone(r);
+  }
+  async repair(feedId: FeedId): Promise<void> {
+    this.repaired.push(feedId);
   }
   async append(record: PollRecord): Promise<void> {
     this.records.push(structuredClone(record));

@@ -99,15 +99,17 @@ describe('poll a feed', () => {
     });
   });
 
-  it('a restarted collector rebuilds the same state from its log', async () => {
-    const { poller, make } = setup([
+  it('a restarted collector repairs its log first, then rebuilds the same state from it', async () => {
+    const { poller, make, log } = setup([
       fetched([report('A', 'AVAILABLE')]),
       fetched([report('A', 'CHARGING'), report('B', 'WORKING')]),
     ]);
     await poller.pollOnce();
     await poller.pollOnce();
     const restarted = make();
+    expect(log.repaired).toEqual([]);
     expect(await restarted.restore()).toEqual({ records: 2, evses: 2, seq: poller.snapshot().seq });
+    expect(log.repaired).toEqual([FEED]);
     expect(restarted.snapshot()).toEqual(poller.snapshot());
   });
 

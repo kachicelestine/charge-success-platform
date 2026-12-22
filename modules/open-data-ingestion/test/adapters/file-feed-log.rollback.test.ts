@@ -15,7 +15,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     if (faults.rollback && flags === 'r+')
       throw Object.assign(new Error('EIO: cannot open'), { code: 'EIO' });
     const fh = await real.open(path, flags, mode);
-    if (faults.append && flags === 'a') {
+    if (faults.append && flags === 'a+') {
       faults.append = false;
       const appendFile = fh.appendFile.bind(fh);
       fh.appendFile = async (data) => {
@@ -68,8 +68,9 @@ describe('file feed log, when an append fails part-way', () => {
 
     const torn: number[] = [];
     const restarted = createFileFeedLog(d, { onTornTail: (_file, bytes) => torn.push(bytes) });
-    expect(await readAll(restarted)).toEqual([record(1, T0)]);
+    await restarted.repair(FEED);
     expect(torn).toEqual([25]);
+    expect(await readAll(restarted)).toEqual([record(1, T0)]);
     await restarted.append(record(2, T0 + 60_000));
     expect(await readAll(restarted)).toEqual([record(1, T0), record(2, T0 + 60_000)]);
   });

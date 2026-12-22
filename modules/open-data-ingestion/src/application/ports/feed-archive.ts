@@ -31,7 +31,16 @@ export type PollRecord = {
  * collector rebuilds each feed's snapshot by replaying its records at start-up.
  */
 export interface FeedLog {
-  /** Every record of the feed, oldest first, streamed so a long run never has to fit in memory. */
+  /**
+   * Every complete record of the feed, oldest first, streamed so a long run never has to fit in
+   * memory. Reading never changes the log, so it is safe while an append is in progress: a record
+   * still being written isn't a record yet.
+   */
   read(feedId: FeedId): AsyncIterable<PollRecord>;
+  /**
+   * Cuts off a record a crash left half-written. Only the feed's writer calls it, once at start-up,
+   * before its first append.
+   */
+  repair(feedId: FeedId): Promise<void>;
   append(record: PollRecord): Promise<void>;
 }

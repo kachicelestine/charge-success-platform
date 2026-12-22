@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { durableDirectories, syncDir } from '../../src/adapters/outbound/durable-file.ts';
-import { createFileFeedLog, FeedLogCorrupted } from '../../src/adapters/outbound/file-feed-log.ts';
+import {
+  createFileFeedLog,
+  FeedLogCorrupted,
+  FeedLogWriterStopped,
+} from '../../src/adapters/outbound/file-feed-log.ts';
 import { createFileRawArchive, sha256Hex } from '../../src/adapters/outbound/file-raw-archive.ts';
 import { InMemoryFeedLog, InMemoryRawArchive } from '../../src/adapters/outbound/in-memory-archive.ts';
 import { FEED, T0 } from '../support.ts';
@@ -40,18 +44,42 @@ describe('file feed log', () => {
     expect(lines[1]).toBe('');
   });
 
-  it('cuts off a half-written last line left by a crash, and reports it', async () => {
+  it('repair cuts off a half-written last line left by a crash, and reports it', async () => {
     const d = await tempDir();
     const log = createFileFeedLog(d);
     await log.append(record(1, T0));
     await appendFile(dayFile(d), '{"v":1,"feedId":"uk-te');
     const torn: [string, number][] = [];
     const reopened = createFileFeedLog(d, { onTornTail: (file, bytes) => torn.push([file, bytes]) });
-    expect(await readAll(reopened)).toEqual([record(1, T0)]);
+    await reopened.repair(FEED);
     expect(torn).toEqual([[dayFile(d), 22]]);
+    expect(await readAll(reopened)).toEqual([record(1, T0)]);
     // The file is repaired, so the next append starts on a clean line.
     await reopened.append(record(2, T0 + 60_000));
     expect(await readAll(reopened)).toEqual([record(1, T0), record(2, T0 + 60_000)]);
+    await reopened.repair(FEED);
+    expect(torn).toHaveLength(1);
+  });
+
+  it('reading never changes the file: a record still being written is skipped, not cut off', async () => {
+    const d = await tempDir();
+    const log = createFileFeedLog(d);
+    await log.append(record(1, T0));
+    // What a reader sees while the writer is part-way through a large append.
+    await appendFile(dayFile(d), '{"v":1,"feedId":"uk-te');
+    const before = await readFile(dayFile(d));
+    expect(await readAll(log)).toEqual([record(1, T0)]);
+    expect(await readFile(dayFile(d))).toEqual(before);
+  });
+
+  it('refuses to append onto a half-written line, so a missed repair cannot glue two records', async () => {
+    const d = await tempDir();
+    const log = createFileFeedLog(d);
+    await log.append(record(1, T0));
+    await appendFile(dayFile(d), '{"v":1,"feedId":"uk-te');
+    const before = await readFile(dayFile(d));
+    await expect(log.append(record(2, T0 + 60_000))).rejects.toBeInstanceOf(FeedLogWriterStopped);
+    expect(await readFile(dayFile(d))).toEqual(before);
   });
 
   it('refuses to guess past a damaged complete line', async () => {

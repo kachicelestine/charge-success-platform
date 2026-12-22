@@ -1,4 +1,4 @@
-import { open, readdir, readFile, truncate } from 'node:fs/promises';
+import { type FileHandle, open, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FeedLog, PollRecord } from '../../application/ports/feed-archive.ts';
 import type { FeedId } from '../../domain/feed-snapshot.ts';
@@ -8,7 +8,7 @@ const FORMAT = 1;
 const DAY_FILE = /^\d{4}-\d{2}-\d{2}\.ndjson$/;
 
 export type FileFeedLogOptions = {
-  /** Told when start-up cut off a record that a crash left half-written. */
+  /** Told when `repair` cut off a record that a crash left half-written. */
   readonly onTornTail?: (file: string, droppedBytes: number) => void;
 };
 
@@ -18,8 +18,9 @@ export class FeedLogCorrupted extends Error {
 }
 
 /**
- * An append failed and the file couldn't be put back as it was, so this writer refuses every
- * further append. Restart: start-up cuts off the half-written line and the log is whole again.
+ * An append failed and the file couldn't be put back as it was, or the file already ended part-way
+ * through a record, so this writer refuses every further append. Restart: start-up cuts off the
+ * half-written line and the log is whole again.
  */
 export class FeedLogWriterStopped extends Error {
   override readonly name = 'FeedLogWriterStopped';
@@ -30,8 +31,10 @@ const dayOf = (polledAt: number): string => new Date(polledAt).toISOString().sli
 /**
  * The poll log as newline-delimited JSON: `<dir>/log/<feed>/<YYYY-MM-DD>.ndjson`, one line per poll,
  * named by the poll's UTC day. Each append is one write followed by fsync, so a crash can only ever
- * leave a half-written last line. Start-up cuts that line off: the poll it belonged to was never
- * acknowledged, and its state change never happened.
+ * leave a half-written last line. Readers skip it and never change a file, so the relay can read
+ * while the poller appends. The writer's start-up (`repair`) cuts the line off: the poll it
+ * belonged to was never acknowledged, and its state change never happened. An append refuses a
+ * file that still ends part-way through a record, rather than glue a new record onto it.
  *
  * Reading day files in name order must give the order of appends, so a record is never written to
  * a day before the newest file: if the clock is set back across midnight, the record goes into the
@@ -81,6 +84,14 @@ export const createFileFeedLog = (dir: string, options: FileFeedLogOptions = {})
     }
   };
 
+  /** Whether the file ends part-way through a record: its last byte isn't a newline. */
+  const endsMidRecord = async (fh: FileHandle, size: number): Promise<boolean> => {
+    if (size === 0) return false;
+    const last = Buffer.alloc(1);
+    await fh.read(last, 0, 1, size - 1);
+    return last[0] !== 0x0a;
+  };
+
   return {
     async *read(feedId: FeedId): AsyncGenerator<PollRecord> {
       const folder = folderOf(feedId);
@@ -88,11 +99,8 @@ export const createFileFeedLog = (dir: string, options: FileFeedLogOptions = {})
       for (const name of await dayFilesOf(folder)) {
         const file = join(folder, name);
         const buf = await readFile(file);
+        // Bytes after the last newline are a record still being written, or one a crash cut short.
         const end = buf.lastIndexOf(0x0a) + 1;
-        if (end < buf.length) {
-          await truncate(file, end);
-          options.onTornTail?.(file, buf.length - end);
-        }
         const lines = buf.subarray(0, end).toString('utf8').split('\n');
         for (const [i, line] of lines.entries()) {
           if (line === '') continue;
@@ -111,15 +119,38 @@ export const createFileFeedLog = (dir: string, options: FileFeedLogOptions = {})
       }
     },
 
+    async repair(feedId: FeedId): Promise<void> {
+      const folder = folderOf(feedId);
+      for (const name of await dayFilesOf(folder)) {
+        const file = join(folder, name);
+        const fh = await open(file, 'r+');
+        try {
+          const size = (await fh.stat()).size;
+          if (!(await endsMidRecord(fh, size))) continue;
+          const end = (await fh.readFile()).lastIndexOf(0x0a) + 1;
+          await fh.truncate(end);
+          await fh.sync();
+          options.onTornTail?.(file, size - end);
+        } finally {
+          await fh.close();
+        }
+      }
+    },
+
     async append(record: PollRecord): Promise<void> {
       if (stopped !== null) throw new FeedLogWriterStopped(`${stopped}; restart to repair the log`);
       const folder = folderOf(record.feedId);
       await ensureDir(folder);
       const file = await fileFor(record);
-      const fh = await open(file, 'a');
+      // 'a+' so the last byte can be checked: appending to a half-written line would damage both.
+      const fh = await open(file, 'a+');
       let size: number;
       try {
         size = (await fh.stat()).size;
+        if (await endsMidRecord(fh, size)) {
+          stopped = `${file} ends part-way through a record`;
+          throw new FeedLogWriterStopped(`${stopped}; restart to repair the log`);
+        }
       } catch (e) {
         await fh.close();
         throw e;

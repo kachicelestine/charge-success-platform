@@ -64,6 +64,15 @@ export const feedArchiveContract = (
       expect(await readAll(log)).toEqual(records);
     });
 
+    it('repairing a whole log changes nothing, and appends carry on after it', async () => {
+      const { log } = await make();
+      await log.repair(FEED);
+      await log.append(record(1, T0));
+      await log.repair(FEED);
+      await log.append(record(2, T0 + 60_000));
+      expect(await readAll(log)).toEqual([record(1, T0), record(2, T0 + 60_000)]);
+    });
+
     it('loads records in the order they were appended even when the clock went back across midnight', async () => {
       const { log } = await make();
       const records = [record(1, T0 + 86_400_000), record(2, T0)];

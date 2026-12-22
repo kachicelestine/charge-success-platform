@@ -31,3 +31,4 @@ in code. Terms that mean different things in different places are named apart.
 | Status observation | open-data-ingestion | A published status that changed, or was seen for the first time, with the feed's own timestamp |
 | Data-quality issue | open-data-ingestion | A way a feed breaks its own rules: a non-OCPI status or envelope; a missing, unreadable or future timestamp; a status change without a new timestamp; a duplicate EVSE; an unreadable record |
 | Freshness | open-data-ingestion | How old a feed's own EVSE timestamps were when it was read |
+| Relay / publish checkpoint | open-data-ingestion | The relay publishes the poll log's facts as `status-observations.v1` afterwards, at least once and in order; the checkpoint records the newest `seq` published and the topic (by id) it went to (ADR 0016) |

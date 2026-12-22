@@ -112,9 +112,10 @@ usable, M2 continues on simulated status and the README says so.
 them with rapid chargers; one answered 401 and needs a key, so it is left out. One of the four
 later answered 403 twice and is paused, so three are polled. The collector
 (`apps/open-data-collector`) keeps every response body it reads in full (a body over its size
-cap is abandoned unread) and records status changes.
-`status-observations.v1` and the EU access point follow in the next pull request
-([ADR 0014](../adr/0014-open-data-collection.md)).
+cap is abandoned unread) and records status changes
+([ADR 0014](../adr/0014-open-data-collection.md)). It publishes them as `status-observations.v1`,
+relayed from its poll log ([ADR 0016](../adr/0016-poll-log-as-outbox.md)). The EU access point
+follows in the next pull request.
 
 ## 4. Who failed? The car, the charger, the power or the service
 

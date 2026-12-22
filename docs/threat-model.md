@@ -77,4 +77,6 @@ deployment.
 
 Reviewed for the open-data collector on 2026-12-22. It makes outbound HTTPS requests to the public
 feeds in its catalogue and accepts no inbound traffic except its ops port on `127.0.0.1`. Its
-User-Agent names the software, not a person. Its two threats are in the table above.
+User-Agent names the software, not a person. Its two threats are in the table above. Since ADR 0016
+it also publishes to this project's Kafka over the compose network, as the pipeline does. It reads
+nothing from Kafka, so nothing on the broker can change what it collects or records.

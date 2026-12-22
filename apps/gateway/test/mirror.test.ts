@@ -63,6 +63,39 @@ describe('ConnectionMirror', () => {
     expect(taken).toHaveLength(1);
     expect(taken[0]).toMatchObject({ kind: 'ConnectionClosed', initiator: 'Csms' });
   });
+
+  it('never stamps a record earlier than the one before it, even when the wall clock steps back', async () => {
+    await fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: -5_000, max: 5_000 }), { minLength: 2, maxLength: 80 }),
+        (steps) => {
+          const taken: OcppFrameRecordV1[] = [];
+          let clock = Date.parse('2026-01-05T06:00:00.000Z');
+          let i = 0;
+          const mirror = new ConnectionMirror({
+            chargerId: 'CP-1',
+            connectionId: 'CP-1~x.1',
+            sink: { offer: (r) => taken.push(r) > 0 },
+            now: () => {
+              clock += steps[i++ % steps.length] ?? 0; // forwards and backwards, like NTP or VM time sync
+              return new Date(clock).toISOString();
+            },
+          });
+          mirror.opened('ocpp1.6');
+          for (let n = 0; n < steps.length; n++) mirror.frame('ChargerToCsms', `[2,"${n}","Heartbeat",{}]`);
+          mirror.close(1000, '', 'Charger');
+
+          for (let k = 1; k < taken.length; k++) {
+            expect(taken[k]?.seq).toBe(k);
+            expect(Date.parse(taken[k]?.at ?? '')).toBeGreaterThanOrEqual(Date.parse(taken[k - 1]?.at ?? ''));
+          }
+          // Time still follows the clock forwards: the last stamp is the furthest the clock reached.
+          const furthest = Math.max(...taken.map((r) => Date.parse(r.at)));
+          expect(Date.parse(taken.at(-1)?.at ?? '')).toBe(furthest);
+        },
+      ),
+    );
+  });
 });
 
 const countGaps = (rs: readonly OcppFrameRecordV1[]) => rs.filter((r) => r.kind === 'MirrorGap').length;

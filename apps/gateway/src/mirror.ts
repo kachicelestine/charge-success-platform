@@ -20,6 +20,7 @@ export class ConnectionMirror {
   private readonly sink: MirrorSink;
   private readonly now: () => string;
   private seq = 0;
+  private lastMs = Number.NEGATIVE_INFINITY;
   private gap: { from: number; to: number } | null = null;
   private closed = false;
 
@@ -55,7 +56,7 @@ export class ConnectionMirror {
   }
 
   private emit(build: (common: Common) => OcppFrameRecordV1): void {
-    const at = this.now();
+    const at = this.stamp();
     if (this.gap) {
       const record: OcppFrameRecordV1 = {
         ...this.common(this.seq, at),
@@ -72,6 +73,18 @@ export class ConnectionMirror {
     const seq = this.seq++;
     if (!this.gap && this.sink.offer(build(this.common(seq, at)))) return;
     this.gap = this.gap ? { from: this.gap.from, to: seq } : { from: seq, to: seq };
+  }
+
+  /**
+   * The receive time, never earlier than the previous record's. The wall clock can step backwards
+   * (NTP, or VM time sync: a 13 ms step was measured in a live run), and a record stamped before
+   * its predecessor contradicts `seq`. During a step the time holds still until the clock catches up.
+   */
+  private stamp(): string {
+    const ms = Date.parse(this.now());
+    if (ms <= this.lastMs) return new Date(this.lastMs).toISOString();
+    this.lastMs = ms;
+    return new Date(ms).toISOString();
   }
 
   private common(seq: number, at: string): Common {

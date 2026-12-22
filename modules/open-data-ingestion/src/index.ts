@@ -1,0 +1,30 @@
+/** Public API of the open-data-ingestion bounded context. */
+
+export {
+  type AccessHours,
+  type DataQualityIssue,
+  DEFAULT_FEED_POLICY,
+  decide,
+  type EvseDescription,
+  type EvseKey,
+  type EvseReport,
+  emptyFeedSnapshot,
+  evolve,
+  evseKeyOf,
+  type FeedEvent,
+  FeedId,
+  type FeedPolicy,
+  type FeedSnapshot,
+  type Freshness,
+  type Poll,
+  type PollContent,
+  type PollOutcome,
+  replayFeed,
+} from './domain/feed-snapshot.ts';
+export { DEFAULT_POLL_SCHEDULE, nextPollDelayMs, type PollSchedulePolicy } from './domain/poll-schedule.ts';
+export {
+  describeStatus,
+  type OcpiStatus,
+  type PublishedStatus,
+  toPublishedStatus,
+} from './domain/published-status.ts';

@@ -18,13 +18,17 @@ const manifest = JSON.parse(readFileSync(new URL('./native-binaries.json', impor
 const require = createRequire(import.meta.url);
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
-const installed = (root, pkg, version) => {
+/** Every version of `pkg` in the install at `root`, with the package directory of each copy. */
+const installed = (root, pkg) => {
   const store = join(root, 'node_modules', '.pnpm');
   if (!existsSync(store)) return [];
-  const prefix = `${pkg.replace('/', '+')}@${version}`;
+  const prefix = `${pkg.replace('/', '+')}@`;
   return readdirSync(store)
-    .filter((d) => d === prefix || d.startsWith(`${prefix}_`))
-    .map((d) => join(store, d, 'node_modules', pkg));
+    .filter((d) => d.startsWith(prefix))
+    .map((d) => ({
+      version: d.slice(prefix.length).split('_')[0],
+      dir: join(store, d, 'node_modules', pkg),
+    }));
 };
 
 /** GET with a per-try timeout and bounded retries: a stalled link must fail the build, not hang it. */
@@ -81,9 +85,17 @@ if (process.argv[2] === '--download') {
 } else {
   const root = process.argv[2] ?? process.cwd();
   for (const b of manifest.binaries) {
-    const dirs = installed(root, b.package, b.version);
+    const copies = installed(root, b.package);
+    const stray = [...new Set(copies.map((c) => c.version).filter((v) => v !== b.version))];
+    if (stray.length > 0) {
+      // A version bump without a re-pin would otherwise build an image whose Kafka import fails.
+      throw new Error(
+        `fetch-native: ${b.package} ${stray.join(', ')} is installed but ${b.version} is pinned. Re-pin native-binaries.json.`,
+      );
+    }
+    const dirs = copies.map((c) => c.dir);
     if (dirs.length === 0) {
-      console.log(`fetch-native: ${b.package}@${b.version} not in this install, skipped`);
+      console.log(`fetch-native: ${b.package} not in this install, skipped`);
       continue;
     }
     const { body, sha } = await obtain(b, process.env['NATIVE_DIR']);

@@ -6,6 +6,11 @@ export {
   type FileFeedLogOptions,
 } from './adapters/outbound/file-feed-log.ts';
 export { createFileRawArchive, sha256Hex } from './adapters/outbound/file-raw-archive.ts';
+export {
+  createHttpFeedSource,
+  DEFAULT_HTTP_OPTIONS,
+  type HttpFeedSourceOptions,
+} from './adapters/outbound/http-feed-source.ts';
 export { InMemoryFeedLog, InMemoryRawArchive } from './adapters/outbound/in-memory-archive.ts';
 export {
   createFeedPoller,

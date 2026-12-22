@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import type { FeedLog, PollRecord, RawArchive } from '../../src/application/ports/feed-archive.ts';
+import type { FeedEvent } from '../../src/domain/feed-snapshot.ts';
+import { FeedId } from '../../src/domain/feed-snapshot.ts';
+import { at, FEED, T0 } from '../support.ts';
+
+const OTHER = FeedId.of('uk-other');
+
+export const polledEvent = (seq: number, polledAt: number): FeedEvent => ({
+  type: 'FeedPolled',
+  feedId: FEED,
+  seq,
+  polledAt: at(polledAt),
+  outcome: 'Complete',
+  failure: null,
+  durationMs: 10,
+  evses: 0,
+  changed: 0,
+  rejected: 0,
+  freshness: null,
+});
+
+export const record = (seq: number, polledAt: number): PollRecord => ({
+  feedId: FEED,
+  polledAt: at(polledAt),
+  pages: [
+    {
+      url: 'https://feed.example/locations',
+      httpStatus: 200,
+      notModified: false,
+      bytes: 2,
+      sha256: 'a'.repeat(64),
+    },
+  ],
+  events: [polledEvent(seq, polledAt)],
+});
+
+/** One behaviour for every FeedLog and RawArchive: the fakes and the file adapters must agree. */
+export const feedArchiveContract = (
+  name: string,
+  make: () => Promise<{ log: FeedLog; archive: RawArchive }>,
+) =>
+  describe(`${name} (archive contract)`, () => {
+    it('loads nothing for a feed that has never been polled', async () => {
+      const { log } = await make();
+      expect(await log.load(FEED)).toEqual([]);
+    });
+
+    it('loads records in the order they were appended, across UTC days, for that feed only', async () => {
+      const { log } = await make();
+      const day = 86_400_000;
+      const records = [record(1, T0), record(2, T0 + 60_000), record(3, T0 + day)];
+      for (const r of records) await log.append(r);
+      if (OTHER.ok) await log.append({ ...record(1, T0), feedId: OTHER.value, events: [] });
+      expect(await log.load(FEED)).toEqual(records);
+    });
+
+    it('stores a body once per content and reads it back unchanged', async () => {
+      const { archive } = await make();
+      const body = new TextEncoder().encode('{"data":[]}');
+      const page = { url: 'https://feed.example/locations', httpStatus: 200, notModified: false, body };
+      const [a] = await archive.save(FEED, [page]);
+      const [b] = await archive.save(FEED, [{ ...page, httpStatus: 304, notModified: true }]);
+      expect(a?.sha256).toBe(b?.sha256);
+      expect(a).toMatchObject({ bytes: body.byteLength, httpStatus: 200, notModified: false });
+      expect(b).toMatchObject({ httpStatus: 304, notModified: true });
+      expect(await archive.read(FEED, a?.sha256 ?? '')).toEqual(body);
+      expect(await archive.read(FEED, 'f'.repeat(64))).toBeNull();
+    });
+  });

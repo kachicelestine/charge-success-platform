@@ -1,0 +1,101 @@
+import { appendFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { createFileFeedLog, FeedLogCorrupted } from '../../src/adapters/outbound/file-feed-log.ts';
+import { createFileRawArchive, sha256Hex } from '../../src/adapters/outbound/file-raw-archive.ts';
+import { InMemoryFeedLog, InMemoryRawArchive } from '../../src/adapters/outbound/in-memory-archive.ts';
+import { FEED, T0 } from '../support.ts';
+import { feedArchiveContract, record } from './feed-archive.contract.ts';
+
+const dirs: string[] = [];
+const tempDir = async () => {
+  const d = await mkdtemp(join(tmpdir(), 'csp-open-data-'));
+  dirs.push(d);
+  return d;
+};
+afterAll(async () => {
+  for (const d of dirs) await rm(d, { recursive: true, force: true });
+});
+
+feedArchiveContract('in-memory', async () => ({
+  log: new InMemoryFeedLog(),
+  archive: new InMemoryRawArchive(),
+}));
+feedArchiveContract('files', async () => {
+  const d = await tempDir();
+  return { log: createFileFeedLog(d), archive: createFileRawArchive(d) };
+});
+
+describe('file feed log', () => {
+  const dayFile = (d: string) => join(d, 'log', FEED, '2026-12-22.ndjson');
+
+  it('writes one versioned JSON line per poll, in a file named by the UTC day', async () => {
+    const d = await tempDir();
+    await createFileFeedLog(d).append(record(1, T0));
+    const lines = (await readFile(dayFile(d), 'utf8')).split('\n');
+    expect(lines).toHaveLength(2);
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ v: 1, feedId: FEED, polledAt: T0 });
+    expect(lines[1]).toBe('');
+  });
+
+  it('cuts off a half-written last line left by a crash, and reports it', async () => {
+    const d = await tempDir();
+    const log = createFileFeedLog(d);
+    await log.append(record(1, T0));
+    await appendFile(dayFile(d), '{"v":1,"feedId":"uk-te');
+    const torn: [string, number][] = [];
+    const reopened = createFileFeedLog(d, { onTornTail: (file, bytes) => torn.push([file, bytes]) });
+    expect(await reopened.load(FEED)).toEqual([record(1, T0)]);
+    expect(torn).toEqual([[dayFile(d), 22]]);
+    // The file is repaired, so the next append starts on a clean line.
+    await reopened.append(record(2, T0 + 60_000));
+    expect(await reopened.load(FEED)).toEqual([record(1, T0), record(2, T0 + 60_000)]);
+  });
+
+  it('refuses to guess past a damaged complete line', async () => {
+    const d = await tempDir();
+    const log = createFileFeedLog(d);
+    await log.append(record(1, T0));
+    await appendFile(dayFile(d), 'not json\n');
+    await log.append(record(2, T0 + 60_000));
+    await expect(log.load(FEED)).rejects.toBeInstanceOf(FeedLogCorrupted);
+  });
+
+  it('refuses a line from another format or another feed', async () => {
+    const d = await tempDir();
+    const log = createFileFeedLog(d);
+    await log.append(record(1, T0));
+    await appendFile(dayFile(d), `${JSON.stringify({ ...record(2, T0), v: 2 })}\n`);
+    await expect(log.load(FEED)).rejects.toThrow(/not a format-1 record/);
+  });
+
+  it('ignores files that are not day files', async () => {
+    const d = await tempDir();
+    const log = createFileFeedLog(d);
+    await log.append(record(1, T0));
+    await writeFile(join(d, 'log', FEED, 'notes.txt'), 'hello');
+    expect(await log.load(FEED)).toEqual([record(1, T0)]);
+  });
+});
+
+describe('file raw archive', () => {
+  it('stores gzip bodies under their SHA-256 and leaves no temp files', async () => {
+    const d = await tempDir();
+    const body = new TextEncoder().encode('{"status_code":1000,"data":[]}');
+    const [saved] = await createFileRawArchive(d).save(FEED, [
+      { url: 'https://feed.example/locations', httpStatus: 200, notModified: false, body },
+    ]);
+    const sha = sha256Hex(body);
+    expect(saved?.sha256).toBe(sha);
+    const folder = join(d, 'raw', FEED, sha.slice(0, 2));
+    expect(await readdir(folder)).toEqual([`${sha}.json.gz`]);
+    const gz = await readFile(join(folder, `${sha}.json.gz`));
+    expect([gz[0], gz[1]]).toEqual([0x1f, 0x8b]);
+  });
+
+  it('reads nothing for a name that is not a SHA-256', async () => {
+    const d = await tempDir();
+    expect(await createFileRawArchive(d).read(FEED, '../../etc/passwd')).toBeNull();
+  });
+});

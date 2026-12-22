@@ -1,6 +1,29 @@
 /** Public API of the open-data-ingestion bounded context. */
 
 export {
+  createFileFeedLog,
+  FeedLogCorrupted,
+  type FileFeedLogOptions,
+} from './adapters/outbound/file-feed-log.ts';
+export { createFileRawArchive, sha256Hex } from './adapters/outbound/file-raw-archive.ts';
+export { InMemoryFeedLog, InMemoryRawArchive } from './adapters/outbound/in-memory-archive.ts';
+export {
+  createFeedPoller,
+  type FeedPoller,
+  type FeedPollerDeps,
+  type PollSummary,
+  type RestoreSummary,
+} from './application/commands/poll-feed.ts';
+export type { ArchivedPage, FeedLog, PollRecord, RawArchive } from './application/ports/feed-archive.ts';
+export type {
+  FeedDefinition,
+  FeedSource,
+  FetchedFeed,
+  FetchFailure,
+  RawPage,
+} from './application/ports/feed-source.ts';
+export { type FeedSummary, RAPID_KW, summariseFeed } from './application/queries/feed-summary.ts';
+export {
   type AccessHours,
   type DataQualityIssue,
   DEFAULT_FEED_POLICY,

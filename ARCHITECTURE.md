@@ -57,13 +57,16 @@ Source dependencies point inward only:
 | [ocpp-ingestion](modules/ocpp-ingestion/README.md) | Anti-corruption layer | M1 ✔ | `FrameStream` (per charger) | `ocpp.frames.v1` → `charger-events.v1` |
 | [charging-sessions](modules/charging-sessions/README.md) | **Core** | M1 ✔ | `StationActivity` (attempts and sessions per station, ADR 0008) | `charger-events.v1` → `attempts.v1`, `sessions.v1` |
 | [charger-health](modules/charger-health/README.md) | **Core** | M1 ✔ (uptime); M2 (status truth, power quality) | `StationHealth` (ports per station) | `charger-events.v1` → uptime projection; `signals.v1` planned |
-| diagnostics | **Core** | M2 | `FailureCase` | attempts, charger events → `failures.v1` |
-| compliance | Supporting | M2 | `OutageRecord` | sessions, failures, uptime → NEVI / UK reports, OCPI |
-| recovery | Supporting | M3 | `WorkOrder` (Temporal process manager) | failures, signals → `work-orders.v1` |
-| charger-identity | Supporting | M4 | `ChargerCredential` | connection metadata → `security-events.v1` |
+| diagnostics | **Core** | M2 | `FailureCase` | attempts, charger events, `signals.v1` → `failures.v1` (who failed: car, charger, power or service) |
+| compliance | Supporting | M2 | `OutageRecord` | sessions, failures, status time, uptime → region rule packs: UK regulation 7, US NEVI, EU AFIR data |
+| open-data-ingestion | Anti-corruption layer | M2 | `FeedSnapshot` (per feed) | UK OCPI 2.2.1 and EU DATEX II open status data → `status-observations.v1` |
+| payment-assurance | **Core** | M2 | `PaymentCase` (per attempt) | attempts, sessions, payment provider events → `payment-findings.v1` (who pays) |
+| recovery | Supporting | Later (M3) | `WorkOrder` (Temporal process manager) | failures, signals → `work-orders.v1` |
+| charger-identity | Supporting | Later (M4) | `ChargerCredential` | connection metadata → `security-events.v1` |
 
-Planned modules exist as empty layer folders without a `package.json`. The fitness scripts treat
-them as planned until code arrives.
+Planned modules are listed here and on the [context map](docs/domain/context-map.md); their folders
+arrive with their first code ([design doc 0002](docs/design/0002-m2-why-charging-fails.md) plans M2).
+The fitness scripts treat a module folder without a `package.json` as planned.
 
 Every implemented module has the same shape:
 

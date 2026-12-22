@@ -2,21 +2,21 @@
 
 How the bounded contexts relate (DDD strategic design). CI fails if a published topic or an
 implemented module is missing from this page (`scripts/fitness/check-context-map.mjs`). Planned
-contexts are marked *(planned)*.
+contexts are marked with their milestone; the M2 plan is [design doc 0002](../design/0002-m2-why-charging-fails.md).
 
 ```
- OCPP 1.6 / 2.0.1 / 2.1  ── external Published Language
-        │  (gateway mirrors every frame: ocpp.frames.v1)
-        ▼
- ┌──────────────────────┐   Open Host Service + Published Language: charger-events.v1
- │ ocpp-ingestion [ACL] │──────────────┬────────────────────────────┬───────────────────────────┐
- └──────────────────────┘              ▼                            ▼                           ▼
-                             charging-sessions (core)      charger-health (core)      charger-identity (planned)
-                              │ attempts.v1, sessions.v1     │ signals.v1, uptime.v1 (planned)
-                              ▼  Customer/Supplier           ▼  Customer/Supplier
-                             diagnostics (planned) ── failures.v1 ──▶ recovery (planned) ──[ACL]──▶ field-service tools
- sessions · failures · uptime ──(Conformist)──▶ compliance (planned) ── OHS + PL ──▶ NEVI / UK reports, OCPI
- Shared Kernel: packages/shared-kernel       Any CSMS: transparent behind the gateway (no model shared)
+ External Published Languages: OCPP-J 1.6 / 2.0.1 / 2.1 (the gateway mirrors every frame: ocpp.frames.v1)
+                               UK OCPI 2.2.1 and EU DATEX II open status data (M2) · payment provider events (M2)
+
+ ocpp-ingestion [ACL] ──charger-events.v1──▶ charging-sessions (core) ──attempts.v1, sessions.v1──┐
+                      └─charger-events.v1──▶ charger-health (core) ◀── status-observations.v1 ─┐  │
+ open-data-ingestion [ACL] (M2) ───────────────────────────────────────────────────────────────┘  │
+ charger-health ── signals.v1 (M2) ──▶ diagnostics (core, M2) ◀───────────────────────────────────┤
+ payment events ──[ACL]──▶ payment-assurance (core, M2) ◀─────────────────────────────────────────┘
+ diagnostics ── failures.v1 ──▶ compliance, dashboards   payment-assurance ── payment-findings.v1 ──▶ dashboards
+ sessions · failures · status time · uptime ──(Conformist)──▶ compliance (M2): UK, NEVI, AFIR packs ── OHS + PL ──▶ reports
+ Later: recovery (M3, dispatch; consumes failures.v1) · charger-identity (M4, OCPP security profiles)
+ Shared Kernel: packages/shared-kernel        Any CSMS: transparent behind the gateway (no model shared)
 ```
 
 ## Relationships
@@ -28,11 +28,14 @@ contexts are marked *(planned)*.
 | ocpp-ingestion → every other context | **Anti-corruption layer** + Open Host Service | `charger-events.v1` | implemented |
 | ocpp-ingestion → charging-sessions | Customer/Supplier | `charger-events.v1` | implemented |
 | ocpp-ingestion → charger-health | Customer/Supplier | `charger-events.v1` | implemented |
-| charging-sessions → diagnostics, compliance, dashboards | Customer/Supplier | `attempts.v1`, `sessions.v1` | published; consumers planned |
-| diagnostics → recovery | Customer/Supplier | `failures.v1` | planned (M2/M3) |
-| charger-health → recovery, compliance | Customer/Supplier | `signals.v1`, `uptime.v1` | planned (M2) |
+| charging-sessions → diagnostics, payment-assurance, compliance, dashboards | Customer/Supplier | `attempts.v1`, `sessions.v1` | published; consumers planned (M2) |
+| UK OCPI and EU DATEX II feeds → open-data-ingestion | **Anti-corruption layer** | OCPI 2.2.1 Locations, DATEX II | planned (M2) |
+| open-data-ingestion → charger-health | Customer/Supplier | `status-observations.v1` | planned (M2) |
+| payment provider → payment-assurance | **Anti-corruption layer** (inside the module) | provider webhooks, OCPI CDRs | planned (M2) |
+| diagnostics → compliance, dashboards; later recovery | Customer/Supplier | `failures.v1` | planned (M2; recovery M3) |
+| charger-health → diagnostics, compliance | Customer/Supplier | `signals.v1`, `uptime.v1` | planned (M2) |
 | upstream contexts → compliance | Conformist | the topics above, as they are | planned (M2) |
-| recovery → field-service tools | Anti-corruption layer | their APIs | planned (M3) |
+| recovery → field-service tools | Anti-corruption layer | their APIs | later (M3) |
 | gateway → any CSMS | Transparent proxy; nothing of the CSMS model enters ours | OCPP-J | implemented |
 
 ## Topics
@@ -43,6 +46,10 @@ contexts are marked *(planned)*.
 | `charger-events.v1` | chargerId | ocpp-ingestion (outbox) | charging-sessions, charger-health | `charger-events.v1.ts` |
 | `attempts.v1` | chargerId | charging-sessions (outbox) | dashboards; diagnostics, compliance (planned) | `attempts.v1.ts` |
 | `sessions.v1` | chargerId | charging-sessions (outbox) | compliance (planned) | `sessions.v1.ts` |
+
+Planned in M2: `status-observations.v1` (open-data-ingestion), `signals.v1` (charger-health),
+`failures.v1` (diagnostics) and `payment-findings.v1` (payment-assurance). Each joins this table, the
+contract baseline and `pnpm contracts:check` in the pull request that first publishes it.
 
 All four are FULL_TRANSITIVE compatible with `packages/event-contracts/baseline/` (`pnpm contracts:check`).
 A breaking change means a new `.v2` topic, never an edit.

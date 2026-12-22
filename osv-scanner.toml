@@ -1,0 +1,16 @@
+# OSV-Scanner triage. Every exception names the exact version, gives the reason it can't be
+# exploited here, and expires, so the scan fails again and forces a fresh look.
+
+# tar 7.5.24 (22 advisories, fixed in tar 8). Its only dependants are the Kafka client and its
+# @mapbox/node-pre-gyp, which use tar solely in the `install` script that downloads the native
+# binary. That script never runs: pnpm denies it (allowBuilds, ADR 0010) and the images place the
+# binary from a sha256-pinned download (ADR 0004). At runtime the client loads its addon through
+# `bindings` and never loads tar. Both packages still require tar ^7 in their latest releases, so
+# forcing tar 8 would break their declared range for no gain. Drop this once they move to tar 8.
+[[PackageOverrides]]
+name = "tar"
+version = "7.5.24"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2027-03-22
+reason = "Used only by the Kafka client's install script, which pnpm never runs (ADR 0010); the binary is sha256-pinned (ADR 0004)."

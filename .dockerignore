@@ -13,3 +13,8 @@ infra/terraform
 .env
 .env.*
 !.env.example
+# Not needed in any image: editing them must not invalidate the build cache.
+compose.yaml
+infra/compose
+docs
+**/*.md

@@ -1,4 +1,4 @@
-// Usage: node scenarios/src/cli/offline.ts [scenario=baseline] [seed]
+// Usage: node scenarios/src/cli/offline.ts [scenario=baseline] [seed | --seed=42]
 // Runs a scenario through the real bounded contexts in memory and prints the headline numbers.
 import { runOffline, SCENARIOS } from '../index.ts';
 
@@ -8,7 +8,13 @@ if (!base) {
   console.error(`Unknown scenario "${name}". Known: ${Object.keys(SCENARIOS).join(', ')}`);
   process.exit(2);
 }
-const spec = seedArg ? { ...base, seed: Number(seedArg) } : base;
+// live.ts and verify.ts take --seed=42; accept that form too, and never run on a seed that isn't a number.
+const seed = seedArg ? Number(seedArg.replace(/^--seed=/, '')) : base.seed;
+if (!Number.isInteger(seed)) {
+  console.error(`Invalid seed "${seedArg}". Use a whole number, e.g. 42 or --seed=42.`);
+  process.exit(2);
+}
+const spec = { ...base, seed };
 const started = performance.now();
 const r = await runOffline(spec);
 const pct = (v: number | null, scale = 100) => (v === null ? 'n/a' : `${(v * scale).toFixed(1)}%`);

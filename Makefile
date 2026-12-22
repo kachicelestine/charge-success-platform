@@ -8,6 +8,11 @@ SCENARIO ?= smoke
 SEED     ?= 42
 # Compose reads these for the seed service (infra/compose/compose.yaml).
 export SCENARIO SEED
+# The dashboard opens on the scenario's dates: smoke covers 2 days, baseline 14 (scenarios/src/catalog.ts).
+ifeq ($(SCENARIO),baseline)
+DEFAULT_TO ?= 2026-03-16
+export DEFAULT_TO
+endif
 COMPOSE  := docker compose $(foreach p,$(PROFILES),--profile $(p))
 
 .DEFAULT_GOAL := help

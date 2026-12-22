@@ -73,7 +73,8 @@ images and takes a few minutes; later runs start in seconds and keep the data. S
 
 The quickstart loads a small fleet (6 chargers, 2 days). To load the 40-charger fleet above
 instead, about four minutes on a 4-thread laptop: `docker compose down --volumes`, then
-`SCENARIO=baseline docker compose up -d --wait`.
+`SCENARIO=baseline DEFAULT_TO=2026-03-16 docker compose up -d --wait`. `DEFAULT_TO` makes the
+dashboard open on all 14 days; without it, it shows the quickstart's 2-day range.
 
 To develop: `make bootstrap` installs the pinned Node 26 and pnpm, `make verify` runs the quality
 gate, and `make demo SCENARIO=baseline SEED=42` reloads the stack from empty with that scenario.

@@ -80,20 +80,18 @@ jobs:
           artifact-name: sbom-${{ matrix.app }}.spdx.json
 
   e2e:
-    name: e2e (compose stack → live demo == offline)
+    name: e2e (docker compose up → verified demo, Docker only)
     needs: [verify]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: make up
-      - run: make demo SCENARIO=smoke SEED=42
+      # Exactly what the README asks of a reviewer, with no Node or pnpm on the runner: build, start,
+      # load the demo fleet and verify it (live == replay). Fails if a service is unhealthy or the
+      # verification fails.
+      - run: docker compose up --detach --build --wait
+      - name: The dashboard serves the seeded fleet
+        run: curl --fail --silent --show-error http://localhost:10030/ | grep -q 'SIM-001'
       - name: Service logs on failure
         if: failure()
         run: make logs-once

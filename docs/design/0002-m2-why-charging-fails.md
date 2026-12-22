@@ -181,8 +181,11 @@ driver intent, so the README can report measured accuracy instead of a configure
 ### 4.5 Vehicle identification and privacy
 A **vehicle cohort** is the best available signature, with its provenance: the vendor prefix (OUI)
 of an Autocharge MAC address; else protocol and voltage class, where published; else
-**unidentified**. A MAC address identifies a car and so its owner: the platform keeps the 24-bit
-prefix and a keyed hash with a retention limit, never the address (ADR 0013). Cohorts in
+**unidentified**. A MAC address identifies a car and so its owner: derived cohort data keeps only
+the 24-bit prefix and a keyed hash, with a retention limit, never the full address (ADR 0013). Raw
+evidence is different: an Autocharge MAC arrives in `idToken`, and `ingestion.frames` stores the
+frame as received, so the address stays there until a redaction or retention control removes it
+(tracked in the [threat model](../threat-model.md)). ADR 0013 decides that control. Cohorts in
 simulation are synthetic.
 
 ## 5. Who pays? Payment assurance
@@ -225,12 +228,17 @@ definition as a **versioned, pure policy** with its own spec and hand-computed f
 | Pack | Measures | Spec |
 |---|---|---|
 | `uk-pcpr-2023-reg7@v1` | Rapid-network reliability from EVSE status time; unknown and blocked count as reliable; access hours only | `docs/specs/uk-reliability.md` (new) |
-| `us-nevi-680.116@v1` | Port uptime above 97%; exclusions only with evidence (utility interruption, vehicle fault) | [`docs/specs/nevi-uptime.md`](../specs/nevi-uptime.md) |
+| `us-nevi-680.116@v1` | Port uptime above 97%; exclusions only in a permitted category and with evidence | [`docs/specs/nevi-uptime.md`](../specs/nevi-uptime.md) |
 | `eu-afir-art20-data@v1` | Completeness and freshness of the dynamic data operators must publish | `docs/specs/eu-afir-data.md` (new) |
 
 Each report shows its regulation's number next to attempt success, so the gap is visible. NEVI
-exclusions are populated only for outages attributed to Power or Vehicle with `direct` evidence,
-each linking its evidence bundle. Adding a region means adding a pack, a spec and fixtures.
+exclusions follow the spec's permitted categories: utility interruption, vehicle fault, scheduled
+maintenance, vandalism, natural disaster and hours outside operation. Each needs evidence that
+the port would otherwise have worked. M2 can evidence two of them from charger data: utility
+interruption (Power) and vehicle fault (Vehicle), each with `direct` evidence and a link to its
+evidence bundle. The other four need operator records (maintenance schedules, incident reports,
+opening hours), which M2 doesn't ingest. Those outages stay counted, the conservative choice, until
+such a feed exists. Adding a region means adding a pack, a spec and fixtures.
 
 ## 7. Exit criteria
 

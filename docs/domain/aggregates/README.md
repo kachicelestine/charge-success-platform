@@ -1,0 +1,15 @@
+# Aggregate design canvases
+
+One canvas per implemented aggregate: purpose, the invariants it guarantees, the commands it
+handles, the events it emits, and its measured size and throughput. Sizes come from the 40-charger,
+14-day baseline played live through the stack (seed 42, simulated data; see
+[capacity.md](../../capacity.md)).
+
+| Aggregate | Context | Canvas |
+|---|---|---|
+| `FrameStream` | ocpp-ingestion | [frame-stream.md](frame-stream.md) |
+| `StationActivity` | charging-sessions | [station-activity.md](station-activity.md) |
+| `StationHealth` | charger-health | [station-health.md](station-health.md) |
+
+Planned aggregates (`FailureCase`, `OutageRecord`, `WorkOrder`, `ChargerCredential`) get a canvas in
+the PR that introduces them.

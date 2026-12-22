@@ -16,12 +16,18 @@ import {
   type PollSchedulePolicy,
 } from '../../domain/poll-schedule.ts';
 import type { FeedLog, PollRecord, RawArchive } from '../ports/feed-archive.ts';
-import type { FeedDefinition, FeedSource, FetchFailure, RawPage } from '../ports/feed-source.ts';
+import type {
+  FeedDefinition,
+  FeedSource,
+  FetchFailure,
+  FetchProblem,
+  RawPage,
+} from '../ports/feed-source.ts';
 
 export type PollSummary = {
   readonly outcome: PollOutcome['kind'];
-  /** Set when the poll failed or stopped early. */
-  readonly failureKind: FetchFailure['kind'] | 'StoppedEarly' | null;
+  /** Why the poll failed or stopped early; null when it completed. */
+  readonly failureKind: FetchFailure['kind'] | null;
   readonly durationMs: number;
   readonly pages: number;
   readonly bytes: number;
@@ -54,6 +60,12 @@ export type FeedPoller = {
    * and nothing is half-recorded: the next poll decides again from the same state.
    */
   pollOnce(): Promise<PollSummary>;
+  /**
+   * After `restore`: how long to wait before the first poll, so a restart keeps the schedule the
+   * log implies (the interval, any backoff, and the server's Retry-After), counted from the end of
+   * the last poll. 0 for a feed that has never been polled.
+   */
+  resumeDelayMs(): number;
   snapshot(): FeedSnapshot;
 };
 
@@ -64,7 +76,8 @@ export const createFeedPoller = (deps: FeedPollerDeps): FeedPoller => {
   const schedule = deps.schedule ?? DEFAULT_POLL_SCHEDULE;
   const intervalMs = deps.feed.intervalSeconds * 1_000;
   let state = emptyFeedSnapshot(deps.feed.id);
-  let consecutiveFailures = 0;
+  const delayAfter = (s: FeedSnapshot): number =>
+    nextPollDelayMs(intervalMs, s.consecutiveFailures, s.retryAfterMs, deps.rng.next(), schedule);
 
   return {
     async restore() {
@@ -72,12 +85,18 @@ export const createFeedPoller = (deps: FeedPollerDeps): FeedPoller => {
       let records = 0;
       for await (const r of deps.log.read(deps.feed.id)) {
         records++;
-        const first = r.events[0];
-        // A gap means the log lost a record it had acknowledged: a bug or a damaged disk, not data.
-        if (first === undefined || first.seq !== next.seq + 1)
+        // Every fact must be this feed's and the very next number. A gap or a repeat means the log
+        // lost or duplicated something it had acknowledged: a bug or a damaged disk, not data.
+        if (r.events.length === 0)
           throw new Error(
-            `feed ${deps.feed.id}: log record at ${r.polledAt} starts at seq ${first?.seq} after ${next.seq}`,
+            `feed ${deps.feed.id}: log record at ${r.polledAt} has no facts after seq ${next.seq}`,
           );
+        r.events.forEach((e, i) => {
+          if (e.feedId !== deps.feed.id || e.seq !== next.seq + i + 1)
+            throw new Error(
+              `feed ${deps.feed.id}: log record at ${r.polledAt} has ${e.feedId} seq ${e.seq} where seq ${next.seq + i + 1} belongs`,
+            );
+        });
         next = evolve(next, r.events);
       }
       state = next;
@@ -90,44 +109,48 @@ export const createFeedPoller = (deps: FeedPollerDeps): FeedPoller => {
       const durationMs = Math.max(0, deps.clock.now() - polledAt);
 
       const pages = fetched.ok ? fetched.value.pages : fetched.error.pages;
+      const problem = fetched.ok ? fetched.value.stoppedEarly : fetched.error;
+      const describe = (p: FetchProblem): string => `${p.kind}: ${p.detail}`;
       const outcome: PollOutcome = fetched.ok
         ? fetched.value.stoppedEarly === null
           ? { kind: 'Complete', ...fetched.value.content }
-          : { kind: 'Partial', failure: fetched.value.stoppedEarly, ...fetched.value.content }
-        : { kind: 'Failed', failure: `${fetched.error.kind}: ${fetched.error.detail}` };
+          : { kind: 'Partial', failure: describe(fetched.value.stoppedEarly), ...fetched.value.content }
+        : { kind: 'Failed', failure: describe(fetched.error) };
+      // A Retry-After counts wherever it came: on the first page or one cut off mid-feed.
+      const retryAfterMs = problem?.retryAfterMs ?? null;
 
       const archived = await deps.archive.save(deps.feed.id, pages);
-      const poll: Poll = { polledAt, durationMs, outcome };
+      const poll: Poll = {
+        polledAt,
+        durationMs,
+        outcome,
+        ...(retryAfterMs === null ? {} : { retryAfterMs }),
+      };
       const events = decide(state, poll, policy);
       const record: PollRecord = { feedId: deps.feed.id, polledAt, pages: archived, events };
       await deps.log.append(record);
       state = evolve(state, events);
 
-      // Anything short of a complete read backs off: a server that cut us off mid-feed wants less, not more.
-      consecutiveFailures = outcome.kind === 'Complete' ? 0 : consecutiveFailures + 1;
-      const retryAfterMs = fetched.ok ? null : fetched.error.retryAfterMs;
+      // Anything short of a complete read backs off (the state counts it): a server that cut us off
+      // mid-feed wants less, not more.
       const polled = events[events.length - 1];
       return {
         outcome: outcome.kind,
-        failureKind: fetched.ok
-          ? fetched.value.stoppedEarly === null
-            ? null
-            : 'StoppedEarly'
-          : fetched.error.kind,
+        failureKind: problem?.kind ?? null,
         durationMs,
         pages: pages.length,
         bytes: bytesOf(pages),
         evses: polled?.type === 'FeedPolled' ? polled.evses : 0,
         changed: polled?.type === 'FeedPolled' ? polled.changed : 0,
         events,
-        nextDelayMs: nextPollDelayMs(
-          intervalMs,
-          consecutiveFailures,
-          retryAfterMs,
-          deps.rng.next(),
-          schedule,
-        ),
+        nextDelayMs: delayAfter(state),
       };
+    },
+
+    resumeDelayMs() {
+      if (state.lastPolledAt === null) return 0;
+      const endedAt = state.lastPolledAt + state.lastPollDurationMs;
+      return Math.max(0, endedAt + delayAfter(state) - deps.clock.now());
     },
 
     snapshot: () => state,

@@ -2,10 +2,12 @@ import { unwrap } from '@csp/shared-kernel';
 import { describe, expect, it } from 'vitest';
 import {
   accessHoursOf,
-  nextLink,
+  nextLink as nextLinkResult,
   parseOcpiDateTime,
   translateLocationsPage,
 } from '../../src/adapters/outbound/ocpi/translate-locations.ts';
+
+const nextLink = (header: string | null, pageUrl: string) => unwrap(nextLinkResult(header, pageUrl));
 
 const connector = (fields: Record<string, unknown>) => ({ id: '1', standard: 'IEC_62196_T2', ...fields });
 const location = (id: string, evses: unknown, extra: Record<string, unknown> = {}) => ({
@@ -189,5 +191,39 @@ describe('Link: rel="next"', () => {
     expect(nextLink('<https://a/1>; rel="prev"', page)).toBeNull();
     expect(nextLink('<https://a/1>; rel="nextpage"', page)).toBeNull();
     expect(nextLink('garbage', page)).toBeNull();
+  });
+  it('a next link that is not a URL is an error, never the end of the feed', () => {
+    const got = nextLinkResult('<http://[>; rel="next"', page);
+    expect(got).toEqual({ ok: false, error: 'next link http://[ is not a URL' });
+  });
+});
+
+describe('an envelope that lies about itself', () => {
+  it('names a status_code that is neither number nor string by its type, without converting it', () => {
+    expect(translateLocationsPage({ data: [], status_code: { toString: null } })).toEqual({
+      ok: false,
+      error: { detail: 'OCPI status_code of type object' },
+    });
+    expect(translateLocationsPage({ data: [], status_code: null })).toEqual({
+      ok: false,
+      error: { detail: 'OCPI status_code of type null' },
+    });
+    expect(translateLocationsPage({ data: [], status_code: '2001' })).toEqual({
+      ok: false,
+      error: { detail: 'OCPI status_code 2001' },
+    });
+  });
+
+  it('keeps EVSEs apart when their IDs contain a slash', () => {
+    const got = unwrap(
+      translateLocationsPage({
+        status_code: 1000,
+        data: [
+          { id: 'A/B', evses: [{ uid: 'C', status: 'AVAILABLE' }] },
+          { id: 'A', evses: [{ uid: 'B/C', status: 'CHARGING' }] },
+        ],
+      }),
+    );
+    expect(got.reports.map((r) => r.evseKey)).toEqual(['A%2FB/C', 'A/B%2FC']);
   });
 });

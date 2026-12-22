@@ -112,7 +112,10 @@ export const translateLocationsPage = (body: unknown): Result<LocationsPage, Not
     const code = body['status_code'];
     if (code === undefined) nonStandardEnvelope = 'data without status_code';
     else if (typeof code !== 'number' || code < 1000 || code > 1999)
-      return err({ detail: `OCPI status_code ${bounded(String(code), 20)}` });
+      // Only a number or a string is shown; anything else is named by its type, never converted.
+      return err({
+        detail: `OCPI status_code ${typeof code === 'number' || typeof code === 'string' ? bounded(String(code), 20) : `of type ${code === null ? 'null' : typeof code}`}`,
+      });
   } else if (isRecord(body) && typeof body['status_code'] === 'number' && body['status_code'] !== 1000) {
     return err({ detail: `OCPI status_code ${body['status_code']}` });
   } else {
@@ -175,20 +178,22 @@ export const translateLocationsPage = (body: unknown): Result<LocationsPage, Not
   return ok({ reports, rejected, nonStandardEnvelope });
 };
 
-/** The `rel="next"` target of an RFC 8288 Link header, resolved against the page's URL. */
-export const nextLink = (header: string | null, pageUrl: string): string | null => {
-  if (header === null) return null;
+/**
+ * The `rel="next"` target of an RFC 8288 Link header, resolved against the page's URL: `ok(null)`
+ * when there is no next page. A next link that isn't a URL is an error, not the end of the feed:
+ * treating it as the end would make a cut-short read look complete, and EVSEs on the unread pages
+ * would be recorded as vanished.
+ */
+export const nextLink = (header: string | null, pageUrl: string): Result<string | null, string> => {
+  if (header === null) return ok(null);
   for (const part of header.split(/,(?=\s*<)/)) {
     const m = /^\s*<([^>]*)>(.*)$/.exec(part);
     if (!m) continue;
     const [, target, params] = m;
     if (target === undefined || params === undefined) continue;
     if (!/;\s*rel\s*=\s*"?([^";]*\s)?next(\s[^";]*)?"?\s*(;|$)/i.test(params)) continue;
-    try {
-      return new URL(target, pageUrl).toString();
-    } catch {
-      return null;
-    }
+    const url = URL.parse(target, pageUrl);
+    return url === null ? err(`next link ${bounded(target, 100)} is not a URL`) : ok(url.toString());
   }
-  return null;
+  return ok(null);
 };

@@ -109,9 +109,83 @@ describe('HTTP OCPI feed source', () => {
       res.end(page(['A']));
     };
     const got = unwrap(await source().fetch(feed()));
-    expect(got.stoppedEarly).toBe('Http: HTTP 500');
+    expect(got.stoppedEarly).toEqual({ kind: 'Http', detail: 'HTTP 500', retryAfterMs: null });
     expect(got.content.reports.map((r) => r.evseKey)).toEqual(['L/A']);
     expect(got.pages.map((p) => p.httpStatus)).toEqual([200, 500]);
+  });
+
+  it('keeps the Retry-After of a page that was rate-limited mid-feed', async () => {
+    handler = (req, res, b) => {
+      if ((req.url ?? '').includes('p=2')) {
+        res.statusCode = 429;
+        res.setHeader('retry-after', '3600');
+        res.end('slow down');
+        return;
+      }
+      res.setHeader('link', `<${b}/locations?p=2>; rel="next"`);
+      res.end(page(['A']));
+    };
+    const got = unwrap(await source().fetch(feed()));
+    expect(got.stoppedEarly).toEqual({ kind: 'RateLimited', detail: 'HTTP 429', retryAfterMs: 3_600_000 });
+    expect(got.content.reports).toHaveLength(1);
+  });
+
+  it('a next link that is not a URL stops the poll as partial, so unread pages are not taken as gone', async () => {
+    handler = (_req, res) => {
+      res.setHeader('link', '<http://[>; rel="next"');
+      res.end(page(['A']));
+    };
+    const got = unwrap(await source().fetch(feed()));
+    expect(got.stoppedEarly).toMatchObject({
+      kind: 'NotLocations',
+      detail: 'next link http://[ is not a URL',
+    });
+    expect(got.content.reports.map((r) => r.evseKey)).toEqual(['L/A']);
+  });
+
+  it('counts a page served from the cache against the poll byte cap', async () => {
+    let firstSize = 200;
+    handler = (req, res, b) => {
+      const second = (req.url ?? '').includes('p=2');
+      const etag = second ? '"two"' : `"one-${firstSize}"`;
+      if (req.headers['if-none-match'] === etag) {
+        res.statusCode = 304;
+        res.end();
+        return;
+      }
+      res.setHeader('etag', etag);
+      if (!second) res.setHeader('link', `<${b}/locations?p=2>; rel="next"`);
+      res.end(page([second ? 'B' : 'A']).padEnd(second ? 600 : firstSize, ' '));
+    };
+    const s = source({ maxPollBytes: 1_000 });
+    expect(unwrap(await s.fetch(feed())).stoppedEarly).toBeNull();
+    firstSize = 500;
+    // 500 fresh bytes leave 500 for the cached 600-byte page: over the cap, as if it were fresh.
+    expect(unwrap(await s.fetch(feed())).stoppedEarly).toMatchObject({ kind: 'TooLarge' });
+  });
+
+  it('keeps the ETag cache to one poll, even when page URLs change every poll', async () => {
+    let round = 0;
+    handler = (req, res, b) => {
+      const url = req.url ?? '';
+      res.setHeader('etag', `"${url}"`);
+      if (!url.includes('c=')) res.setHeader('link', `<${b}/locations?c=${++round}>; rel="next"`);
+      res.end(page([url.includes('c=') ? 'B' : 'A']));
+    };
+    const s = source();
+    for (let i = 0; i < 5; i++) expect(unwrap(await s.fetch(feed())).stoppedEarly).toBeNull();
+    expect(s.cacheSize('uk-test').entries).toBe(2);
+
+    // Polls that stop early keep no more pages than one poll may read.
+    handler = (req, res, b) => {
+      res.setHeader('etag', `"${req.url}"`);
+      res.setHeader('link', `<${b}/locations?c=${++round}>; rel="next"`);
+      res.end(page(['A']));
+    };
+    const capped = source({ maxPages: 2 });
+    for (let i = 0; i < 5; i++)
+      expect(unwrap(await capped.fetch(feed())).stoppedEarly).toMatchObject({ kind: 'TooLarge' });
+    expect(capped.cacheSize('uk-test').entries).toBe(2);
   });
 
   it('refuses a body that is not JSON or not a list of locations', async () => {
@@ -140,15 +214,16 @@ describe('HTTP OCPI feed source', () => {
       res.setHeader('link', '<https://elsewhere.example/locations>; rel="next"');
       res.end(page(['A']));
     };
-    expect(unwrap(await source().fetch(feed())).stoppedEarly).toBe(
-      'NotLocations: next page is on another origin',
-    );
+    expect(unwrap(await source().fetch(feed())).stoppedEarly).toMatchObject({
+      kind: 'NotLocations',
+      detail: 'next page is on another origin',
+    });
 
     handler = (_req, res, b) => {
       res.setHeader('link', `<${b}/locations>; rel="next"`);
       res.end(page(['A']));
     };
-    expect(unwrap(await source().fetch(feed())).stoppedEarly).toBe('NotLocations: pagination loops');
+    expect(unwrap(await source().fetch(feed())).stoppedEarly).toMatchObject({ detail: 'pagination loops' });
 
     let n = 0;
     handler = (_req, res, b) => {
@@ -157,7 +232,7 @@ describe('HTTP OCPI feed source', () => {
       res.end(page([`E${n}`]));
     };
     const capped = unwrap(await source({ maxPages: 3 }).fetch(feed()));
-    expect(capped.stoppedEarly).toBe('TooLarge: more than 3 pages');
+    expect(capped.stoppedEarly).toMatchObject({ kind: 'TooLarge', detail: 'more than 3 pages' });
     expect(capped.content.reports).toHaveLength(3);
   });
 

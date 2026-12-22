@@ -114,6 +114,43 @@ describe('FeedSnapshot', () => {
     expect(Object.keys(state.evses)).toEqual(['LOC/A']);
   });
 
+  it('an EVSE that vanishes and comes back keeps the issues already reported for it', () => {
+    const noTimestamp = report('A', 'AVAILABLE', null);
+    const { perPoll, state } = run([
+      poll(T0, complete([noTimestamp, report('B', 'CHARGING')])),
+      poll(T0 + 5 * MIN, complete([report('B', 'CHARGING')])),
+      poll(T0 + 10 * MIN, complete([noTimestamp, report('B', 'CHARGING')])),
+    ]);
+    expect(issues(perPoll[0] ?? [])).toEqual(['MissingTimestamp']);
+    expect(types(perPoll[1] ?? [])).toEqual(['EvseVanished', 'FeedPolled']);
+    expect(state.retiredFlags).toEqual({});
+    // It is back: a status fact, but no second MissingTimestamp.
+    expect(types(perPoll[2] ?? [])).toEqual(['EvseStatusObserved', 'EvseDescribed', 'FeedPolled']);
+    expect(state.evses['LOC/A']?.flags).toEqual(['timestamp:missing']);
+  });
+
+  it('keys an EVSE so that different location and uid pairs never collide', () => {
+    expect(evseKeyOf('A/B', 'C')).not.toBe(evseKeyOf('A', 'B/C'));
+    expect(evseKeyOf('50%', 'x')).not.toBe(evseKeyOf('50%25', 'x'));
+    expect(evseKeyOf('LOC-1', 'GB*ABC*E1')).toBe('LOC-1/GB*ABC*E1');
+  });
+
+  it('counts polls that did not complete and keeps the last Retry-After, for the schedule', () => {
+    const limited = (at: number): Poll => ({
+      ...poll(at, { kind: 'Failed', failure: 'RateLimited: HTTP 429' }),
+      retryAfterMs: 600_000,
+    });
+    const { perPoll, state } = run([
+      poll(T0, complete([report('A', 'AVAILABLE')])),
+      limited(T0 + 5 * MIN),
+      limited(T0 + 20 * MIN),
+    ]);
+    expect(perPoll[1]?.at(-1)).toMatchObject({ type: 'FeedPolled', retryAfterMs: 600_000 });
+    expect(state).toMatchObject({ consecutiveFailures: 2, retryAfterMs: 600_000, lastPollDurationMs: 1_000 });
+    const after = applyPoll(state, poll(T0 + 40 * MIN, complete([report('A', 'AVAILABLE')]))).state;
+    expect(after).toMatchObject({ consecutiveFailures: 0, retryAfterMs: null });
+  });
+
   it('a failed poll records the failure and changes nothing else', () => {
     const { perPoll, state } = run([
       poll(T0, complete([report('A', 'AVAILABLE')])),

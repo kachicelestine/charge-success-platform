@@ -4,6 +4,7 @@ import type {
   FeedSource,
   FetchedFeed,
   FetchFailure,
+  FetchProblem,
   RawPage,
 } from '../../application/ports/feed-source.ts';
 import type { EvseReport, RejectedRecord } from '../../domain/feed-snapshot.ts';
@@ -39,9 +40,53 @@ export const DEFAULT_HTTP_OPTIONS: HttpFeedSourceOptions = {
 /** What a 304 needs to stand in for the page: its body and where it pointed next. */
 type CachedPage = { readonly etag: string; readonly body: Uint8Array; readonly next: string | null };
 
-type Failure = Omit<FetchFailure, 'pages'>;
-type Got = { readonly ok: true; readonly page: RawPage; readonly next: string | null };
-type Missed = { readonly ok: false; readonly failure: Failure; readonly page: RawPage | null };
+/**
+ * One feed's ETag cache, least recently used first. It is bounded like a single poll (at most
+ * `maxPages` entries and `maxPollBytes` bytes), and a complete poll drops every page it didn't
+ * visit, so a feed whose page URLs change each poll can't grow it without limit.
+ */
+class PageCache {
+  private readonly entries = new Map<string, CachedPage>();
+  private bytes = 0;
+  private readonly maxEntries: number;
+  private readonly maxBytes: number;
+  constructor(maxEntries: number, maxBytes: number) {
+    this.maxEntries = maxEntries;
+    this.maxBytes = maxBytes;
+  }
+  get(url: string): CachedPage | undefined {
+    const hit = this.entries.get(url);
+    if (hit) {
+      this.entries.delete(url);
+      this.entries.set(url, hit);
+    }
+    return hit;
+  }
+  set(url: string, page: CachedPage): void {
+    this.delete(url);
+    this.entries.set(url, page);
+    this.bytes += page.body.byteLength;
+    for (const oldest of this.entries.keys()) {
+      if (this.entries.size <= this.maxEntries && this.bytes <= this.maxBytes) break;
+      this.delete(oldest);
+    }
+  }
+  delete(url: string): void {
+    const gone = this.entries.get(url);
+    if (!gone) return;
+    this.entries.delete(url);
+    this.bytes -= gone.body.byteLength;
+  }
+  keepOnly(urls: ReadonlySet<string>): void {
+    for (const url of [...this.entries.keys()]) if (!urls.has(url)) this.delete(url);
+  }
+  get size(): { readonly entries: number; readonly bytes: number } {
+    return { entries: this.entries.size, bytes: this.bytes };
+  }
+}
+
+type Got = { readonly ok: true; readonly page: RawPage; readonly next: Result<string | null, string> };
+type Missed = { readonly ok: false; readonly failure: FetchProblem; readonly page: RawPage | null };
 
 /** Retry-After is either seconds or an HTTP date (RFC 9110 §10.2.3). */
 export const retryAfterMs = (header: string | null, now: number): number | null => {
@@ -87,16 +132,26 @@ const describeError = (e: unknown): string => {
   return `${e instanceof Error ? e.message : String(e)}${cause}`.slice(0, 300);
 };
 
+export type HttpFeedSource = FeedSource & {
+  /** Size of one feed's ETag cache, for tests and diagnostics. */
+  cacheSize(feedId: string): { readonly entries: number; readonly bytes: number };
+};
+
 /**
  * Reads an OCPI Locations feed over HTTP: every page in order, following `Link: rel="next"` on the
  * feed's own origin only, with a timeout per page and caps on pages and bytes. Each page is
  * revalidated with its ETag, so an unchanged page costs the operator a 304, not a body.
  */
-export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {}): FeedSource => {
+export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {}): HttpFeedSource => {
   const o: HttpFeedSourceOptions = { ...DEFAULT_HTTP_OPTIONS, ...options };
-  const caches = new Map<string, Map<string, CachedPage>>();
+  const caches = new Map<string, PageCache>();
+  const tooLarge = (cap: number): Missed => ({
+    ok: false,
+    page: null,
+    failure: { kind: 'TooLarge', detail: `page over ${cap} bytes`, retryAfterMs: null },
+  });
 
-  const getPage = async (url: string, cache: Map<string, CachedPage>, cap: number): Promise<Got | Missed> => {
+  const getPage = async (url: string, cache: PageCache, cap: number): Promise<Got | Missed> => {
     const headers: Record<string, string> = { 'user-agent': o.userAgent, accept: 'application/json' };
     const cached = cache.get(url);
     if (cached) headers['if-none-match'] = cached.etag;
@@ -115,10 +170,12 @@ export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {
     }
     if (res.status === 304 && cached) {
       await res.body?.cancel();
+      // A cached body counts against the poll like a fresh one.
+      if (cached.body.byteLength > cap) return tooLarge(cap);
       return {
         ok: true,
         page: { url, httpStatus: 304, notModified: true, body: cached.body },
-        next: cached.next,
+        next: ok(cached.next),
       };
     }
     let body: Uint8Array | null;
@@ -132,12 +189,7 @@ export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {
         failure: { kind: timedOut ? 'Timeout' : 'Network', detail: describeError(e), retryAfterMs: null },
       };
     }
-    if (body === null)
-      return {
-        ok: false,
-        page: null,
-        failure: { kind: 'TooLarge', detail: `page over ${cap} bytes`, retryAfterMs: null },
-      };
+    if (body === null) return tooLarge(cap);
     const page: RawPage = { url, httpStatus: res.status, notModified: false, body };
     if (res.status === 429 || res.status === 503)
       return {
@@ -153,16 +205,18 @@ export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {
       return { ok: false, page, failure: { kind: 'Http', detail: `HTTP ${res.status}`, retryAfterMs: null } };
     const next = nextLink(res.headers.get('link'), url);
     const etag = res.headers.get('etag');
-    if (etag) cache.set(url, { etag, body, next });
+    if (etag && next.ok) cache.set(url, { etag, body, next: next.value });
     else cache.delete(url);
     return { ok: true, page, next };
   };
 
   return {
+    cacheSize: (feedId) => caches.get(feedId)?.size ?? { entries: 0, bytes: 0 },
+
     async fetch(feed: FeedDefinition): Promise<Result<FetchedFeed, FetchFailure>> {
       let cache = caches.get(feed.id);
       if (!cache) {
-        cache = new Map();
+        cache = new PageCache(o.maxPages, o.maxPollBytes);
         caches.set(feed.id, cache);
       }
       const origin = new URL(feed.url).origin;
@@ -175,14 +229,10 @@ export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {
       let translatedPages = 0;
 
       // A failure on the first page means we saw nothing. On a later page, we saw part of the feed.
-      const stop = (f: Failure): Result<FetchedFeed, FetchFailure> =>
+      const stop = (f: FetchProblem): Result<FetchedFeed, FetchFailure> =>
         translatedPages === 0
           ? err({ ...f, pages })
-          : ok({
-              pages,
-              content: { reports, rejected, nonStandardEnvelope },
-              stoppedEarly: `${f.kind}: ${f.detail}`,
-            });
+          : ok({ pages, content: { reports, rejected, nonStandardEnvelope }, stoppedEarly: f });
 
       let url: string | null = feed.url;
       while (url !== null) {
@@ -223,11 +273,14 @@ export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {
           return stop({ kind: 'NotLocations', detail: translated.error.detail, retryAfterMs: null });
         }
         translatedPages++;
-        reports.push(...translated.value.reports);
-        rejected.push(...translated.value.rejected);
+        // A loop, not push(...list): a page can hold more records than a call can take arguments.
+        for (const r of translated.value.reports) reports.push(r);
+        for (const r of translated.value.rejected) rejected.push(r);
         nonStandardEnvelope ??= translated.value.nonStandardEnvelope;
-        url = got.next;
+        if (!got.next.ok) return stop({ kind: 'NotLocations', detail: got.next.error, retryAfterMs: null });
+        url = got.next.value;
       }
+      cache.keepOnly(visited);
       return ok({ pages, content: { reports, rejected, nonStandardEnvelope }, stoppedEarly: null });
     },
   };

@@ -16,7 +16,10 @@ import { type PublishedStatus, samePublishedStatus, toPublishedStatus } from './
  *  - An EVSE vanishes only after a complete poll: a partial or failed poll proves nothing about
  *    what it didn't see.
  *  - A lasting data-quality issue is reported once, not once per poll: a missing timestamp once per
- *    EVSE; a non-standard status value, envelope or malformed record once per feed.
+ *    EVSE (even if the EVSE vanishes and comes back); a non-standard status value, envelope or
+ *    malformed record once per feed.
+ *  - The schedule survives a restart: the log records each poll's outcome and any Retry-After, so
+ *    the backoff and the server's requested wait are rebuilt with the rest of the state.
  */
 export type FeedId = Brand<string, 'FeedId'>;
 export type EvseKey = Brand<string, 'EvseKey'>;
@@ -27,9 +30,15 @@ export const FeedId = {
     /^[a-z0-9][a-z0-9-]{0,62}$/.test(value) ? ok(value as FeedId) : err({ kind: 'InvalidFeedId', value }),
 } as const;
 
-/** OCPI identifies an EVSE by its `uid` within a location; the pair is unique within one feed. */
+const escapeKeyPart = (part: string): string => part.replaceAll('%', '%25').replaceAll('/', '%2F');
+
+/**
+ * OCPI identifies an EVSE by its `uid` within a location; the pair is unique within one feed. The
+ * key is `location/uid` with `%` and `/` escaped in each part, so two different pairs can never
+ * share a key (`A/B` + `C` and `A` + `B/C` stay apart) and ordinary IDs read as they are.
+ */
 export const evseKeyOf = (locationId: string, evseUid: string): EvseKey =>
-  `${locationId}/${evseUid}` as EvseKey;
+  `${escapeKeyPart(locationId)}/${escapeKeyPart(evseUid)}` as EvseKey;
 
 /** Opening hours as the feed publishes them: UK regulation 7(5) assesses only these hours. */
 export type AccessHours =
@@ -68,7 +77,13 @@ export type PollOutcome =
   | ({ readonly kind: 'Partial'; readonly failure: string } & PollContent)
   | { readonly kind: 'Failed'; readonly failure: string };
 
-export type Poll = { readonly polledAt: Instant; readonly durationMs: number; readonly outcome: PollOutcome };
+export type Poll = {
+  readonly polledAt: Instant;
+  readonly durationMs: number;
+  readonly outcome: PollOutcome;
+  /** How long the server asked us to wait (Retry-After), when it said. */
+  readonly retryAfterMs?: number;
+};
 
 export type DataQualityIssue =
   | { readonly kind: 'NonStandardStatus'; readonly raw: string }
@@ -127,6 +142,8 @@ export type FeedEvent =
       readonly changed: number;
       readonly rejected: number;
       readonly freshness: Freshness | null;
+      /** The server's Retry-After, so a restart keeps waiting. Absent from records logged before it was added. */
+      readonly retryAfterMs: number | null;
     });
 
 type EvseState = {
@@ -144,7 +161,15 @@ export type FeedSnapshot = {
   readonly seq: number;
   readonly polls: number;
   readonly lastPolledAt: Instant | null;
+  /** How the last poll went, so a restart resumes the same schedule. */
+  readonly lastPollDurationMs: number;
+  /** Polls in a row that didn't complete; 0 after a complete poll. */
+  readonly consecutiveFailures: number;
+  /** The Retry-After of the last poll, if the server sent one. */
+  readonly retryAfterMs: number | null;
   readonly evses: Readonly<Record<string, EvseState>>;
+  /** Once-only flags of EVSEs that vanished, kept so a returning EVSE isn't reported again. */
+  readonly retiredFlags: Readonly<Record<string, readonly string[]>>;
   readonly feedFlags: readonly string[];
 };
 
@@ -159,7 +184,11 @@ export const emptyFeedSnapshot = (feedId: FeedId): FeedSnapshot => ({
   seq: 0,
   polls: 0,
   lastPolledAt: null,
+  lastPollDurationMs: 0,
+  consecutiveFailures: 0,
+  retryAfterMs: null,
   evses: {},
+  retiredFlags: {},
   feedFlags: [],
 });
 
@@ -251,8 +280,10 @@ export const decide = (
     );
     for (const r of reports) {
       const before = s.evses[r.evseKey];
+      // Flags outlive the EVSE: one that vanished and came back keeps what was already reported.
+      const flags = before?.flags ?? s.retiredFlags[r.evseKey] ?? [];
       if (seen.has(r.evseKey)) {
-        if (!before?.flags.includes('duplicate') && !drafts.some((d) => isDuplicateFor(d, r.evseKey)))
+        if (!flags.includes('duplicate') && !drafts.some((d) => isDuplicateFor(d, r.evseKey)))
           drafts.push({
             type: 'DataQualityIssueFound',
             evseKey: r.evseKey,
@@ -278,7 +309,6 @@ export const decide = (
       if (before === undefined || before.description !== description)
         drafts.push({ type: 'EvseDescribed', evseKey: r.evseKey, description: r.description });
 
-      const flags = before?.flags ?? [];
       const evseIssue = (issue: DataQualityIssue): void => {
         const flag = flagOf(issue);
         if (flag !== null && flags.includes(flag)) return;
@@ -327,6 +357,7 @@ export const decide = (
     changed,
     rejected: o.kind === 'Failed' ? 0 : o.rejected.length,
     freshness: o.kind === 'Failed' ? null : freshnessOf(poll.polledAt, o.reports),
+    retryAfterMs: poll.retryAfterMs ?? null,
   });
 
   return drafts.map(
@@ -340,17 +371,25 @@ const isDuplicateFor = (d: Draft, key: EvseKey): boolean =>
 /** Folds facts into state. Facts at or below the high-water mark are replays and change nothing. */
 export const evolve = (s: FeedSnapshot, events: readonly FeedEvent[]): FeedSnapshot => {
   const evses: Record<string, EvseState> = { ...s.evses };
+  const retiredFlags: Record<string, readonly string[]> = { ...s.retiredFlags };
   let feedFlags = s.feedFlags;
-  let { seq, polls, lastPolledAt } = s;
+  let { seq, polls, lastPolledAt, lastPollDurationMs, consecutiveFailures, retryAfterMs } = s;
   for (const e of events) {
     if (e.feedId !== s.feedId || e.seq <= seq) continue;
     seq = e.seq;
     switch (e.type) {
       case 'EvseStatusObserved': {
         const before = evses[e.evseKey];
-        evses[e.evseKey] = before
-          ? { ...before, status: e.status, reportedAt: e.reportedAt }
-          : { status: e.status, reportedAt: e.reportedAt, description: '', flags: [] };
+        if (before) evses[e.evseKey] = { ...before, status: e.status, reportedAt: e.reportedAt };
+        else {
+          evses[e.evseKey] = {
+            status: e.status,
+            reportedAt: e.reportedAt,
+            description: '',
+            flags: retiredFlags[e.evseKey] ?? [],
+          };
+          delete retiredFlags[e.evseKey];
+        }
         break;
       }
       case 'EvseDescribed': {
@@ -358,9 +397,12 @@ export const evolve = (s: FeedSnapshot, events: readonly FeedEvent[]): FeedSnaps
         if (before) evses[e.evseKey] = { ...before, description: canonical(e.description) };
         break;
       }
-      case 'EvseVanished':
+      case 'EvseVanished': {
+        const flags = evses[e.evseKey]?.flags ?? [];
+        if (flags.length > 0) retiredFlags[e.evseKey] = flags;
         delete evses[e.evseKey];
         break;
+      }
       case 'DataQualityIssueFound': {
         const flag = flagOf(e.issue);
         if (flag === null) break;
@@ -376,10 +418,25 @@ export const evolve = (s: FeedSnapshot, events: readonly FeedEvent[]): FeedSnaps
       case 'FeedPolled':
         polls++;
         lastPolledAt = e.polledAt;
+        lastPollDurationMs = e.durationMs;
+        consecutiveFailures = e.outcome === 'Complete' ? 0 : consecutiveFailures + 1;
+        // Records written before Retry-After was logged have no field: they asked for no wait.
+        retryAfterMs = e.retryAfterMs ?? null;
         break;
     }
   }
-  return { feedId: s.feedId, seq, polls, lastPolledAt, evses, feedFlags };
+  return {
+    feedId: s.feedId,
+    seq,
+    polls,
+    lastPolledAt,
+    lastPollDurationMs,
+    consecutiveFailures,
+    retryAfterMs,
+    evses,
+    retiredFlags,
+    feedFlags,
+  };
 };
 
 /** Decide and evolve in one step: the facts of a poll and the state after it. */

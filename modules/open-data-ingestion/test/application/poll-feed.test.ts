@@ -7,6 +7,7 @@ import type {
   FeedSource,
   FetchedFeed,
   FetchFailure,
+  FetchProblem,
   RawPage,
 } from '../../src/application/ports/feed-source.ts';
 import { summariseFeed } from '../../src/application/queries/feed-summary.ts';
@@ -50,7 +51,7 @@ const fixedRng = { next: () => 0.5, int: (min: number) => min };
 
 const fetched = (
   reports: ReturnType<typeof report>[],
-  stoppedEarly: string | null = null,
+  stoppedEarly: FetchProblem | null = null,
 ): Result<FetchedFeed, FetchFailure> =>
   ok({
     pages: [body(JSON.stringify(reports))],
@@ -136,14 +137,79 @@ describe('poll a feed', () => {
   });
 
   it('a feed that stopped early is a partial poll, and backs off like a failure', async () => {
-    const { poller } = setup([fetched([report('A', 'AVAILABLE')], 'Http: HTTP 403')]);
-    expect(await poller.pollOnce()).toMatchObject({
+    const { poller } = setup([
+      fetched([report('A', 'AVAILABLE')], { kind: 'Http', detail: 'HTTP 403', retryAfterMs: null }),
+    ]);
+    const summary = await poller.pollOnce();
+    expect(summary).toMatchObject({
       outcome: 'Partial',
-      failureKind: 'StoppedEarly',
+      failureKind: 'Http',
       evses: 1,
       // Cut off mid-feed (a rate limit, a 403): the server wants less traffic, not more.
       nextDelayMs: 600_000,
     });
+    expect(summary.events.at(-1)).toMatchObject({ type: 'FeedPolled', failure: 'Http: HTTP 403' });
+  });
+
+  it('keeps a Retry-After that arrived mid-feed, not only on the first page', async () => {
+    const { poller } = setup([
+      fetched([report('A', 'AVAILABLE')], {
+        kind: 'RateLimited',
+        detail: 'HTTP 429',
+        retryAfterMs: 3_600_000,
+      }),
+    ]);
+    const summary = await poller.pollOnce();
+    expect(summary).toMatchObject({ outcome: 'Partial', failureKind: 'RateLimited', nextDelayMs: 3_600_000 });
+    expect(summary.events.at(-1)).toMatchObject({ type: 'FeedPolled', retryAfterMs: 3_600_000 });
+  });
+
+  it('a restart keeps the backoff and the Retry-After the log recorded', async () => {
+    const limited = err<FetchFailure>({
+      kind: 'RateLimited',
+      detail: 'HTTP 429',
+      retryAfterMs: 7_200_000,
+      pages: [],
+    });
+    const { poller, make, clock } = setup([limited]);
+    await poller.pollOnce();
+    clock.advance(60_000);
+    const restarted = make();
+    await restarted.restore();
+    expect(restarted.snapshot()).toMatchObject({ consecutiveFailures: 1, retryAfterMs: 7_200_000 });
+    // Two hours from the end of the poll, less the minute that passed: not the five-minute interval.
+    expect(restarted.resumeDelayMs()).toBe(7_200_000 - 60_000);
+  });
+
+  it('a restart after good polls waits out the rest of the interval; a feed never polled starts now', async () => {
+    const { poller, make, clock } = setup([fetched([report('A', 'AVAILABLE')])]);
+    expect(poller.resumeDelayMs()).toBe(0);
+    await poller.pollOnce();
+    clock.advance(100_000);
+    const restarted = make();
+    await restarted.restore();
+    expect(restarted.resumeDelayMs()).toBe(300_000 - 100_000);
+    clock.advance(1_000_000);
+    expect(restarted.resumeDelayMs()).toBe(0);
+  });
+
+  it('replays records logged before Retry-After was recorded', async () => {
+    const { poller, log, make } = setup([fetched([report('A', 'AVAILABLE')])]);
+    await poller.pollOnce();
+    const r = log.records[0];
+    if (!r) throw new Error('no record');
+    // Records written by the first version of the collector have no retryAfterMs on FeedPolled.
+    log.records[0] = {
+      ...r,
+      events: r.events.map((e) => {
+        if (e.type !== 'FeedPolled') return e;
+        const { retryAfterMs: _gone, ...legacy } = e;
+        return legacy as typeof e;
+      }),
+    };
+    const restarted = make();
+    await restarted.restore();
+    expect(restarted.snapshot()).toEqual(poller.snapshot());
   });
 
   it('if the evidence cannot be archived, nothing is logged and state does not move', async () => {
@@ -182,7 +248,21 @@ describe('poll a feed', () => {
     await poller.pollOnce();
     await poller.pollOnce();
     log.records.splice(0, 1);
-    await expect(make().restore()).rejects.toThrow(/starts at seq/);
+    await expect(make().restore()).rejects.toThrow(/seq 1 belongs/);
+  });
+
+  it('refuses a log with a gap inside one record, or a fact from another feed', async () => {
+    const { poller, log, make } = setup([fetched([report('A', 'AVAILABLE'), report('B', 'AVAILABLE')])]);
+    await poller.pollOnce();
+    const r = log.records[0];
+    if (!r) throw new Error('no record');
+    log.records[0] = { ...r, events: r.events.filter((e) => e.seq !== 2) };
+    await expect(make().restore()).rejects.toThrow(/seq 3 where seq 2 belongs/);
+    log.records[0] = {
+      ...r,
+      events: r.events.map((e) => (e.seq === 2 ? { ...e, feedId: 'uk-x' as typeof e.feedId } : e)),
+    };
+    await expect(make().restore()).rejects.toThrow(/uk-x seq 2/);
   });
 
   it('measures duration with the injected clock', async () => {

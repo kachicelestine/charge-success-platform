@@ -9,6 +9,7 @@ export { createFileRawArchive, sha256Hex } from './adapters/outbound/file-raw-ar
 export {
   createHttpFeedSource,
   DEFAULT_HTTP_OPTIONS,
+  type HttpFeedSource,
   type HttpFeedSourceOptions,
 } from './adapters/outbound/http-feed-source.ts';
 export { InMemoryFeedLog, InMemoryRawArchive } from './adapters/outbound/in-memory-archive.ts';
@@ -25,6 +26,7 @@ export type {
   FeedSource,
   FetchedFeed,
   FetchFailure,
+  FetchProblem,
   RawPage,
 } from './application/ports/feed-source.ts';
 export { type FeedSummary, RAPID_KW, summariseFeed } from './application/queries/feed-summary.ts';

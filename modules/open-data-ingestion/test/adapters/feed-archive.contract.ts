@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { FeedLog, PollRecord, RawArchive } from '../../src/application/ports/feed-archive.ts';
 import type { FeedEvent } from '../../src/domain/feed-snapshot.ts';
@@ -18,6 +19,7 @@ export const polledEvent = (seq: number, polledAt: number): FeedEvent => ({
   changed: 0,
   rejected: 0,
   freshness: null,
+  retryAfterMs: null,
 });
 
 /** Reads a feed's whole log, for assertions. */
@@ -69,6 +71,7 @@ export const feedArchiveContract = (
       const [a] = await archive.save(FEED, [page]);
       const [b] = await archive.save(FEED, [{ ...page, httpStatus: 304, notModified: true }]);
       expect(a?.sha256).toBe(b?.sha256);
+      expect(a?.sha256).toBe(createHash('sha256').update(body).digest('hex'));
       expect(a).toMatchObject({ bytes: body.byteLength, httpStatus: 200, notModified: false });
       expect(b).toMatchObject({ httpStatus: 304, notModified: true });
       expect(await archive.read(FEED, a?.sha256 ?? '')).toEqual(body);

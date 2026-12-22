@@ -21,19 +21,26 @@ export type RawPage = {
   readonly body: Uint8Array;
 };
 
+/** Why a fetch stopped, on the first page or a later one. */
+export type FetchProblem = {
+  readonly kind: 'Network' | 'Timeout' | 'Http' | 'RateLimited' | 'TooLarge' | 'NotJson' | 'NotLocations';
+  readonly detail: string;
+  /** From a 429's or 503's Retry-After, when the server sent one. */
+  readonly retryAfterMs: number | null;
+};
+
 export type FetchedFeed = {
   readonly pages: readonly RawPage[];
   readonly content: PollContent;
-  /** Null when every page arrived; otherwise why the poll stopped early. */
-  readonly stoppedEarly: string | null;
+  /** Null when every page arrived; otherwise why the poll stopped early, Retry-After included. */
+  readonly stoppedEarly: FetchProblem | null;
 };
 
-export type FetchFailure = {
-  readonly kind: 'Network' | 'Timeout' | 'Http' | 'RateLimited' | 'TooLarge' | 'NotJson' | 'NotLocations';
-  readonly detail: string;
-  /** From a 429's Retry-After, when the server sent one. */
-  readonly retryAfterMs: number | null;
-  /** Whatever came back, error bodies included: a failure is evidence too. */
+export type FetchFailure = FetchProblem & {
+  /**
+   * Whatever came back, error bodies included: a failure is evidence too. A body abandoned for
+   * being over the page or poll cap was never read whole, so it is not here.
+   */
   readonly pages: readonly RawPage[];
 };
 

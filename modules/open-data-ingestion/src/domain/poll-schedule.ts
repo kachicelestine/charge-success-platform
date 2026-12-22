@@ -5,7 +5,7 @@
 export type PollSchedulePolicy = {
   /** Spread polls by up to this fraction of the interval, so feeds never fire in lockstep. */
   readonly jitter: number;
-  /** The longest wait after repeated failures. */
+  /** The longest wait after repeated failures, jitter included (a longer interval or Retry-After still wins). */
   readonly maxBackoffMs: number;
 };
 
@@ -27,5 +27,7 @@ export const nextPollDelayMs = (
   const backoff = Math.min(intervalMs * 2 ** Math.min(consecutiveFailures, 30), policy.maxBackoffMs);
   const base = Math.max(intervalMs, backoff);
   const jittered = base * (1 + policy.jitter * (2 * random - 1));
-  return Math.round(Math.max(jittered, retryAfterMs ?? 0, 1_000));
+  // The cap applies after jitter, so it really is the longest wait; a normal interval keeps its jitter.
+  const ceiling = Math.max(policy.maxBackoffMs, intervalMs * (1 + policy.jitter));
+  return Math.round(Math.max(Math.min(jittered, ceiling), retryAfterMs ?? 0, 1_000));
 };

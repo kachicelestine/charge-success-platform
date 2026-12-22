@@ -3,6 +3,7 @@ export {
   checkCompleteness,
   type EvidenceRow,
   type LiveManifest,
+  mirrorOrder,
   toFrameRecords,
 } from './evidence-replay.ts';
 export { type ChargerPlan, planFleet, playCharger } from './fleet.ts';

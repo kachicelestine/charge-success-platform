@@ -45,53 +45,86 @@ const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const str = (v: unknown, fallback: string): string => (typeof v === 'string' ? v : fallback);
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' ? v : fallback);
 
+/**
+ * The order the gateway mirrored the rows in. Within a connection that is `seq`, which the gateway
+ * assigns and which is authoritative. Receive times are not: the wall clock can step backwards, and
+ * a live run measured a frame stamped 13 ms before its predecessor. Ordering by receive time then
+ * invented a mirror gap that the live pipeline, reading in Kafka order, never saw. Receive time
+ * only interleaves a charger's connections: a merge of per-connection `seq` runs, taking the
+ * earliest head each time.
+ */
+export const mirrorOrder = (rows: readonly EvidenceRow[]): EvidenceRow[] => {
+  const runs = new Map<string, Map<string, EvidenceRow[]>>();
+  for (const r of rows) {
+    const byConnection = runs.get(r.charger_id) ?? new Map<string, EvidenceRow[]>();
+    runs.set(r.charger_id, byConnection);
+    const run = byConnection.get(r.connection_id) ?? [];
+    byConnection.set(r.connection_id, run);
+    run.push(r);
+  }
+  const out: EvidenceRow[] = [];
+  for (const charger of [...runs.keys()].sort(byCode)) {
+    const heads = [...(runs.get(charger)?.values() ?? [])].map((run) => ({
+      run: [...run].sort((a, b) => a.seq - b.seq),
+      at: 0,
+    }));
+    for (;;) {
+      let best: (typeof heads)[number] | undefined;
+      for (const h of heads) {
+        const row = h.run[h.at];
+        const top = best?.run[best.at];
+        if (!row) continue;
+        const dt = top ? Date.parse(row.received_at) - Date.parse(top.received_at) : -1;
+        if (dt < 0 || (dt === 0 && top && byCode(row.connection_id, top.connection_id) < 0)) best = h;
+      }
+      const next = best?.run[best.at];
+      if (!best || !next) break;
+      out.push(next);
+      best.at++;
+    }
+  }
+  return out;
+};
+
 /** Evidence rows back into `ocpp.frames.v1` records, in the order the gateway mirrored them. */
 export const toFrameRecords = (rows: readonly EvidenceRow[]): OcppFrameRecordV1[] =>
-  [...rows]
-    .sort(
-      (a, b) =>
-        byCode(a.charger_id, b.charger_id) ||
-        Date.parse(a.received_at) - Date.parse(b.received_at) ||
-        byCode(a.connection_id, b.connection_id) ||
-        a.seq - b.seq,
-    )
-    .map((r): OcppFrameRecordV1 => {
-      const common = {
-        v: 1,
-        chargerId: r.charger_id,
-        connectionId: r.connection_id,
-        seq: r.seq,
-        at: r.received_at,
-      } as const;
-      switch (r.kind) {
-        case 'Frame':
-          return {
-            ...common,
-            kind: 'Frame',
-            direction: r.direction === 'CsmsToCharger' ? 'CsmsToCharger' : 'ChargerToCsms',
-            raw: r.raw ?? '',
-          };
-        case 'ConnectionOpened':
-          return { ...common, kind: 'ConnectionOpened', protocol: str(r.detail['subprotocol'], 'ocpp1.6') };
-        case 'ConnectionClosed':
-          // The initiator is not part of the evidence and does not affect processing.
-          return {
-            ...common,
-            kind: 'ConnectionClosed',
-            code: num(r.detail['code'], 1006),
-            reason: str(r.detail['reason'], ''),
-            initiator: 'Gateway',
-          };
-        default:
-          return {
-            ...common,
-            kind: 'MirrorGap',
-            fromSeq: num(r.detail['fromSeq'], 0),
-            toSeq: num(r.detail['toSeq'], 0),
-            reason: 'NotRecorded',
-          };
-      }
-    });
+  mirrorOrder(rows).map((r): OcppFrameRecordV1 => {
+    const common = {
+      v: 1,
+      chargerId: r.charger_id,
+      connectionId: r.connection_id,
+      seq: r.seq,
+      at: r.received_at,
+    } as const;
+    switch (r.kind) {
+      case 'Frame':
+        return {
+          ...common,
+          kind: 'Frame',
+          direction: r.direction === 'CsmsToCharger' ? 'CsmsToCharger' : 'ChargerToCsms',
+          raw: r.raw ?? '',
+        };
+      case 'ConnectionOpened':
+        return { ...common, kind: 'ConnectionOpened', protocol: str(r.detail['subprotocol'], 'ocpp1.6') };
+      case 'ConnectionClosed':
+        // The initiator is not part of the evidence and does not affect processing.
+        return {
+          ...common,
+          kind: 'ConnectionClosed',
+          code: num(r.detail['code'], 1006),
+          reason: str(r.detail['reason'], ''),
+          initiator: 'Gateway',
+        };
+      default:
+        return {
+          ...common,
+          kind: 'MirrorGap',
+          fromSeq: num(r.detail['fromSeq'], 0),
+          toSeq: num(r.detail['toSeq'], 0),
+          reason: 'NotRecorded',
+        };
+    }
+  });
 
 const isCall = (r: EvidenceRow): boolean => {
   if (r.kind !== 'Frame' || r.direction !== 'ChargerToCsms' || r.raw === null) return false;

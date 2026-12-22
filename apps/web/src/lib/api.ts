@@ -121,8 +121,23 @@ export const rangeFrom = (sp: Record<string, string | string[] | undefined>, fal
 };
 
 /**
+ * Promise.all that waits for every request before failing, and fails with an outage in preference
+ * to a refusal. Promise.all rejects with whichever error comes first, so a fast 400 could hide a
+ * slower 5xx and let the page fall back over an outage.
+ */
+export const settleAll = async <T extends readonly unknown[]>(
+  requests: readonly [...{ [K in keyof T]: Promise<T[K]> }],
+): Promise<T> => {
+  const settled = await Promise.allSettled(requests);
+  const errors = settled.flatMap((s) => (s.status === 'rejected' ? [s.reason as unknown] : []));
+  if (errors.length > 0) throw errors.find((e) => !(e instanceof Refused)) ?? errors[0];
+  return settled.map((s) => (s as PromiseFulfilledResult<unknown>).value) as unknown as T;
+};
+
+/**
  * Loads a page's data for the range it asked for. If the API refuses that range (longer than it
  * allows, say), the page shows the scenario window instead and says why, rather than failing.
+ * Load several requests with settleAll, so an outage is never mistaken for a refusal.
  */
 export const loadShown = async <T>(
   asked: Shown,

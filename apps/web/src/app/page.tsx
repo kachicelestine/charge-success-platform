@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { BarList } from '../components/bar-list.tsx';
 import { LineChart } from '../components/line-chart.tsx';
-import { api, loadShown, type Range, rangeFrom } from '../lib/api.ts';
+import { api, loadShown, type Range, rangeFrom, settleAll } from '../lib/api.ts';
 import { addDays, dayLabel, gapPts, int, pct, pctOf100, reasonLabel } from '../lib/format.ts';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +35,7 @@ export default async function Dashboard({ searchParams }: Props) {
   }
   const asked = rangeFrom(await searchParams, meta.defaultRange);
   const { range, notice, data } = await loadShown(asked, meta.defaultRange, (r) =>
-    Promise.all([api.summary(r), api.daily(r), api.chargers(r), api.failures(r, true)]),
+    settleAll([api.summary(r), api.daily(r), api.chargers(r), api.failures(r, true)]),
   );
   const [summary, daily, chargers, failures] = data;
   const gap = gapPts(summary.uptimePct, summary.ftcsr);

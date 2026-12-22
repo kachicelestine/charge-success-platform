@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadShown, Refused, rangeFrom } from '../src/lib/api.ts';
+import { loadShown, Refused, rangeFrom, settleAll } from '../src/lib/api.ts';
 
 const scenario = { from: '2026-03-02', to: '2026-03-16' };
 
@@ -59,10 +59,56 @@ describe('loadShown', () => {
 
   it('does not retry the scenario window itself when the API refuses it', async () => {
     const refused = new Refused(400, 'nope');
+    let calls = 0;
     await expect(
       loadShown({ range: scenario, notice: null }, scenario, async () => {
+        calls += 1;
         throw refused;
       }),
     ).rejects.toBe(refused);
+    expect(calls).toBe(1);
+  });
+});
+
+describe('settleAll', () => {
+  const later = <T>(ms: number, run: () => T) =>
+    new Promise<T>((resolve, reject) =>
+      setTimeout(() => {
+        try {
+          resolve(run());
+        } catch (e) {
+          reject(e);
+        }
+      }, ms),
+    );
+
+  it('resolves every request, in order', async () => {
+    expect(await settleAll([later(5, () => 'a'), Promise.resolve(2)])).toEqual(['a', 2]);
+  });
+
+  it('fails with a slower outage rather than a faster refusal, so the page never falls back over it', async () => {
+    const outage = new Error('/v1/fleet/daily → HTTP 503');
+    const requests = [
+      Promise.reject(new Refused(400, 'range is limited to 400 days')),
+      later(5, () => {
+        throw outage;
+      }),
+    ] as const;
+    await expect(settleAll(requests)).rejects.toBe(outage);
+    await expect(
+      loadShown({ range: { from: '2024-12-01', to: '2026-03-04' }, notice: null }, scenario, () =>
+        settleAll([
+          Promise.reject(new Refused(400, 'range is limited to 400 days')),
+          later(5, () => {
+            throw outage;
+          }),
+        ]),
+      ),
+    ).rejects.toBe(outage);
+  });
+
+  it('fails with the refusal when refusals are the only failures', async () => {
+    const refused = new Refused(400, 'range is limited to 400 days');
+    await expect(settleAll([Promise.reject(refused), Promise.resolve(1)])).rejects.toBe(refused);
   });
 });

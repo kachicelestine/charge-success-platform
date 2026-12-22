@@ -7,7 +7,7 @@ Bounded context · **anti-corruption layer** · owner: platform team (CODEOWNERS
 Reads real, public charge-point status data and turns it into facts the rest of the platform can
 trust. UK operators must publish each EVSE's status as open data (The Public Charge Point
 Regulations 2023, regulation 10; OCPI 2.2.1 Locations per the GOV.UK guidance). This context polls
-those feeds, keeps every response body as evidence, and records what changed. It makes no business
+those feeds, keeps every response body it reads as evidence, and records what changed. It makes no business
 decisions: it translates, compares with what the feed said before, and flags data-quality problems.
 No OCPI type leaves this context. Decisions and the gate result: [ADR 0014](../../docs/adr/0014-open-data-collection.md).
 
@@ -50,20 +50,30 @@ poll log: `EvseStatusObserved`, `EvseDescribed`, `EvseVanished`, `DataQualityIss
    mark, so replaying the log never applies a fact twice, and replay rebuilds exactly the live state.
 2. A status fact is recorded only when the published status changes, never on a repeat.
 3. An EVSE vanishes only after a complete poll: a partial or failed poll proves nothing about what it didn't see.
-4. A lasting issue is reported once: a missing timestamp once per EVSE; a non-standard status value,
-   envelope or malformed record once per feed.
+4. A lasting issue is reported once: a missing timestamp once per EVSE, even if the EVSE vanishes
+   and comes back; a non-standard status value, envelope or malformed record once per feed.
 5. Order of a poll: fetch → archive raw bodies → decide → append to the log → move state. If
    archiving or appending fails, state does not move and nothing is half-recorded.
+6. The schedule is state too: polls in a row that didn't complete, and the last Retry-After, are
+   rebuilt from the log, so a restart neither forgets a backoff nor polls before the server asked.
 
 ## Storage
 
 Local files under `DATA_DIR` (a Docker volume), not Postgres: the collector must keep working while
 the core stack is down.
 
-- `raw/<feed>/<aa>/<sha256>.json.gz`: every response body, error pages included. An unchanged page is stored once.
+- `raw/<feed>/<aa>/<sha256>.json.gz`: every response body read in full, error pages included. An
+  unchanged page is stored once. A body over the page or poll cap is abandoned unread and isn't
+  here; the poll's `TooLarge` failure is.
 - `log/<feed>/<YYYY-MM-DD>.ndjson`: one line per poll (format `v: 1`) with its pages (URL, HTTP
   status, bytes, SHA-256) and its facts. Start-up cuts off a half-written last line; any other
-  unreadable line stops the collector rather than being skipped.
+  unreadable line, or a gap or repeat in the fact numbers, stops the collector rather than being
+  skipped. A record never goes into a day file older than the newest one, so the files read in name
+  order are the log in append order even if the clock was set back.
+- Durability: a write is acknowledged only after the file and each new directory entry are fsynced
+  (Linux and macOS; Windows doesn't need the directory sync). An append that fails part-way is cut
+  back before the error is reported; if that fails too, the writer refuses further appends
+  (`FeedLogWriterStopped`), the collector exits, and start-up repairs the file.
 
 Opening hours are read from `opening_times` (24/7 or weekly periods); exceptional openings and
 closings are not modelled yet.
@@ -72,8 +82,11 @@ closings are not modelled yet.
 
 `test/domain`: decider examples and properties (replay equals live state, gap-free numbering, a
 repeated poll adds nothing, no vanish on partial or failed polls; 200 runs each), status table,
-poll schedule · `test/application`: the poller with in-memory fakes (archive or log failure leaves
-state unchanged, restart rebuilds state, backoff) · `test/adapters`: OCPI translation table, the
-HTTP source against a local server (pagination, 304, 429, 403 mid-feed, caps, timeouts, other-origin
-links), and one archive contract run against both the in-memory fakes and the file adapters
-(including torn-line recovery).
+poll schedule (the cap holds after jitter) · `test/application`: the poller with in-memory fakes
+(archive or log failure leaves state unchanged, restart rebuilds state and keeps the backoff and
+Retry-After, a gap inside a record is refused, backoff) · `test/adapters`: OCPI translation table,
+the HTTP source against a local server (pagination, 304, 429 on the first page and mid-feed, 403
+mid-feed, caps including cached pages, a bounded ETag cache, timeouts, other-origin and invalid next
+links), one archive contract run against both the in-memory fakes and the file adapters (torn-line
+recovery, append order when the clock goes back), and injected disk faults (a failed append is cut
+back; a failed rollback stops the writer until a restart repairs the file).

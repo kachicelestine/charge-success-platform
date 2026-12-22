@@ -46,23 +46,36 @@ which regulation 7 measures. One of the four, `uk-3`, then turned the collector 
 
 1. **A new anti-corruption layer, `open-data-ingestion`, and a new deployable,
    `apps/open-data-collector`.** No OCPI type leaves the module.
-2. **Archive first.** Each poll reads every page, stores every raw body (gzip, content-addressed
-   by SHA-256, error pages included), decides the facts with the pure `FeedSnapshot` decider,
-   appends one NDJSON line for the poll (fsync), and only then moves state. State is rebuilt by
-   replaying the log at start-up, and a half-written last line is cut off. Every number this
-   project publishes from real data can be recomputed from the raw bodies.
+2. **Archive first.** Each poll reads every page, stores every raw body it reads (gzip,
+   content-addressed by SHA-256, error pages included), decides the facts with the pure
+   `FeedSnapshot` decider, appends one NDJSON line for the poll, and only then moves state. A body
+   over the page or poll cap is abandoned unread, to protect memory, so it is not archived: the
+   poll records the `TooLarge` failure instead. Nothing is acknowledged until the file and every
+   new directory entry leading to it are fsynced. An append that fails part-way is cut back before
+   the error is reported; if even that fails, the collector exits and start-up repairs the file.
+   State is rebuilt by replaying the log at start-up: a half-written last line is cut off, and a
+   gap or repeat in the fact numbers stops the collector. A record is never written to a day file
+   older than the newest one, so a clock set back across midnight can't reorder the log. Every
+   number this project publishes from real data can be recomputed from the raw bodies.
 3. **Facts, not snapshots.** The log holds changes: `EvseStatusObserved` (only when the status
    changes), `EvseDescribed`, `EvseVanished` (only after a complete poll), `DataQualityIssueFound`,
    and `FeedPolled` with the outcome and freshness. A non-OCPI status is kept raw as
    *unrecognised*; mapping it is a later, versioned decision, never a guess in the adapter.
 4. **Courtesy.** Intervals of 5, 10, 60 and 15 minutes, never below a feed's own cache lifetime.
-   Pages are read one at a time, 250 ms apart, with ETag revalidation. The collector follows `next` links on the feed's own origin only, follows no
-   redirects, and caps each poll (400 pages, 16 MiB a page, 96 MiB a poll, 120 s a page). It honours
-   Retry-After, backs off exponentially (up to 6 h) after any poll that didn't complete, and spreads
-   polls with jitter. The User-Agent names the software only. **A feed that refuses us is
-   paused, not retried:** `uk-3` answered 403 after 70 pages read 250 ms apart, and again after 6
-   pages read 3 s apart, so it stays in the catalogue with the reason and is never polled. It has
-   no rapid chargers, so the regulation 7 measurement doesn't need it.
+   Pages are read one at a time, 250 ms apart, with ETag revalidation. The collector follows
+   `next` links on the feed's own origin only, follows no redirects, and caps each poll (400 pages,
+   16 MiB a page, 96 MiB a poll, 120 s a page). A next link that isn't a URL ends the poll as
+   partial, never as complete. The collector honours Retry-After wherever it arrives (first page or
+   mid-feed, and however long), backs off exponentially (up to 6 h) after any poll that didn't
+   complete, and spreads polls with jitter. The backoff and any Retry-After are in the log, so a
+   restart keeps them. The User-Agent names the software only.
+
+   **Pausing is a person's decision, recorded in the catalogue.** The collector itself retries a
+   refusal (401, 403) with the same backoff, up to every 6 hours, and the failure shows in its
+   metrics. `uk-3` answered 403 after 70 pages read 250 ms apart, and again after 6 pages read 3 s
+   apart, so it was paused by hand: it stays in the catalogue with the reason and is never polled.
+   It has no rapid chargers, so the regulation 7 measurement doesn't need it. Any other feed that
+   refuses access is reviewed the same way.
 5. **Anonymity.** The catalogue (`apps/open-data-collector/feeds/uk.json`) uses neutral IDs and
    cites each operator's own open-data page as the source of its URL, because the collector needs
    the URL. Metrics labelled with those IDs stay on the local ops port. Published reports are

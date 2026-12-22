@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { portLabel, reasonLabel } from '../src/lib/format.ts';
 
 describe('reasonLabel', () => {
-  it('names an attempt that never became a transaction without assuming it was a plug-in', () => {
-    expect(reasonLabel('NoTransaction')).toBe('Never started charging');
+  it('names the missing transaction, not a plug-in or an absence of charging', () => {
+    expect(reasonLabel('NoTransaction')).toBe('No transaction reported');
   });
 
   it('shows a dash for no reason and passes unknown codes through unchanged', () => {

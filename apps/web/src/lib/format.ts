@@ -16,8 +16,9 @@ export const REASONS: Record<string, string> = {
   AuthorizationTimeout: 'Authorization timed out',
   ConnectorFaulted: 'Connector faulted',
   NoEnergyDelivered: 'No energy delivered',
-  // A tap or a plug-in that never became a transaction: "plugged in" would be wrong for a tap.
-  NoTransaction: 'Never started charging',
+  // A tap or a plug-in that never became a transaction. Name only what is missing: "plugged in"
+  // is wrong for a tap, and "never charged" is wrong when the connector reported Charging first.
+  NoTransaction: 'No transaction reported',
   StoppedBeforeThreshold: 'Stopped before success threshold',
   StationRebooted: 'Station rebooted',
   Unknown: 'Unknown',

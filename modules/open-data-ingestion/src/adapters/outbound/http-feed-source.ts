@@ -214,6 +214,10 @@ export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {
     cacheSize: (feedId) => caches.get(feedId)?.size ?? { entries: 0, bytes: 0 },
 
     async fetch(feed: FeedDefinition): Promise<Result<FetchedFeed, FetchFailure>> {
+      if (feed.format.kind !== 'OcpiLocations')
+        throw new Error(
+          `feed ${feed.id} is ${feed.format.kind}, not OCPI: it was routed to the wrong source`,
+        );
       let cache = caches.get(feed.id);
       if (!cache) {
         cache = new PageCache(o.maxPages, o.maxPollBytes);

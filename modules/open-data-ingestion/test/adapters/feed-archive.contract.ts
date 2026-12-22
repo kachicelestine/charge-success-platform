@@ -90,7 +90,18 @@ export const feedArchiveContract = (
       expect(a?.sha256).toBe(createHash('sha256').update(body).digest('hex'));
       expect(a).toMatchObject({ bytes: body.byteLength, httpStatus: 200, notModified: false });
       expect(b).toMatchObject({ httpStatus: 304, notModified: true });
+      expect(a).not.toHaveProperty('reused');
       expect(await archive.read(FEED, a?.sha256 ?? '')).toEqual(body);
       expect(await archive.read(FEED, 'f'.repeat(64))).toBeNull();
+    });
+
+    it('records a body an earlier poll read and this one reused, stored once', async () => {
+      const { archive } = await make();
+      const body = new TextEncoder().encode('{"table":[]}');
+      const page = { url: 'https://feed.example/table', httpStatus: 200, notModified: false, body };
+      const [fresh] = await archive.save(FEED, [page]);
+      const [again] = await archive.save(FEED, [{ ...page, reused: true }]);
+      expect(again).toEqual({ ...fresh, reused: true });
+      expect(await archive.read(FEED, again?.sha256 ?? '')).toEqual(body);
     });
   });

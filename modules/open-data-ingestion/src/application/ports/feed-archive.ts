@@ -7,6 +7,8 @@ export type ArchivedPage = {
   readonly url: string;
   readonly httpStatus: number;
   readonly notModified: boolean;
+  /** The body was read by an earlier poll and used again by this one (see RawPage). */
+  readonly reused?: true;
   readonly bytes: number;
   /** SHA-256 of the body, hex. The body can be read back from the archive by this. */
   readonly sha256: string;

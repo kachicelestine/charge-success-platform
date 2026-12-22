@@ -74,6 +74,7 @@ export const loadCatalogue = (path: string, only: readonly string[]): FeedDefini
       }
       feeds.push({
         id: id.value,
+        format: { kind: 'OcpiLocations' },
         url: url.toString(),
         intervalSeconds: interval,
         ...(typeof pageDelay === 'number' ? { pageDelayMs: pageDelay } : {}),

@@ -15,6 +15,7 @@ export class InMemoryRawArchive implements RawArchive {
         url: p.url,
         httpStatus: p.httpStatus,
         notModified: p.notModified,
+        ...(p.reused ? { reused: true as const } : {}),
         bytes: p.body.byteLength,
         sha256: sha,
       };

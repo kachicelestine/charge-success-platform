@@ -29,6 +29,7 @@ export type PollSummary = {
   /** Why the poll failed or stopped early; null when it completed. */
   readonly failureKind: FetchFailure['kind'] | null;
   readonly durationMs: number;
+  /** Responses this poll received; a reused document is not counted. */
   readonly pages: number;
   readonly bytes: number;
   readonly evses: number;
@@ -69,6 +70,7 @@ export type FeedPoller = {
   snapshot(): FeedSnapshot;
 };
 
+const received = (pages: readonly RawPage[]): readonly RawPage[] => pages.filter((p) => !p.reused);
 const bytesOf = (pages: readonly RawPage[]): number => pages.reduce((n, p) => n + p.body.byteLength, 0);
 
 export const createFeedPoller = (deps: FeedPollerDeps): FeedPoller => {
@@ -140,8 +142,8 @@ export const createFeedPoller = (deps: FeedPollerDeps): FeedPoller => {
         outcome: outcome.kind,
         failureKind: problem?.kind ?? null,
         durationMs,
-        pages: pages.length,
-        bytes: bytesOf(pages),
+        pages: received(pages).length,
+        bytes: bytesOf(received(pages)),
         evses: polled?.type === 'FeedPolled' ? polled.evses : 0,
         changed: polled?.type === 'FeedPolled' ? polled.changed : 0,
         events,

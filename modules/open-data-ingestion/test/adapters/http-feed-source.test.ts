@@ -28,6 +28,7 @@ beforeEach(() => {
 
 const feed = (path = '/locations'): FeedDefinition => ({
   id: unwrap(FeedId.of('uk-test')),
+  format: { kind: 'OcpiLocations' },
   url: `${base}${path}`,
   intervalSeconds: 300,
 });

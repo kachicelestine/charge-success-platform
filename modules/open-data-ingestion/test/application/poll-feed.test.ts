@@ -13,7 +13,12 @@ import type {
 import { summariseFeed } from '../../src/application/queries/feed-summary.ts';
 import { FEED, MIN, report, T0 } from '../support.ts';
 
-const FEED_DEF: FeedDefinition = { id: FEED, url: 'https://feed.example/locations', intervalSeconds: 300 };
+const FEED_DEF: FeedDefinition = {
+  id: FEED,
+  format: { kind: 'OcpiLocations' },
+  url: 'https://feed.example/locations',
+  intervalSeconds: 300,
+};
 const body = (s: string): RawPage => ({
   url: FEED_DEF.url,
   httpStatus: 200,
@@ -97,6 +102,20 @@ describe('poll a feed', () => {
       rapid: 2,
       byStatus: { Available: 1, OutOfOrder: 1 },
     });
+  });
+
+  it('logs a reused document as evidence but counts only the responses the poll received', async () => {
+    const reused: RawPage = { ...body('{"table":"from an earlier poll"}'), reused: true };
+    const { poller, log } = setup([
+      ok({
+        pages: [body('{"statuses":[]}'), reused],
+        content: { reports: [report('A', 'AVAILABLE')], rejected: [], nonStandardEnvelope: null },
+        stoppedEarly: null,
+      }),
+    ]);
+    const summary = await poller.pollOnce();
+    expect(summary).toMatchObject({ pages: 1, bytes: '{"statuses":[]}'.length });
+    expect(log.records[0]?.pages.map((p) => p.reused ?? false)).toEqual([false, true]);
   });
 
   it('a restarted collector repairs its log first, then rebuilds the same state from it', async () => {

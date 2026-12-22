@@ -2,18 +2,22 @@
 // Runs a scenario through the real bounded contexts in memory and prints the headline numbers.
 import { runOffline, SCENARIOS } from '../index.ts';
 
-const [name = 'baseline', seedArg] = process.argv.slice(2);
+// live.ts and verify.ts take --seed=42; accept that form anywhere, or the seed as the second word.
+const args = process.argv.slice(2);
+const seedFlag = args.find((a) => a.startsWith('--seed='));
+const [name = 'baseline', seedWord] = args.filter((a) => a !== seedFlag);
 const base = SCENARIOS[name];
 if (!base) {
   console.error(`Unknown scenario "${name}". Known: ${Object.keys(SCENARIOS).join(', ')}`);
   process.exit(2);
 }
-// live.ts and verify.ts take --seed=42; accept that form too, and never run on a seed that isn't a number.
-const seed = seedArg ? Number(seedArg.replace(/^--seed=/, '')) : base.seed;
-if (!Number.isInteger(seed)) {
+const seedArg = seedFlag?.slice('--seed='.length) ?? seedWord;
+// Digits only: Number('') is 0, so an empty seed would otherwise run as seed 0.
+if (seedArg !== undefined && !/^\d+$/.test(seedArg)) {
   console.error(`Invalid seed "${seedArg}". Use a whole number, e.g. 42 or --seed=42.`);
   process.exit(2);
 }
+const seed = seedArg === undefined ? base.seed : Number(seedArg);
 const spec = { ...base, seed };
 const started = performance.now();
 const r = await runOffline(spec);

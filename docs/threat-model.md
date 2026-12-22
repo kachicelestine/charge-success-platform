@@ -44,17 +44,26 @@ the milestone that closes it).
 | **T** | Evidence altered at rest | **Partly** | WAL entries carry a CRC32, so torn or corrupted tails are detected after a crash. That catches accidents, not an attacker with disk access. Kafka and Postgres are reachable only inside the Compose network and on `127.0.0.1`. | Later: Kafka SASL and ACLs, a hash chain over stored frames |
 | **R** | An operator disputes what a charger reported | **Partly** | Frames are stored append-only with per-connection sequence numbers, and live results are re-derived from them on every demo run (live equals replay). Nothing is signed. | Later: signed export bundles for compliance evidence |
 | **I** | Charger passwords read on the wire | **Open** | Basic-auth credentials cross the gateway in clear text over `ws://`. The logger redacts `authorization` and `password` fields. | M4: TLS |
-| **I** | Driver identifiers exposed | **Partly** | The logger redacts `idTag` and `idToken`. Raw frames, including those identifiers, are stored in `ingestion.frames` as evidence. | Later: keyed hashing of identifiers in derived data, and a retention limit on raw frames |
+| **I** | Driver identifiers exposed | **Partly** | The logger redacts `idTag` and `idToken`. Raw frames, including those identifiers (an Autocharge MAC address arrives in `idToken`), are stored in `ingestion.frames` as evidence. | Later: keyed hashing of identifiers in derived data, and a retention limit on raw frames |
 | **I** | Stack services reachable from the local network | **Mitigated** | Every Compose port is published on `127.0.0.1` only. Kafka (no authentication) and Postgres (development-only password) are not exposed to other machines. | — |
 | **I** | Per-charger metrics read by anyone who can reach the API | **Open** | The API has no authentication. It is read-only (GET routes only), and CORS limits browsers to the dashboard's origin. | Before any hosted deployment with real data: OIDC sign-in in front of the API and dashboard |
-| **D** | Analytics failure stops charging | **Mitigated** | Relay first, mirror second: frames are forwarded before they are mirrored, and a slow or failed sink never blocks the relay. The WAL is bounded; a refusal becomes a `MirrorGap` record, never a dropped charger connection. | — |
+| **D** | Analytics failure stops charging | **Mitigated** | Relay first, mirror second: frames are forwarded before they are mirrored, and a slow or failed sink never blocks the relay. The WAL is bounded; a refusal becomes a `MirrorGap` record, never a dropped charger connection. One limit: if the WAL stays full until a connection closes, that connection's last refusals have no later record to carry their gap, so they're counted in `csp_gateway_mirror_unreported_gap_total` instead (ADR 0007). Not every missing frame has an evidence record. | An alert rule fires on any increase of that counter (`infra/observability/alerts.yaml`); the rules aren't evaluated yet (see `docs/slo.md`, Known gaps) |
 | **D** | Oversized frames or connection floods exhaust the gateway | **Partly** | Frames are capped at 4 MiB. There is no per-source rate limit and no cap on connections. | M4: per-IP connection and message rate limits |
 | **E** | A compromised dependency runs code at install or in a container | **Partly** | Install scripts are off, new versions wait 24 h, images and Actions are pinned, containers run as a non-root user with read-only application code; OSV-Scanner, gitleaks and SBOMs run in CI (ADR 0010). The optional `obs` image (`grafana/otel-lgtm`) is pinned by tag only. | Pin the `obs` image by digest; add image signing |
 
 ## What this means for a real deployment
 
-Before a real charger connects, three things must exist: TLS at the gateway (security profile 2 at
-least), authentication in front of the API and dashboard, and rate limits on the charger port.
+Before a real charger connects, five things must exist:
+
+1. TLS at the gateway (security profile 2 at least).
+2. Charger authentication. Today the gateway forwards credentials and the upstream CSMS decides, and
+   the stack's stub CSMS accepts every charger. So either point the gateway at a CSMS that
+   authenticates chargers, or terminate authentication at the gateway (M4).
+3. Encrypted, verified transport to that CSMS (`wss://` with certificate checks), because the
+   gateway forwards charger credentials upstream.
+4. Authentication in front of the API and dashboard.
+5. Rate limits on the charger port.
+
 Until then the stack is for local, simulated use, which is how the README presents it.
 
 ## Review

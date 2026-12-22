@@ -147,9 +147,10 @@ services:
     deploy: { resources: { limits: { cpus: '1.0', memory: 768M } } }
 
   # One-shot: loads the demo fleet (simulated data) through the gateway on first start, then verifies
-  # the stored evidence. Does nothing when the data is already there, so restarts never replay.
-  # It never replays over existing data (verification would see every frame twice); `make demo`
-  # reloads from empty instead. Exit code 0 means the dashboard has verified data.
+  # the stored evidence. Exit code 0 means the dashboard has verified data. It never loads over
+  # existing data (verification would see every frame twice): a verified load is skipped on later
+  # starts, and data from a load that was stopped or failed is refused with the reset command.
+  # `make demo` reloads from empty.
   seed:
     <<: *node-app
     restart: 'no'
@@ -163,6 +164,9 @@ services:
       GATEWAY_URL: ws://gateway:9000/ocpp
       API_URL: http://api:8080
       DATABASE_URL: postgres://csp:csp-dev-only@postgres:5432/csp
+      SEED_STATE: /var/lib/csp/seed-state.json
+    # Whether this stack's data was loaded and verified; `down --volumes` removes it with the data.
+    volumes: [seed-state:/var/lib/csp]
     depends_on:
       gateway: { condition: service_healthy }
       api: { condition: service_healthy }
@@ -179,3 +183,4 @@ volumes:
   kafka-data:
   pg-data:
   gateway-wal:
+  seed-state:

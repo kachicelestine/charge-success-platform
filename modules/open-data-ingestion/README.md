@@ -87,7 +87,9 @@ the core stack is down.
   back before the error is reported; if that fails too, the writer refuses further appends
   (`FeedLogWriterStopped`), the collector exits, and start-up repairs the file.
 - `published/<feed>.json`: `{"v":1,"seq":N,"destination":"status-observations.v1#<topic id>"}`,
-  the relay's checkpoint. Deleting it republishes the feed's whole log (consumers deduplicate).
+  the relay's checkpoint. To republish a feed's whole log (consumers deduplicate): stop the
+  collector, delete the file, start it again. A running relay keeps its position in memory, so
+  deleting the file alone changes nothing until the next start.
 
 Opening hours are read from `opening_times` (24/7 or weekly periods); exceptional openings and
 closings are not modelled yet.

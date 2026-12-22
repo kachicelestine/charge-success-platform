@@ -178,7 +178,9 @@ services:
   # Real UK public charge-point open data (profile open-data, ADR 0014). Polls the feeds in
   # apps/open-data-collector/feeds/uk.json and keeps raw bodies and status facts in the external
   # volume csp-open-data. Unlike the simulated data, it can't be regenerated, so no compose command
-  # removes it (not even down --volumes or make reset). Start:
+  # removes it (not even down --volumes or make reset). It publishes the facts to Kafka as
+  # status-observations.v1, relayed from its log (ADR 0016); it doesn't depend on Kafka, so
+  # collection carries on while the core stack is down and the relay catches up when it returns. Start:
   #   docker volume create csp-open-data && docker compose --profile open-data up -d open-data-collector
   # Metrics: http://localhost:10040/metrics · Stop: docker compose stop open-data-collector
   open-data-collector:
@@ -186,7 +188,7 @@ services:
     profiles: [open-data]
     build: { context: ../.., dockerfile: infra/docker/node-app.Dockerfile, args: { APP: open-data-collector } }
     image: csp/open-data-collector:dev
-    environment: { OPS_PORT: 9467, DATA_DIR: /var/lib/csp/open-data, LOG_LEVEL: info }
+    environment: { OPS_PORT: 9467, DATA_DIR: /var/lib/csp/open-data, LOG_LEVEL: info, KAFKA_BROKERS: kafka:9092 }
     ports: ['127.0.0.1:10040:9467']
     volumes: [open-data:/var/lib/csp/open-data]
     stop_grace_period: 30s

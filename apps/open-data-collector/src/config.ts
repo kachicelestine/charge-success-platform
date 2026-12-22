@@ -15,6 +15,10 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) =>
       only: e.list('FEEDS', ''),
       /** The longest a fresh start waits before its first poll, to stagger feeds. */
       startSpreadMs: e.int('START_SPREAD_MS', 60_000),
+      /** Where to publish status-observations.v1; empty means collect only (the log keeps everything). */
+      kafkaBrokers: e.list('KAFKA_BROKERS', ''),
+      kafkaPartitions: e.int('KAFKA_PARTITIONS', 6),
+      kafkaReplicationFactor: e.int('KAFKA_REPLICATION_FACTOR', 1),
     }),
     env,
   );

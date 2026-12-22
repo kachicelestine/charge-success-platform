@@ -2,22 +2,30 @@
  * Composition root of the open-data collector: polls real UK public charge-point feeds (OCPI
  * Locations), keeps every raw body as evidence, and appends the facts of each poll to a local log.
  * State is rebuilt from that log at start-up, so a restart loses nothing it acknowledged.
- * Nothing is published yet: the log is the source a later step replays into Kafka.
+ * With KAFKA_BROKERS set, the facts are then published as status-observations.v1, relayed from the
+ * log: a broker that is down delays publishing, never collection.
  */
 import {
   createFeedPoller,
   createFileFeedLog,
+  createFilePublishCheckpoint,
   createFileRawArchive,
   createHttpFeedSource,
+  createKafkaObservationPublisher,
+  createObservationRelay,
   type FeedDefinition,
   FeedLogWriterStopped,
   type FeedPoller,
   nextPollDelayMs,
   type PollSummary,
+  STATUS_OBSERVATIONS_TOPIC,
   summariseFeed,
 } from '@csp/open-data-ingestion';
 import {
+  connectKafka,
   createLogger,
+  type EventProducer,
+  type KafkaClient,
   MetricsRegistry,
   onShutdown,
   startOpsServer,
@@ -25,6 +33,7 @@ import {
 } from '@csp/platform';
 import { Instant, type Rng, unwrap } from '@csp/shared-kernel';
 import { loadCatalogue, loadConfig } from './config.ts';
+import { createRelayRunner, type RelayRunner } from './publishing.ts';
 import { after } from './timer.ts';
 
 const log = createLogger('open-data-collector');
@@ -48,6 +57,9 @@ const rapid = metrics.gauge('rapid_evses', 'EVSEs rated 50 kW or more');
 const lastPoll = metrics.gauge('last_poll_timestamp_seconds', 'When the feed was last polled');
 const medianAge = metrics.gauge('median_status_age_minutes', "Median age of the feed's own EVSE timestamps");
 const tornTails = metrics.counter('log_torn_tails_total', 'Half-written log lines cut off at start-up');
+const publishedFacts = metrics.counter('published_facts_total', 'Facts published as status-observations.v1');
+const publishFailures = metrics.counter('publish_failures_total', 'Failed publishes (retried from the log)');
+const unpublished = metrics.gauge('unpublished_facts', 'Facts in the log not yet published');
 
 const clock = { now: (): Instant => unwrap(Instant.ofEpochMs(Date.now())) };
 const rng: Rng = {
@@ -62,6 +74,49 @@ const feedLog = createFileFeedLog(cfg.dataDir, {
     log.warn({ file, dropped }, 'cut off a half-written log line left by a crash');
   },
 });
+
+// ── publishing: the poll log is the outbox ───────────────────────────────────
+// Each is tried again from scratch on the next publish if it fails.
+let kafka: Promise<KafkaClient> | null = null;
+const kafkaOnce = (): Promise<KafkaClient> => {
+  kafka ??= connectKafka({ brokers: cfg.kafkaBrokers, clientId: 'csp-open-data-collector', log }).catch(
+    (e: unknown) => {
+      kafka = null;
+      throw e;
+    },
+  );
+  return kafka;
+};
+let producer: Promise<EventProducer> | null = null;
+const producerOnce = (): Promise<EventProducer> => {
+  producer ??= kafkaOnce()
+    .then((k) => k.producer())
+    .catch((e: unknown) => {
+      producer = null;
+      throw e;
+    });
+  return producer;
+};
+const topicSpec = {
+  topic: STATUS_OBSERVATIONS_TOPIC,
+  partitions: cfg.kafkaPartitions,
+  replicationFactor: cfg.kafkaReplicationFactor,
+  // The same settings the pipeline uses for every topic, whichever of the two creates it.
+  config: { 'retention.ms': String(30 * 24 * 3_600_000), 'min.insync.replicas': '1' },
+};
+const publisher = createKafkaObservationPublisher({
+  producer: producerOnce,
+  // A reset broker has no topic: create it here, so publishing never waits for the pipeline.
+  topicId: async () => {
+    const k = await kafkaOnce();
+    const id = await k.topicId(STATUS_OBSERVATIONS_TOPIC);
+    if (id !== null) return id;
+    await k.ensureTopics([topicSpec]);
+    return (await k.topicId(STATUS_OBSERVATIONS_TOPIC)) ?? '';
+  },
+});
+const checkpoint = createFilePublishCheckpoint(cfg.dataDir);
+const runners = new Map<FeedDefinition, RelayRunner>();
 
 const pollers = new Map<FeedDefinition, FeedPoller>();
 const timers = new Set<() => void>();
@@ -89,6 +144,44 @@ const record = (feed: FeedDefinition, poller: FeedPoller, s: PollSummary): void 
       evses.set(n, { feed: p.id, status });
   rapid.set(summary.rapid, labels);
   if (summary.lastPolledAt !== null) lastPoll.set(summary.lastPolledAt / 1000, labels);
+};
+
+const startRelay = (feed: FeedDefinition, poller: FeedPoller): RelayRunner => {
+  const labels = { feed: feed.id };
+  const relay = createObservationRelay({
+    feedId: feed.id,
+    log: feedLog,
+    publisher,
+    checkpoint,
+    committedSeq: () => poller.snapshot().seq,
+    onDestinationChanged: (stale, destination) =>
+      log.warn(
+        { feed: feed.id, stale, destination },
+        'the topic is not the one the checkpoint was written for; publishing the whole log again',
+      ),
+  });
+  const lag = (): void => {
+    const done = relay.publishedSeq();
+    if (done !== null) unpublished.set(Math.max(0, poller.snapshot().seq - done), labels);
+  };
+  return createRelayRunner({
+    relay,
+    onPublished: (r) => {
+      if (r.published > 0) {
+        publishedFacts.inc(labels, r.published);
+        log.debug({ feed: feed.id, ...r }, 'published');
+      }
+      lag();
+    },
+    onFailure: (e, retryInMs) => {
+      publishFailures.inc(labels);
+      lag();
+      log.warn(
+        { feed: feed.id, err: e, retryInSeconds: Math.round(retryInMs / 1000) },
+        'publish failed; the facts wait in the log',
+      );
+    },
+  });
 };
 
 const schedule = (feed: FeedDefinition, delayMs: number, run: () => Promise<void>): void => {
@@ -122,6 +215,7 @@ const loop =
         },
         'polled',
       );
+      runners.get(feed)?.forward(s.events);
       schedule(feed, s.nextDelayMs, loop(feed, poller));
     } catch (e) {
       if (e instanceof FeedLogWriterStopped) {
@@ -150,6 +244,11 @@ for (const feed of feeds) {
     process.exit(1);
   }
   pollers.set(feed, poller);
+  if (cfg.kafkaBrokers.length > 0) {
+    const runner = startRelay(feed, poller);
+    runners.set(feed, runner);
+    runner.catchUp();
+  }
 }
 restored = true;
 for (const [feed, poller] of pollers) {
@@ -162,7 +261,14 @@ for (const [feed, poller] of pollers) {
     loop(feed, poller),
   );
 }
-log.info({ feeds: feeds.map((f) => f.id), dataDir: cfg.dataDir }, 'collector started');
+log.info(
+  {
+    feeds: feeds.map((f) => f.id),
+    dataDir: cfg.dataDir,
+    publishing: cfg.kafkaBrokers.length > 0 ? STATUS_OBSERVATIONS_TOPIC : 'off (KAFKA_BROKERS is empty)',
+  },
+  'collector started',
+);
 
 onShutdown(log, [
   {
@@ -172,6 +278,20 @@ onShutdown(log, [
       for (const cancel of timers) cancel();
       // An unfinished poll is safe to abandon: nothing is recorded until its log line is written.
       await Promise.race([Promise.allSettled([...inFlight]), new Promise((r) => setTimeout(r, 20_000))]);
+    },
+  },
+  {
+    name: 'stop publishing',
+    close: async () => {
+      // Whatever isn't published yet stays in the log and is caught up after the next start. Bounded,
+      // so polling (20 s) and this fit the 30 s grace period even if a producer is still connecting
+      // to a broker that is down (that takes about 90 s to fail).
+      const drain = async (): Promise<void> => {
+        await Promise.allSettled([...runners.values()].map((r) => r.close()));
+        const p = await producer?.catch(() => null);
+        await p?.close();
+      };
+      await Promise.race([drain(), new Promise((r) => setTimeout(r, 5_000))]);
     },
   },
   { name: 'ops', close: () => new Promise<void>((r) => ops.close(() => r())) },

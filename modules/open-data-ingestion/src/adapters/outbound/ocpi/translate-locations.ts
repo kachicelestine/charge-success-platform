@@ -8,6 +8,7 @@ import {
   type RejectedRecord,
 } from '../../../domain/feed-snapshot.ts';
 import { toPublishedStatus } from '../../../domain/published-status.ts';
+import { bounded, isRecord, num, text } from '../untrusted-json.ts';
 
 /**
  * The anti-corruption layer for OCPI 2.2.1 Locations (module 8). It reads one response page and
@@ -19,15 +20,6 @@ import { toPublishedStatus } from '../../../domain/published-status.ts';
 
 const MAX_REF = 200;
 const MAX_STATUS = 64;
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-const bounded = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max)}…` : s);
-const text = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
-const num = (v: unknown): number | null => {
-  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
-  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
-};
 
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})?$/i;
 

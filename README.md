@@ -1,33 +1,59 @@
 # Charge Success Platform
 
-**Your chargers report 99% uptime. Your drivers see 7x%. This measures what drivers see, and
-explains why.**
+**EV chargers report about 99% uptime, yet drivers still leave without a charge. This platform
+measures what drivers actually experience, attempt by attempt, and keeps the evidence behind
+every number.**
 
-An OCPP gateway and event pipeline that sits between EV chargers and any charging station
-management system (CSMS). It mirrors every protocol frame without changing charging behaviour,
-rebuilds driver *attempts* (not just transactions), and reports first-time charge success (FTCSR)
-next to NEVI uptime, with the evidence behind every number.
+- In J.D. Power's 2026 US public charging study, **12% of charging visits ended without a
+  charge** ([J.D. Power, Aug 2026](https://www.jdpower.com/business/press-releases/2026-u-s-electric-vehicle-experience-evx-public-charging-study/)).
+- ChargerHelp's 2025 reliability report found reported uptime of 98.7–99.9% while **only 71% of
+  charging attempts succeeded** ([Business Wire, Sept 2025](https://www.businesswire.com/news/home/20250924845665/en)).
 
-> All data in this repository is **simulated** and labelled as such. No operator, OEM or customer
-> data is used, and no relationship with any of them is implied.
+Uptime comes from what a charger says about itself. A charger can be "up" while the card reader
+times out, the car and the charger fail to agree, or the session stops after a minute. Those
+failures are what drivers remember, and uptime doesn't count them.
 
-## Results (seed 42, simulated fleet)
+## What it does
 
-| | Reported uptime (NEVI) | FTCSR | Attempts |
+- **Sits between chargers and their management system without changing charging.** An OCPP
+  gateway relays every message first and copies it second, so the analytics can never stop a
+  charge. It works in front of any charging station management system (CSMS).
+- **Rebuilds every driver attempt**, including the ones that never become a transaction: a
+  rejected card, an authorization nobody answers, a cable plugged in and pulled out.
+- **Reports first-time charge success next to uptime**, per charger and per day, and links every
+  number to the messages behind it.
+
+![The dashboard for a simulated 40-charger fleet: 99.3% reported uptime next to 66.2% first-time charge success, daily trends, why first attempts failed, and the chargers where the two disagree most](docs/images/dashboard.png)
+
+## What the demo shows, and what it doesn't
+
+The demo is a **simulated** fleet of 40 chargers over 14 days. Its failure mix is configured,
+shaped after the public reports above, so its success rate describes the scenario, not real
+chargers. No operator, OEM or customer data is used, and no relationship with any of them is
+implied.
+
+| Seed 42, simulated, 40 chargers, 14 days | Reported uptime (NEVI formula) | First-time charge success | Attempts |
 |---|---|---|---|
-| 40 chargers, 14 days, 116,444 frames (faithful simulation) | **99.3%** | **72.8%** | 3,656 = 3,656 driver intents |
+| Faithful simulation, in memory | 99.3% | 72.8% | 3,656 (one per driver intent) |
+| The same fleet through the live stack, as on the dashboard | 99.3% | 66.2% | 4,054 |
 
-The gap is the product: chargers that report "up" while about one first attempt in four fails.
+The live run replays two weeks in under four minutes. OCPP gives a card tap no timestamp, so in a
+compressed replay some tap-then-plug flows split into two attempts; with real chargers, both clocks
+move together and this doesn't happen ([metric spec §9](docs/specs/metric-ftcsr.md)).
 
-**Verified live, end to end.** The same fleet played through the real stack (gateway → WAL → Kafka →
-pipeline → Postgres → API):
-- **Complete:** 58,267 charger calls sent; 116,484 records stored, gap-free, none lost.
-- **Equivalent:** replaying the stored evidence through the domain gives exactly what the live API
-  serves, all 4,054 attempts identical field by field.
+What it does prove:
+- **Uptime can't see these failures.** The chargers stay online, so uptime reads 99.3% while
+  roughly one first attempt in four (simulation) to one in three (live run) fails.
+- **Every attempt is counted exactly once.** Each of the 3,656 simulated driver intents becomes
+  exactly one attempt, none lost and none doubled. Property tests show the same holds under
+  duplicated, reordered and replayed messages and reconnects.
+- **The live system matches its evidence.** The same fleet played through the real stack
+  (gateway → WAL → Kafka → pipeline → Postgres → API): all 58,267 charger calls stored, 116,484
+  records, gap-free. Replaying the stored evidence through the domain gives exactly what the live
+  API serves: all 4,054 attempts identical, field by field. That check runs on every demo load.
 
-Why the live attempt count differs from the simulation, and why that's expected, is in
-[the metric spec §9](docs/specs/metric-ftcsr.md). Capacity and latency on a 4-thread laptop:
-[docs/capacity.md](docs/capacity.md).
+Real data comes next. UK and EU law require charging operators to publish live charger status as
+open data, and milestone M2 measures real chargers with it ([plan](docs/design/0002-m2-why-charging-fails.md)).
 
 ## Quickstart
 
@@ -43,7 +69,11 @@ docker compose up -d --wait   # build and start the stack, then load and verify 
 When the command returns, the data is loaded and checked: open the dashboard at
 http://localhost:10030 and the API docs at http://localhost:10010/docs. The first run builds the
 images and takes a few minutes; later runs start in seconds and keep the data. Stop with
-`docker compose down`.
+`docker compose down`. Every port is published on `127.0.0.1` only.
+
+The quickstart loads a small fleet (6 chargers, 2 days). To load the 40-charger fleet above
+instead, about four minutes on a 4-thread laptop: `docker compose down --volumes`, then
+`SCENARIO=baseline docker compose up -d --wait`.
 
 To develop: `make bootstrap` installs the pinned Node 26 and pnpm, `make verify` runs the quality
 gate, and `make demo SCENARIO=baseline SEED=42` reloads the stack from empty with that scenario.
@@ -65,8 +95,9 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 
 - **Attempts, not transactions.** A rejected card or an unanswered authorization never creates an
   OCPP transaction, yet it's exactly what drivers complain about. An attempt opens on the first
-  sign of intent and is decided once by a versioned success policy (≥ 200 Wh and ≥ 2 min of charging
-  within 15 min).
+  sign of intent and is decided once by a versioned success policy (≥ 200 Wh and ≥ 2 min of
+  charging within 15 min). First-time charge success rate (FTCSR) is the share of first attempts
+  that succeed.
 - **Exactly-once effect** on at-least-once delivery: sequence numbers at each source, high-water
   marks saved with the state, a transactional outbox (ADR 0006).
 - **One timeline per charger.** Charger clocks drift, reset, and omit timestamps. Ingestion dates
@@ -86,7 +117,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 13 dependency-cruiser rules, module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: four topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 130+ unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 140 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:
@@ -94,25 +125,36 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
 - replies to untracked calls were reported as anomalies;
 - a 13 ms backwards step of the gateway's wall clock made the evidence replay invent a gap.
 
+## Known limitations
+
+- **Simulated data only, so far.** Real open status data arrives in M2.
+- **Tested against this repo's own simulator and stub CSMS.** A run with an open-source charger
+  stack behind the gateway and an open-source CSMS in front is part of M2.
+- **No TLS at the gateway yet.** It accepts `ws://` and passes charger credentials through to the
+  CSMS. That's fine for a local, simulated stack, not for real chargers. See the
+  [threat model](docs/threat-model.md); OCPP security profiles are M4.
+- **Failures are counted, not yet explained.** Attributing each one to the car, the charger, the
+  power or the service is M2.
+- **A single-node Compose stack**, for development and demos, not a production deployment.
+
 ## Status
 
 | Milestone | Scope | |
 |---|---|---|
-| M0 Foundations | Repo, fitness functions, CI, Compose, ADRs | ✔ |
-| M1 Truth | Gateway, ingestion, attempts and sessions, uptime, dashboard, seeded live demo | ✔ |
-| M2 Why | Failure diagnosis to ChargeX MREC codes, status truth, power quality, NEVI and UK reports | next |
-| M3 Fix | Temporal dispatch and escalation, MTTR, repeat visits | planned |
-| M4 Trust | OCPP security profiles, certificates, impersonation detection, threat model | planned |
-| M5 Proof | 10k-charger load and chaos tests, cost model, hosted demo | planned |
+| M0 Foundations | Repo, architecture rules in CI, Compose, ADRs | ✔ |
+| M1 Truth | Gateway, ingestion, attempts and sessions, uptime, dashboard, verified demo | ✔ |
+| **M2 Why charging fails** | Three questions, each answered with evidence. **Did it fail?** Real open status data from UK and EU operators. **Who failed?** The car, the charger, the power or the service. **Who pays?** No driver charged for a failed attempt. ([plan](docs/design/0002-m2-why-charging-fails.md)) | in progress |
+| Later | Dispatch workflows (M3), OCPP security profiles (M4), scale and cost proof at 10k chargers (M5) | planned |
 
 ## Documentation
 
 | | |
 |---|---|
-| [Design doc](docs/design/0001-charge-success-platform.md) | Problem, goals, design, alternatives, risks, rollout |
+| [Design doc](docs/design/0001-charge-success-platform.md) · [M2 plan](docs/design/0002-m2-why-charging-fails.md) | Problem, goals, design, alternatives, risks, rollout · M2: did it fail, who failed, who pays |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, modules, deployables, enforced rules, where each rule lives |
 | [ADRs](docs/adr/README.md) | 11 decisions, from the in-path gateway to the supply chain |
 | [FTCSR spec](docs/specs/metric-ftcsr.md) · [NEVI uptime spec](docs/specs/nevi-uptime.md) | Versioned metric definitions, worked examples, known biases |
+| [Threat model](docs/threat-model.md) | STRIDE review of the gateway and data plane as built, with what's open |
 | [Domain](docs/domain/) | [Event Storming](docs/domain/event-storming.md), [context map](docs/domain/context-map.md), [glossary](docs/domain/glossary.md), [aggregate canvases](docs/domain/aggregates/README.md) |
 | [SLOs](docs/slo.md) · [capacity](docs/capacity.md) · [runbooks](docs/runbooks/README.md) | Operability |
 

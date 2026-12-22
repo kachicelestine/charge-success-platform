@@ -1,5 +1,5 @@
 import { type Brand, err, type Instant, ok, type Result } from '@csp/shared-kernel';
-import { type PublishedStatus, samePublishedStatus, toPublishedStatus } from './published-status.ts';
+import { type PublishedStatus, samePublishedStatus } from './published-status.ts';
 
 /**
  * FeedSnapshot — one aggregate per open-data feed: what the feed last said about each EVSE.
@@ -52,11 +52,15 @@ export type AccessHours =
 /** The reference data a later report needs: rapid (50 kW and above) or not, and when it's open. */
 export type EvseDescription = { readonly maxPowerKw: number | null; readonly accessHours: AccessHours };
 
-/** One EVSE as one poll saw it, already translated out of OCPI by the anti-corruption layer. */
+/**
+ * One EVSE as one poll saw it, already translated out of the feed's format (OCPI or DATEX II) by
+ * an anti-corruption layer. The status is in the domain's vocabulary: the layer, which knows the
+ * format's spelling, decides what is standard, so one format's value can't pass for another's.
+ */
 export type EvseReport = {
   readonly evseKey: EvseKey;
-  readonly rawStatus: string;
-  /** The feed's own `last_updated` for this EVSE; null when it is missing or unreadable. */
+  readonly status: PublishedStatus;
+  /** The feed's own timestamp for this EVSE's status; null when it is missing or unreadable. */
   readonly reportedAt: Instant | null;
   readonly timestampProblem: 'Missing' | 'Unparseable' | null;
   readonly description: EvseDescription;
@@ -293,7 +297,7 @@ export const decide = (
       }
       seen.add(r.evseKey);
       evseCount++;
-      const status = toPublishedStatus(r.rawStatus);
+      const status = r.status;
       const statusChanged = before === undefined || !samePublishedStatus(before.status, status);
       if (statusChanged) {
         changed++;

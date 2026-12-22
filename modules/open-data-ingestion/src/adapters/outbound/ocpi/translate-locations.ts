@@ -7,6 +7,7 @@ import {
   type PollContent,
   type RejectedRecord,
 } from '../../../domain/feed-snapshot.ts';
+import { toPublishedStatus } from '../../../domain/published-status.ts';
 
 /**
  * The anti-corruption layer for OCPI 2.2.1 Locations (module 8). It reads one response page and
@@ -168,7 +169,7 @@ export const translateLocationsPage = (body: unknown): Result<LocationsPage, Not
       const description: EvseDescription = { maxPowerKw: evseMaxKw(evse['connectors']), accessHours };
       reports.push({
         evseKey: evseKeyOf(bounded(locationId, MAX_REF), bounded(uid, MAX_REF)),
-        rawStatus: status,
+        status: toPublishedStatus(status),
         reportedAt: typeof at === 'number' ? at : null,
         timestampProblem: typeof at === 'number' ? null : at,
         description,

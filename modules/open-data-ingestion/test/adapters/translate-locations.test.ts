@@ -33,7 +33,7 @@ describe('OCPI Locations translation', () => {
       reports: [
         {
           evseKey: 'L1/E1',
-          rawStatus: 'AVAILABLE',
+          status: { kind: 'Ocpi', status: 'Available' },
           reportedAt: Date.parse('2026-12-22T18:26:53Z'),
           timestampProblem: null,
           description: { maxPowerKw: 50, accessHours: { kind: 'Always' } },

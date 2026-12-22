@@ -13,6 +13,7 @@ import {
   type PollOutcome,
   replayFeed,
 } from '../../src/domain/feed-snapshot.ts';
+import { toPublishedStatus } from '../../src/domain/published-status.ts';
 import { at, complete, FEED, MIN, poll, RAPID, report, T0 } from '../support.ts';
 
 const run = (
@@ -277,7 +278,7 @@ const reportArb: fc.Arbitrary<EvseReport> = fc
   })
   .map(({ key, status, ageMin, kw, always }) => ({
     evseKey: evseKeyOf('LOC', key),
-    rawStatus: status,
+    status: toPublishedStatus(status),
     // Ages are relative to T0 so timestamps sometimes go backwards between polls.
     reportedAt: ageMin === null ? null : at(T0 - ageMin * MIN),
     timestampProblem: ageMin === null ? ('Missing' as const) : null,

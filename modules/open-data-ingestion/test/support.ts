@@ -7,6 +7,7 @@ import {
   type Poll,
   type PollOutcome,
 } from '../src/domain/feed-snapshot.ts';
+import { toPublishedStatus } from '../src/domain/published-status.ts';
 
 export const FEED = unwrap(FeedId.of('uk-test'));
 export const T0 = Date.parse('2026-12-22T12:00:00.000Z');
@@ -22,7 +23,7 @@ export const report = (
   description: EvseDescription = RAPID,
 ): EvseReport => ({
   evseKey: evseKeyOf('LOC', key),
-  rawStatus,
+  status: toPublishedStatus(rawStatus),
   reportedAt: reportedAt === null ? null : at(reportedAt),
   timestampProblem: reportedAt === null ? 'Missing' : null,
   description,

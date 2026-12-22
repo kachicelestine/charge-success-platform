@@ -57,6 +57,11 @@ export interface KafkaClient {
     readonly onError?: (e: unknown) => void;
   }): Promise<BatchConsumer>;
   ensureTopics(specs: readonly TopicSpec[]): Promise<string[]>;
+  /**
+   * The topic's id (KIP-516), which changes when the topic is deleted and created again; null if
+   * the topic doesn't exist, '' if the broker reports no id.
+   */
+  topicId(topic: string): Promise<string | null>;
 }
 
 const text = (b: Buffer | string | null | undefined): string | null =>
@@ -101,7 +106,13 @@ export const connectKafka = async (opts: {
         kafkaJS: { idempotent: true, acks: -1, compression: CompressionTypes.LZ4 },
         'linger.ms': p.lingerMs ?? 5,
       });
-      await producer.connect();
+      try {
+        await producer.connect();
+      } catch (e) {
+        // Don't leave a client reconnecting in the background when the caller will retry anyway.
+        await producer.disconnect().catch(() => undefined);
+        throw e;
+      }
       return {
         async send(records) {
           const byTopic = new Map<
@@ -195,6 +206,23 @@ export const connectKafka = async (opts: {
           opts.log.info({ topics: missing.map((s) => s.topic) }, 'topics created');
         }
         return missing.map((s) => s.topic);
+      } finally {
+        await admin.disconnect();
+      }
+    },
+
+    async topicId(topic) {
+      const admin = kafka.admin();
+      await admin.connect();
+      try {
+        if (!(await admin.listTopics()).includes(topic)) return null;
+        const [meta] = await admin.fetchTopicMetadata({ topics: [topic] });
+        // The client's types name the field base64str; at runtime (1.11.1) it is base64.
+        const id = meta?.topicId as { base64?: string; base64str?: string } | undefined;
+        const value = id?.base64 ?? id?.base64str ?? '';
+        if (value === '')
+          opts.log.warn({ topic }, 'the broker reported no topic id; a recreated topic will go unnoticed');
+        return value;
       } finally {
         await admin.disconnect();
       }

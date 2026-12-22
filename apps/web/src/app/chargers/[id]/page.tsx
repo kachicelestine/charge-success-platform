@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { api, loadShown, rangeFrom } from '../../../lib/api.ts';
-import { addDays, dayLabel, int, reasonLabel } from '../../../lib/format.ts';
+import { addDays, dayLabel, int, portLabel, reasonLabel } from '../../../lib/format.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -96,7 +96,7 @@ export default async function ChargerPage({ params, searchParams }: Props) {
             {attempts.map((a) => (
               <tr key={a.attemptId}>
                 <td>{time(a.startedAt)}</td>
-                <td>{a.evseId}</td>
+                <td>{portLabel(a.evseId)}</td>
                 <td>
                   {a.trigger}
                   {a.first ? '' : ' (retry)'}

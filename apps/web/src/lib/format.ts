@@ -16,9 +16,12 @@ export const REASONS: Record<string, string> = {
   AuthorizationTimeout: 'Authorization timed out',
   ConnectorFaulted: 'Connector faulted',
   NoEnergyDelivered: 'No energy delivered',
-  NoTransaction: 'Plugged in, never started',
+  // A tap or a plug-in that never became a transaction: "plugged in" would be wrong for a tap.
+  NoTransaction: 'Never started charging',
   StoppedBeforeThreshold: 'Stopped before success threshold',
   StationRebooted: 'Station rebooted',
   Unknown: 'Unknown',
 };
 export const reasonLabel = (r: string | null) => (r === null ? '—' : (REASONS[r] ?? r));
+/** Port (EVSE) 0 is the whole station in OCPP 2.0.1: an attempt with no known port, e.g. a card tap. */
+export const portLabel = (evseId: number) => (evseId === 0 ? '—' : String(evseId));

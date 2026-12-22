@@ -10,7 +10,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 
  ocpp-ingestion [ACL] ──charger-events.v1──▶ charging-sessions (core) ──attempts.v1, sessions.v1──┐
                       └─charger-events.v1──▶ charger-health (core) ◀── status-observations.v1 ─┐  │
- open-data-ingestion [ACL] (M2) ───────────────────────────────────────────────────────────────┘  │
+ open-data-ingestion [ACL] ────────────────────────────────────────────────────────────────────┘  │
  charger-health ── signals.v1 (M2) ──▶ diagnostics (core, M2) ◀───────────────────────────────────┤
  payment events ──[ACL]──▶ payment-assurance (core, M2) ◀─────────────────────────────────────────┘
  diagnostics ── failures.v1 ──▶ compliance, dashboards   payment-assurance ── payment-findings.v1 ──▶ dashboards
@@ -31,7 +31,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | charging-sessions → diagnostics, payment-assurance, compliance, dashboards | Customer/Supplier | `attempts.v1`, `sessions.v1` | published; consumers planned (M2) |
 | UK OCPI feeds → open-data-ingestion | **Anti-corruption layer** | OCPI 2.2.1 Locations | implemented: the collector polls, archives and logs status facts (ADR 0014) |
 | EU DATEX II access point → open-data-ingestion | **Anti-corruption layer** | DATEX II | planned (M2) |
-| open-data-ingestion → charger-health | Customer/Supplier | `status-observations.v1` | planned (M2), replayed from the collector's poll log |
+| open-data-ingestion → charger-health | Customer/Supplier | `status-observations.v1` | published, relayed from the collector's poll log (ADR 0016); consumer planned (M2) |
 | payment provider → payment-assurance | **Anti-corruption layer** (inside the module) | provider webhooks, OCPI CDRs | planned (M2) |
 | diagnostics → compliance, dashboards; later recovery | Customer/Supplier | `failures.v1` | planned (M2; recovery M3) |
 | charger-health → diagnostics, compliance | Customer/Supplier | `signals.v1`, `uptime.v1` | planned (M2) |
@@ -47,12 +47,13 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | `charger-events.v1` | chargerId | ocpp-ingestion (outbox) | charging-sessions, charger-health | `charger-events.v1.ts` |
 | `attempts.v1` | chargerId | charging-sessions (outbox) | dashboards; diagnostics, compliance (planned) | `attempts.v1.ts` |
 | `sessions.v1` | chargerId | charging-sessions (outbox) | compliance (planned) | `sessions.v1.ts` |
+| `status-observations.v1` | feedId | open-data-ingestion (relay from the poll log, ADR 0016) | charger-health, compliance (planned) | `status-observations.v1.ts` |
 
-Planned in M2: `status-observations.v1` (open-data-ingestion), `signals.v1` (charger-health),
+Planned in M2: `signals.v1` (charger-health),
 `failures.v1` (diagnostics) and `payment-findings.v1` (payment-assurance). Each joins this table, the
 contract baseline and `pnpm contracts:check` in the pull request that first publishes it.
 
-All four are FULL_TRANSITIVE compatible with `packages/event-contracts/baseline/` (`pnpm contracts:check`).
+All five are FULL_TRANSITIVE compatible with `packages/event-contracts/baseline/` (`pnpm contracts:check`).
 A breaking change means a new `.v2` topic, never an edit.
 
 ## In-process dependencies

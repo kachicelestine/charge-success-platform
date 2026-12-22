@@ -152,9 +152,74 @@ export type SessionEventV1 = {
   session: SessionSnapshotV1;
 };
 
+// ── status-observations.v1 ────────────────────────────────────────────────────
+export type OcpiEvseStatusV1 =
+  | 'Available'
+  | 'Blocked'
+  | 'Charging'
+  | 'Inoperative'
+  | 'OutOfOrder'
+  | 'Planned'
+  | 'Removed'
+  | 'Reserved'
+  | 'Unknown';
+/** An OCPI status, or a value outside OCPI kept raw. Tolerant readers treat an unknown `kind` as unknown. */
+export type PublishedStatusV1 =
+  { kind: 'Ocpi'; status: OcpiEvseStatusV1 } | { kind: 'Unrecognised'; raw: string };
+export type AccessHoursV1 =
+  | { kind: 'Always' }
+  | { kind: 'Weekly'; periods: { weekday: number; begin: string; end: string }[] }
+  | { kind: 'NotPublished' };
+export type DataQualityIssueV1 = {
+  kind:
+    | 'NonStandardStatus'
+    | 'NonStandardEnvelope'
+    | 'MissingTimestamp'
+    | 'UnparseableTimestamp'
+    | 'TimestampInFuture'
+    | 'TimestampWentBackwards'
+    | 'StatusChangedWithoutNewTimestamp'
+    | 'DuplicateEvse'
+    | 'MalformedRecord';
+  raw?: string;
+  detail?: string;
+  reportedAt?: string;
+  previous?: string;
+  from?: PublishedStatusV1;
+  to?: PublishedStatusV1;
+  ref?: string;
+  reason?: string;
+};
+type StatusObservationEnvelopeV1 = { id: string; feedId: string; seq: number; polledAt: string };
+export type StatusObservationV1 = StatusObservationEnvelopeV1 &
+  (
+    | {
+        type: 'EvseStatusObserved';
+        evseKey: string;
+        status: PublishedStatusV1;
+        previous?: PublishedStatusV1;
+        reportedAt: string | null;
+      }
+    | { type: 'EvseDescribed'; evseKey: string; maxPowerKw: number | null; accessHours: AccessHoursV1 }
+    | { type: 'EvseVanished'; evseKey: string; lastStatus: PublishedStatusV1 }
+    | { type: 'DataQualityIssueFound'; evseKey: string | null; issue: DataQualityIssueV1 }
+    | {
+        type: 'FeedPolled';
+        outcome: 'Complete' | 'Partial' | 'Failed';
+        failure: string | null;
+        durationMs: number;
+        evses: number;
+        changed: number;
+        rejected: number;
+        retryAfterMs: number | null;
+        freshness?: { medianAgeMinutes: number | null; olderThanADay: number; withoutTimestamp: number };
+      }
+  );
+
 export type TopicPayloads = {
   'ocpp.frames.v1': OcppFrameRecordV1;
   'charger-events.v1': ChargerEventV1;
   'attempts.v1': AttemptEventV1;
   'sessions.v1': SessionEventV1;
+  'status-observations.v1': StatusObservationV1;
 };

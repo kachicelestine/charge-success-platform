@@ -1,0 +1,517 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.csp.dev/status-observations.v1.json",
+  "title": "status-observations.v1",
+  "description": "What charging operators publish about their EVSEs as open data (UK: OCPI 2.2.1 Locations under the Public Charge Point Regulations 2023), as facts: a status changed, an EVSE was described or vanished, the data broke a rule, a poll happened. Real public data, not simulated. `seq` is gap-free per feed and `id` is `<feedId>:<seq>`, so a consumer can detect gaps and drop the repeats an at-least-once relay can send. Consumers must ignore unknown `type` values and unknown fields.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "feedId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "polledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "EvseStatusObserved"
+        },
+        "evseKey": {
+          "type": "string"
+        },
+        "status": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "Ocpi"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "Available",
+                    "Blocked",
+                    "Charging",
+                    "Inoperative",
+                    "OutOfOrder",
+                    "Planned",
+                    "Removed",
+                    "Reserved",
+                    "Unknown"
+                  ],
+                  "x-extensible": true
+                }
+              },
+              "required": ["kind", "status"],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "Unrecognised"
+                },
+                "raw": {
+                  "type": "string"
+                }
+              },
+              "required": ["kind", "raw"],
+              "additionalProperties": true
+            }
+          ],
+          "x-extensible": true
+        },
+        "reportedAt": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "previous": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "Ocpi"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "Available",
+                    "Blocked",
+                    "Charging",
+                    "Inoperative",
+                    "OutOfOrder",
+                    "Planned",
+                    "Removed",
+                    "Reserved",
+                    "Unknown"
+                  ],
+                  "x-extensible": true
+                }
+              },
+              "required": ["kind", "status"],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "Unrecognised"
+                },
+                "raw": {
+                  "type": "string"
+                }
+              },
+              "required": ["kind", "raw"],
+              "additionalProperties": true
+            }
+          ],
+          "x-extensible": true
+        }
+      },
+      "required": ["id", "feedId", "seq", "polledAt", "type", "evseKey", "status", "reportedAt"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "feedId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "polledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "EvseDescribed"
+        },
+        "evseKey": {
+          "type": "string"
+        },
+        "maxPowerKw": {
+          "type": ["number", "null"]
+        },
+        "accessHours": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "Always"
+                }
+              },
+              "required": ["kind"],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "Weekly"
+                },
+                "periods": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "weekday": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "begin": {
+                        "type": "string"
+                      },
+                      "end": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["weekday", "begin", "end"],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": ["kind", "periods"],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NotPublished"
+                }
+              },
+              "required": ["kind"],
+              "additionalProperties": true
+            }
+          ],
+          "x-extensible": true
+        }
+      },
+      "required": ["id", "feedId", "seq", "polledAt", "type", "evseKey", "maxPowerKw", "accessHours"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "feedId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "polledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "EvseVanished"
+        },
+        "evseKey": {
+          "type": "string"
+        },
+        "lastStatus": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "Ocpi"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "Available",
+                    "Blocked",
+                    "Charging",
+                    "Inoperative",
+                    "OutOfOrder",
+                    "Planned",
+                    "Removed",
+                    "Reserved",
+                    "Unknown"
+                  ],
+                  "x-extensible": true
+                }
+              },
+              "required": ["kind", "status"],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "Unrecognised"
+                },
+                "raw": {
+                  "type": "string"
+                }
+              },
+              "required": ["kind", "raw"],
+              "additionalProperties": true
+            }
+          ],
+          "x-extensible": true
+        }
+      },
+      "required": ["id", "feedId", "seq", "polledAt", "type", "evseKey", "lastStatus"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "feedId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "polledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "DataQualityIssueFound"
+        },
+        "evseKey": {
+          "type": ["string", "null"]
+        },
+        "issue": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "NonStandardStatus",
+                "NonStandardEnvelope",
+                "MissingTimestamp",
+                "UnparseableTimestamp",
+                "TimestampInFuture",
+                "TimestampWentBackwards",
+                "StatusChangedWithoutNewTimestamp",
+                "DuplicateEvse",
+                "MalformedRecord"
+              ],
+              "x-extensible": true
+            },
+            "raw": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            },
+            "reportedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "previous": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "from": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "Ocpi"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "Available",
+                        "Blocked",
+                        "Charging",
+                        "Inoperative",
+                        "OutOfOrder",
+                        "Planned",
+                        "Removed",
+                        "Reserved",
+                        "Unknown"
+                      ],
+                      "x-extensible": true
+                    }
+                  },
+                  "required": ["kind", "status"],
+                  "additionalProperties": true
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "Unrecognised"
+                    },
+                    "raw": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["kind", "raw"],
+                  "additionalProperties": true
+                }
+              ],
+              "x-extensible": true
+            },
+            "to": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "Ocpi"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "Available",
+                        "Blocked",
+                        "Charging",
+                        "Inoperative",
+                        "OutOfOrder",
+                        "Planned",
+                        "Removed",
+                        "Reserved",
+                        "Unknown"
+                      ],
+                      "x-extensible": true
+                    }
+                  },
+                  "required": ["kind", "status"],
+                  "additionalProperties": true
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "Unrecognised"
+                    },
+                    "raw": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["kind", "raw"],
+                  "additionalProperties": true
+                }
+              ],
+              "x-extensible": true
+            },
+            "ref": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": ["kind"],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "feedId", "seq", "polledAt", "type", "evseKey", "issue"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "feedId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "polledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "FeedPolled"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["Complete", "Partial", "Failed"]
+        },
+        "failure": {
+          "type": ["string", "null"]
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evses": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retryAfterMs": {
+          "type": ["integer", "null"]
+        },
+        "freshness": {
+          "type": "object",
+          "properties": {
+            "medianAgeMinutes": {
+              "type": ["integer", "null"]
+            },
+            "olderThanADay": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "withoutTimestamp": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": ["medianAgeMinutes", "olderThanADay", "withoutTimestamp"],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "feedId",
+        "seq",
+        "polledAt",
+        "type",
+        "outcome",
+        "failure",
+        "durationMs",
+        "evses",
+        "changed",
+        "rejected",
+        "retryAfterMs"
+      ],
+      "additionalProperties": true
+    }
+  ],
+  "x-extensible": true
+}

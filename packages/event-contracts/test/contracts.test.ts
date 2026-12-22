@@ -7,6 +7,7 @@ import {
   type JsonSchema,
   type OcppFrameRecordV1,
   type SessionEventV1,
+  type StatusObservationV1,
   TOPICS,
 } from '../src/index.ts';
 
@@ -137,6 +138,86 @@ describe('conformance: TS types and JSON Schemas agree', () => {
     };
     expect(v.check('attempts.v1', a)).toMatchObject({ ok: true });
     expect(v.check('sessions.v1', s)).toMatchObject({ ok: true });
+  });
+
+  it('accepts one of every status observation and rejects a status outside the union', () => {
+    const e = { feedId: 'uk-1', polledAt: at } as const;
+    const all: StatusObservationV1[] = [
+      {
+        ...e,
+        id: 'uk-1:1',
+        seq: 1,
+        type: 'EvseStatusObserved',
+        evseKey: 'LOC-1/E1',
+        status: { kind: 'Ocpi', status: 'Charging' },
+        previous: { kind: 'Ocpi', status: 'Available' },
+        reportedAt: at,
+      },
+      {
+        ...e,
+        id: 'uk-1:2',
+        seq: 2,
+        type: 'EvseStatusObserved',
+        evseKey: 'LOC-1/E2',
+        status: { kind: 'Unrecognised', raw: 'WORKING' },
+        reportedAt: null,
+      },
+      {
+        ...e,
+        id: 'uk-1:3',
+        seq: 3,
+        type: 'EvseDescribed',
+        evseKey: 'LOC-1/E1',
+        maxPowerKw: 150,
+        accessHours: { kind: 'Weekly', periods: [{ weekday: 1, begin: '06:00', end: '22:00' }] },
+      },
+      {
+        ...e,
+        id: 'uk-1:4',
+        seq: 4,
+        type: 'EvseVanished',
+        evseKey: 'LOC-1/E3',
+        lastStatus: { kind: 'Ocpi', status: 'OutOfOrder' },
+      },
+      {
+        ...e,
+        id: 'uk-1:5',
+        seq: 5,
+        type: 'DataQualityIssueFound',
+        evseKey: null,
+        issue: { kind: 'NonStandardStatus', raw: 'WORKING' },
+      },
+      {
+        ...e,
+        id: 'uk-1:6',
+        seq: 6,
+        type: 'FeedPolled',
+        outcome: 'Complete',
+        failure: null,
+        durationMs: 5_866,
+        evses: 3_095,
+        changed: 98,
+        rejected: 0,
+        retryAfterMs: null,
+        freshness: { medianAgeMinutes: 12, olderThanADay: 3, withoutTimestamp: 0 },
+      },
+      {
+        ...e,
+        id: 'uk-1:7',
+        seq: 7,
+        type: 'FeedPolled',
+        outcome: 'Failed',
+        failure: 'RateLimited: HTTP 429',
+        durationMs: 120,
+        evses: 0,
+        changed: 0,
+        rejected: 0,
+        retryAfterMs: 3_600_000,
+      },
+    ];
+    for (const o of all) expect(v.check('status-observations.v1', o)).toMatchObject({ ok: true });
+    const bad = { ...all[0], status: { kind: 'Ocpi' } };
+    expect(v.check('status-observations.v1', bad)).toMatchObject({ ok: false });
   });
 });
 

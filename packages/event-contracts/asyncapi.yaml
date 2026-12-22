@@ -3,10 +3,12 @@ info:
   title: Charge Success Platform events
   version: 1.0.0
   description: |
-    Published Language of the Charge Success Platform. Every topic is keyed by chargerId, so all
-    events of one charger are totally ordered. Schemas live in src/schemas (TypeScript, the source of
-    truth) and baseline/ (released JSON snapshots). Consumers are tolerant readers: they ignore
-    unknown fields and unknown event types. All data in this project is simulated.
+    Published Language of the Charge Success Platform. The charger topics are keyed by chargerId, so
+    all events of one charger are totally ordered; status-observations.v1 is keyed by feedId, so all
+    facts of one open-data feed are. Schemas live in src/schemas (TypeScript, the source of truth)
+    and baseline/ (released JSON snapshots). Consumers are tolerant readers: they ignore unknown
+    fields and unknown event types. The charger topics carry simulated data; status-observations.v1
+    carries facts derived from real public open data (UK Public Charge Point Regulations 2023 feeds).
   license:
     name: Apache-2.0
 defaultContentType: application/json
@@ -44,6 +46,17 @@ channels:
       sessionEvent:
         payload:
           $ref: './baseline/sessions.v1.json'
+  statusObservations:
+    address: status-observations.v1
+    description: |
+      Facts the open-data collector derived from real public charge-point status feeds
+      (open-data-ingestion): status changes, EVSE descriptions, vanished EVSEs, data-quality issues
+      and one FeedPolled per poll. Relayed from the poll log at least once (ADR 0016): the event id
+      <feedId>:<seq> is unique, and seq has no gaps, so consumers drop repeats and notice gaps.
+    messages:
+      statusObservation:
+        payload:
+          $ref: './baseline/status-observations.v1.json'
 operations:
   gatewayMirrorsFrames:
     action: send
@@ -66,3 +79,6 @@ operations:
   sessionsPublishSessions:
     action: send
     channel: { $ref: '#/channels/sessions' }
+  collectorPublishesStatusObservations:
+    action: send
+    channel: { $ref: '#/channels/statusObservations' }

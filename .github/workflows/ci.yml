@@ -80,10 +80,17 @@ jobs:
           artifact-name: sbom-${{ matrix.app }}.spdx.json
 
   e2e:
-    name: e2e (docker compose up → verified demo, Docker only)
+    name: e2e ${{ matrix.scenario }} (docker compose up → verified demo, Docker only)
     needs: [verify]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # smoke is the quickstart; baseline is the 40-charger fleet the README reports.
+        scenario: [smoke, baseline]
+    env:
+      SCENARIO: ${{ matrix.scenario }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Exactly what the README asks of a reviewer, with no Node or pnpm on the runner: build, start,

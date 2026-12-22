@@ -55,8 +55,23 @@ export type Port = {
   since: string;
 };
 
+/** The API understood the request and refused it (4xx), with a reason fit to show a person. */
+export class Refused extends Error {
+  readonly status: number;
+  readonly reason: string;
+  constructor(status: number, reason: string) {
+    super(`HTTP ${status}: ${reason}`);
+    this.status = status;
+    this.reason = reason;
+  }
+}
+
 const get = async <T>(path: string): Promise<T> => {
   const r = await fetch(`${API}${path}`, { cache: 'no-store' });
+  if (r.status >= 400 && r.status < 500) {
+    const body = (await r.json().catch(() => null)) as { message?: unknown } | null;
+    throw new Refused(r.status, typeof body?.message === 'string' ? body.message : r.statusText);
+  }
   if (!r.ok) throw new Error(`${path} → HTTP ${r.status}`);
   return (await r.json()) as T;
 };
@@ -80,10 +95,45 @@ export const api = {
     (await get<{ ports: Port[] }>(`/v1/chargers/${encodeURIComponent(id)}/ports`)).ports,
 };
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-/** The page's range from its query string, falling back to the scenario window the API reports. */
-export const rangeFrom = (sp: Record<string, string | string[] | undefined>, fallback: Range): Range => {
-  const from = typeof sp['from'] === 'string' && DAY.test(sp['from']) ? sp['from'] : fallback.from;
-  const to = typeof sp['to'] === 'string' && DAY.test(sp['to']) ? sp['to'] : fallback.to;
-  return from < to ? { from, to } : fallback;
+/** A YYYY-MM-DD that names a real calendar day. Date.parse alone rolls 2026-02-31 over to March. */
+const isRealDay = (day: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const t = Date.parse(day);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === day;
+};
+
+/** The range a page will show, and why it differs from the one asked for (null when it doesn't). */
+export type Shown = { range: Range; notice: string | null };
+
+/**
+ * The page's range from its query string. A missing or empty bound comes from the scenario window
+ * the API reports; a bound that isn't a real day, or a range that ends before it starts, falls back
+ * to the whole window and says why.
+ */
+export const rangeFrom = (sp: Record<string, string | string[] | undefined>, fallback: Range): Shown => {
+  const from = sp['from'] || fallback.from;
+  const to = sp['to'] || fallback.to;
+  if (typeof from !== 'string' || typeof to !== 'string' || !isRealDay(from) || !isRealDay(to)) {
+    return { range: fallback, notice: 'dates must be real days (YYYY-MM-DD)' };
+  }
+  if (from >= to) return { range: fallback, notice: '“to” must be after “from”' };
+  return { range: { from, to }, notice: null };
+};
+
+/**
+ * Loads a page's data for the range it asked for. If the API refuses that range (longer than it
+ * allows, say), the page shows the scenario window instead and says why, rather than failing.
+ */
+export const loadShown = async <T>(
+  asked: Shown,
+  fallback: Range,
+  load: (r: Range) => Promise<T>,
+): Promise<Shown & { data: T }> => {
+  try {
+    return { ...asked, data: await load(asked.range) };
+  } catch (e) {
+    const isFallback = asked.range.from === fallback.from && asked.range.to === fallback.to;
+    if (!(e instanceof Refused) || isFallback) throw e;
+    return { range: fallback, notice: e.reason, data: await load(fallback) };
+  }
 };

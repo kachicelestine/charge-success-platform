@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { BarList } from '../components/bar-list.tsx';
 import { LineChart } from '../components/line-chart.tsx';
-import { api, type Range, rangeFrom } from '../lib/api.ts';
+import { api, loadShown, type Range, rangeFrom } from '../lib/api.ts';
 import { addDays, dayLabel, gapPts, int, pct, pctOf100, reasonLabel } from '../lib/format.ts';
 
 export const dynamic = 'force-dynamic';
@@ -33,13 +33,11 @@ export default async function Dashboard({ searchParams }: Props) {
       </main>
     );
   }
-  const range = rangeFrom(await searchParams, meta.defaultRange);
-  const [summary, daily, chargers, failures] = await Promise.all([
-    api.summary(range),
-    api.daily(range),
-    api.chargers(range),
-    api.failures(range, true),
-  ]);
+  const asked = rangeFrom(await searchParams, meta.defaultRange);
+  const { range, notice, data } = await loadShown(asked, meta.defaultRange, (r) =>
+    Promise.all([api.summary(r), api.daily(r), api.chargers(r), api.failures(r, true)]),
+  );
+  const [summary, daily, chargers, failures] = data;
   const gap = gapPts(summary.uptimePct, summary.ftcsr);
   const firstAttempts = summary.counts.firstSucceeded + summary.counts.firstFailed;
   const ranked = [...chargers].sort(
@@ -73,6 +71,11 @@ export default async function Dashboard({ searchParams }: Props) {
           <button type="submit">Apply</button>
         </form>
       </nav>
+      {notice && (
+        <p className="error" role="status" style={{ margin: '0 0 16px' }}>
+          Showing the whole scenario instead: {notice}.
+        </p>
+      )}
 
       <section className="kpis" aria-label="Headline metrics">
         <div className="card tile hero">

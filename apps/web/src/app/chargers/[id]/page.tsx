@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { api, rangeFrom } from '../../../lib/api.ts';
+import { api, loadShown, rangeFrom } from '../../../lib/api.ts';
 import { addDays, dayLabel, int, reasonLabel } from '../../../lib/format.ts';
 
 export const dynamic = 'force-dynamic';
@@ -22,8 +22,12 @@ export default async function ChargerPage({ params, searchParams }: Props) {
   const { id: raw } = await params;
   const id = decodeURIComponent(raw);
   const meta = await api.meta();
-  const range = rangeFrom(await searchParams, meta.defaultRange);
-  const [attempts, ports] = await Promise.all([api.attempts(id, range), api.ports(id)]);
+  const asked = rangeFrom(await searchParams, meta.defaultRange);
+  const [shown, ports] = await Promise.all([
+    loadShown(asked, meta.defaultRange, (r) => api.attempts(id, r)),
+    api.ports(id),
+  ]);
+  const { range, notice, data: attempts } = shown;
   const failed = attempts.filter((a) => a.status === 'Failed').length;
 
   return (
@@ -38,6 +42,11 @@ export default async function ChargerPage({ params, searchParams }: Props) {
           {int(failed)} failed · times in UTC
         </span>
       </header>
+      {notice && (
+        <p className="error" role="status" style={{ margin: '12px 0 0' }}>
+          Showing the whole scenario instead: {notice}.
+        </p>
+      )}
 
       <section className="card" style={{ margin: '16px 0 12px' }}>
         <h2>Ports</h2>

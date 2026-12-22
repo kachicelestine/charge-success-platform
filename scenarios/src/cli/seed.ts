@@ -1,4 +1,5 @@
-// Usage: node scenarios/src/cli/seed.ts   (env: SCENARIO=smoke|baseline|none, SEED, SEED_STATE)
+// Usage: node scenarios/src/cli/seed.ts   (env: SCENARIO=smoke|baseline|none, SEED, SEED_STATE,
+//                                          SEED_CHECK=1 to validate SCENARIO and exit)
 // The stack's one-shot `seed` service: loads the demo fleet on first start, so `docker compose up`
 // is the only command a reviewer needs. Plays the scenario through the gateway (live.ts), then
 // checks the stored evidence (verify.ts). Exit code 0 means the stack holds verified data.
@@ -16,14 +17,18 @@ const RESET =
   "Reload from empty (removes this stack's simulated data): `make demo`, or `docker compose down --volumes` and then `docker compose up -d --wait`.";
 
 const name = process.env['SCENARIO'] || 'smoke';
-if (name === 'none') {
-  console.log('SCENARIO=none: starting with an empty stack.');
-  process.exit(0);
-}
 const spec = SCENARIOS[name];
-if (!spec) {
+if (!spec && name !== 'none') {
   console.error(`Unknown scenario "${name}". Known: ${Object.keys(SCENARIOS).join(', ')}, none`);
   process.exit(2);
+}
+if (process.env['SEED_CHECK'] === '1') {
+  console.log(`Scenario "${name}": known.`); // `make demo` checks this before it removes any data
+  process.exit(0);
+}
+if (!spec) {
+  console.log('SCENARIO=none: starting with an empty stack.');
+  process.exit(0);
 }
 const seed = process.env['SEED'] || String(spec.seed);
 const api = process.env['API_URL'] ?? 'http://localhost:10010';

@@ -57,6 +57,7 @@ top: ## Live resource use per container (record ceilings in docs/capacity.md)
 
 demo: ## Reload from empty: removes this stack's (simulated) data, then loads SCENARIO through the gateway and verifies it
 	node scripts/preflight.mjs
+	$(COMPOSE) run --rm --no-deps --build --env SEED_CHECK=1 seed
 	$(COMPOSE) down --volumes
 	$(COMPOSE) up --detach --build --wait
 

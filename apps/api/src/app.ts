@@ -25,9 +25,15 @@ type Range = { from: string; to: string };
 const instants = (r: Range) => ({ from: `${r.from}T00:00:00.000Z`, to: `${r.to}T00:00:00.000Z` });
 const days = (r: Range) => ({ fromDay: r.from, toDay: r.to });
 
+/** A YYYY-MM-DD that names a real calendar day. Date.parse alone rolls 2026-02-31 over to March. */
+const isRealDay = (day: string): boolean => {
+  const t = Date.parse(day);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === day;
+};
+
 const badRange = (r: Range): string | null => {
+  if (!isRealDay(r.from) || !isRealDay(r.to)) return 'from and to must be real dates';
   const span = (Date.parse(r.to) - Date.parse(r.from)) / DAY_MS;
-  if (Number.isNaN(span)) return 'from and to must be real dates';
   if (span <= 0) return 'to must be after from';
   if (span > MAX_DAYS) return `range is limited to ${MAX_DAYS} days`;
   return null;

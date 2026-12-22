@@ -76,6 +76,15 @@ describe('query API', () => {
     expect((await get('/v1/fleet/summary?from=2026-03-04&to=2026-03-02')).status).toBe(400);
     expect((await get('/v1/fleet/summary?from=yesterday&to=2026-03-02')).status).toBe(400);
     expect((await get('/v1/fleet/summary?from=2026-03-02')).status).toBe(400);
+    // A day that doesn't exist is the caller's mistake (400), not a database error (500).
+    expect(await get('/v1/fleet/summary?from=2026-02-31&to=2026-03-04')).toMatchObject({
+      status: 400,
+      body: { message: 'from and to must be real dates' },
+    });
+    expect(await get('/v1/fleet/summary?from=2024-12-01&to=2026-03-04')).toMatchObject({
+      status: 400,
+      body: { message: 'range is limited to 400 days' },
+    });
     const spec = await app.inject({ method: 'GET', url: '/docs/json' });
     expect(spec.json().openapi).toBe('3.1.0');
     expect(Object.keys(spec.json().paths)).toEqual(

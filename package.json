@@ -2,6 +2,7 @@
   "name": "charge-success-platform",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "OCPP gateway and analytics pipeline that measures first-time charge success next to uptime. All data is simulated.",
   "type": "module",
   "packageManager": "pnpm@12.25.1",

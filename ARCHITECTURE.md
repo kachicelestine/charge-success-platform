@@ -59,7 +59,7 @@ Source dependencies point inward only:
 | [charger-health](modules/charger-health/README.md) | **Core** | M1 ✔ (uptime); M2 (status truth, power quality) | `StationHealth` (ports per station) | `charger-events.v1` → uptime projection; `signals.v1` planned |
 | diagnostics | **Core** | M2 | `FailureCase` | attempts, charger events, `signals.v1` → `failures.v1` (who failed: car, charger, power or service) |
 | compliance | Supporting | M2 | `OutageRecord` | sessions, failures, status time, uptime → region rule packs: UK regulation 7, US NEVI, EU AFIR data |
-| open-data-ingestion | Anti-corruption layer | M2 | `FeedSnapshot` (per feed) | UK OCPI 2.2.1 and EU DATEX II open status data → `status-observations.v1` |
+| [open-data-ingestion](modules/open-data-ingestion/README.md) | Anti-corruption layer | M2: UK collection ✔; `status-observations.v1` and DATEX II next | `FeedSnapshot` (per feed) | UK OCPI 2.2.1 open status data → raw archive and poll log (ADR 0014); `status-observations.v1` planned |
 | payment-assurance | **Core** | M2 | `PaymentCase` (per attempt) | attempts, sessions, payment provider events → `payment-findings.v1` (who pays) |
 | recovery | Supporting | Later (M3) | `WorkOrder` (Temporal process manager) | failures, signals → `work-orders.v1` |
 | charger-identity | Supporting | Later (M4) | `ChargerCredential` | connection metadata → `security-events.v1` |
@@ -92,6 +92,7 @@ operation.
 | `apps/api` | query use cases over projections | Stateless reads, scaled independently |
 | `apps/web` | the dashboard | UI release cadence |
 | `apps/stub-csms` | an accept-all CSMS | A test double only; never in production |
+| `apps/open-data-collector` | open-data-ingestion's poller, raw archive and poll log | Its own schedule and internet egress; it must keep collecting while the core stack is down (ADR 0014) |
 
 `src/main.ts` in each app is the composition root: typed config, adapters built by hand, and plain
 constructor injection. No DI container.

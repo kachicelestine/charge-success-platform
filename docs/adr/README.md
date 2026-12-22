@@ -1,6 +1,7 @@
 # Architecture decision records
 
 MADR format. Accepted ADRs are immutable: a change of mind is a new ADR that supersedes the old one.
+Numbers 0012, 0013 and 0015 are reserved for M2 decisions not yet taken (design doc 0002 §7).
 
 | # | Decision | Status |
 |---|---|---|
@@ -15,3 +16,4 @@ MADR format. Accepted ADRs are immutable: a change of mind is a new ADR that sup
 | [0009](0009-state-stored-aggregates.md) | Aggregates stored as JSON documents with optimistic concurrency | Accepted |
 | [0010](0010-supply-chain-and-build-scripts.md) | Supply chain: pnpm build scripts off, release-age gate, pinned images | Accepted |
 | [0011](0011-task-runner-fallback.md) | Task runner falls back to pnpm when Turborepo cannot run | Accepted |
+| [0014](0014-open-data-collection.md) | Open-data collection: real UK feeds, archive first (the M2 open-data gate passed) | Accepted |

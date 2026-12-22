@@ -52,8 +52,11 @@ What it does prove:
   records, gap-free. Replaying the stored evidence through the domain gives exactly what the live
   API serves: all 4,054 attempts identical, field by field. That check runs on every demo load.
 
-Real data comes next. UK and EU law require charging operators to publish live charger status as
-open data, and milestone M2 measures real chargers with it ([plan](docs/design/0002-m2-why-charging-fails.md)).
+Real data has started. UK law requires charging operators to publish live charger status as open
+data, and a collector now reads four UK operators' feeds, keeping every response as evidence
+([ADR 0014](docs/adr/0014-open-data-collection.md)). Milestone M2 turns that into reliability and
+data-quality reports ([plan](docs/design/0002-m2-why-charging-fails.md)); no results from it are
+claimed yet.
 
 ## Quickstart
 
@@ -118,7 +121,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 13 dependency-cruiser rules, module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: four topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 143 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 232 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:
@@ -128,7 +131,8 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
 
 ## Known limitations
 
-- **Simulated data only, so far.** Real open status data arrives in M2.
+- **The numbers above are simulated.** Real UK open status data is being collected; reports from
+  it come later in M2.
 - **Tested against this repo's own simulator and stub CSMS.** A run with an open-source charger
   stack behind the gateway and an open-source CSMS in front is part of M2.
 - **No TLS at the gateway yet.** It accepts `ws://` and passes charger credentials through to the

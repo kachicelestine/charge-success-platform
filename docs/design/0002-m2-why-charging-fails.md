@@ -58,11 +58,13 @@ doesn't (§4.4).
 ## 3. Did it really fail? Real open status data
 
 ### 3.1 What the law makes public
-- **UK, Public Charge Point Regulations 2023, regulation 10.** Operators must publish open data
-  through OCPI 2.2.1, including each EVSE's status, updated within 30 seconds of a change, under
-  the Open Government Licence. It has applied since 24 November 2024
-  ([guidance](https://www.gov.uk/government/publications/the-public-charge-point-regulations-2023-guidance/public-charge-point-regulations-2023-guidance),
-  [Part 4](https://www.legislation.gov.uk/en/uksi/2023/1168/part/4/made)).
+- **UK, Public Charge Point Regulations 2023, regulation 10.** Operators must publish each EVSE's
+  status as open data, reflecting a change within 30 seconds, free and "without any requirement to
+  agree to terms and conditions"
+  ([regulation 10](https://www.legislation.gov.uk/uksi/2023/1168/regulation/10/made)). The
+  regulation names no format or licence; the
+  [guidance](https://www.gov.uk/government/publications/the-public-charge-point-regulations-2023-guidance/public-charge-point-regulations-2023-guidance)
+  sets OCPI 2.2.1 and the Open Government Licence, applying since 24 November 2024.
 - **EU, AFIR Article 20.** Since 14 April 2025, operators must make static and dynamic data
   (operational status, availability, ad hoc price) available through each member state's national
   access point ([Delegated Regulation 2025/671](https://eur-lex.europa.eu/eli/reg_del/2025/671/oj),
@@ -70,8 +72,11 @@ doesn't (§4.4).
   Germany's coordination office reports that only a few operators provide the dynamic data so far
   ([Nationale Leitstelle](https://nationale-leitstelle.de/en/bestand-ausbau/afir/)).
 
-These points come from official guidance and summaries. Slice 1 checks each against the
-regulation text before code depends on it.
+Slice 1 checked the UK points against the regulation text and the guidance on 2026-12-22
+([ADR 0014](../adr/0014-open-data-collection.md)). One difference matters: regulation 7(3) counts
+unknown and blocked time as reliable, while the guidance's formula removes unknown, blocked,
+planned and removed time from the denominator. Slice 2 computes both, each labelled with its
+source. The EU points are not yet checked against the texts; that comes with the DATEX II adapter.
 
 ### 3.2 Design
 - **New bounded context `open-data-ingestion`**, an anti-corruption layer like `ocpp-ingestion`.
@@ -102,6 +107,12 @@ eight fails" is the argument the project makes, and both sides are labelled with
 Slice 1 starts with a one-day check: are UK operator feeds and one EU access point reachable,
 licensed for this use, and usable? The answer is recorded in ADR 0014 either way. If no feed is
 usable, M2 continues on simulated status and the README says so.
+
+**Result, 2026-12-22: passed for the UK.** Four operator feeds are usable without a key, three of
+them with rapid chargers; one answered 401 and needs a key, so it is left out. The collector
+(`apps/open-data-collector`) keeps every response body and records status changes.
+`status-observations.v1` and the EU access point follow in the next pull request
+([ADR 0014](../adr/0014-open-data-collection.md)).
 
 ## 4. Who failed? The car, the charger, the power or the service
 
@@ -227,7 +238,7 @@ definition as a **versioned, pure policy** with its own spec and hand-computed f
 
 | Pack | Measures | Spec |
 |---|---|---|
-| `uk-pcpr-2023-reg7@v1` | Rapid-network reliability from EVSE status time; unknown and blocked count as reliable; access hours only | `docs/specs/uk-reliability.md` (new) |
+| `uk-pcpr-2023-reg7@v1` | Rapid-network reliability from EVSE status time; unknown and blocked count as reliable (regulation 7(3)), with the guidance's formula, which excludes them, shown alongside; access hours only | `docs/specs/uk-reliability.md` (new) |
 | `us-nevi-680.116@v1` | Port uptime above 97%; exclusions only in a permitted category and with evidence | [`docs/specs/nevi-uptime.md`](../specs/nevi-uptime.md) |
 | `eu-afir-art20-data@v1` | Completeness and freshness of the dynamic data operators must publish | `docs/specs/eu-afir-data.md` (new) |
 
@@ -297,7 +308,8 @@ then 7, then 8. The stretch in §4.3 fits only if slices 3–5 finish early.
 ## 10. Open questions
 
 1. Where does the collector run for a week or more: a laptop with reported gaps, or a small cloud
-   instance? Decided at the gate, because the second has a running cost.
+   instance? Decided at the gate, because the second has a running cost. *Gate decision:* the
+   laptop for now, with gaps measured and reported; a cloud instance stays open (ADR 0014).
 2. Which vehicle details do real OCPP 2.0.1 chargers publish in practice? Check the OCA
    specification and EVerest's device model before relying on anything beyond Autocharge.
 3. Which OCPP messages carry payment-terminal outcomes, and does the payment port need them, or

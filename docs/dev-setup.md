@@ -96,6 +96,7 @@ it detected. Measured resource use is in [capacity.md](capacity.md).
 | `make verify` | Lint, architecture rules, contract compatibility, typecheck, unit and property tests (what CI runs first) |
 | `make test-int` | Integration tests against real Postgres (Testcontainers) |
 | `make top` | `docker stats` for this project's containers |
+| `docker volume create csp-open-data && docker compose --profile open-data up -d open-data-collector` | Start collecting real UK open data (ADR 0014). Metrics at http://localhost:10040/metrics; logs with `docker compose logs -f open-data-collector`. Stop: `docker compose stop open-data-collector`. The data lives in the external volume `csp-open-data`, which no compose or make command removes |
 | `make reset` | **Destructive:** removes containers **and** volumes (Postgres, Kafka, the gateway WAL) |
 
 Ports, all in this project's block (10000–10999). Every port is published on `127.0.0.1` only, so
@@ -113,5 +114,6 @@ CSMS over `wss://`, and put TLS in front of the gateway (see the [threat model](
 | 10010 | Query API (OpenAPI 3.1 at `/docs`) |
 | 10020 | Stub CSMS (accept-all test double behind the gateway) |
 | 10030 | Dashboard |
+| 10040 | Open-data collector metrics and health (`open-data` profile) |
 | 10092 · 10432 | Kafka · Postgres, for local tools (credentials in `compose.yaml` are development-only) |
 | 10300 · 10317 · 10318 | Grafana · OTLP gRPC · OTLP HTTP (`obs` profile) |

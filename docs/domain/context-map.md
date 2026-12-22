@@ -29,8 +29,9 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | ocpp-ingestion → charging-sessions | Customer/Supplier | `charger-events.v1` | implemented |
 | ocpp-ingestion → charger-health | Customer/Supplier | `charger-events.v1` | implemented |
 | charging-sessions → diagnostics, payment-assurance, compliance, dashboards | Customer/Supplier | `attempts.v1`, `sessions.v1` | published; consumers planned (M2) |
-| UK OCPI and EU DATEX II feeds → open-data-ingestion | **Anti-corruption layer** | OCPI 2.2.1 Locations, DATEX II | planned (M2) |
-| open-data-ingestion → charger-health | Customer/Supplier | `status-observations.v1` | planned (M2) |
+| UK OCPI feeds → open-data-ingestion | **Anti-corruption layer** | OCPI 2.2.1 Locations | implemented: the collector polls, archives and logs status facts (ADR 0014) |
+| EU DATEX II access point → open-data-ingestion | **Anti-corruption layer** | DATEX II | planned (M2) |
+| open-data-ingestion → charger-health | Customer/Supplier | `status-observations.v1` | planned (M2), replayed from the collector's poll log |
 | payment provider → payment-assurance | **Anti-corruption layer** (inside the module) | provider webhooks, OCPI CDRs | planned (M2) |
 | diagnostics → compliance, dashboards; later recovery | Customer/Supplier | `failures.v1` | planned (M2; recovery M3) |
 | charger-health → diagnostics, compliance | Customer/Supplier | `signals.v1`, `uptime.v1` | planned (M2) |

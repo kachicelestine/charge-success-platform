@@ -1,5 +1,7 @@
 // `make doctor`: checks every tool this project needs against the pinned versions.
 // Exit code 1 if anything required is missing or wrong. Read-only.
+// --stack: only what running the stack needs (Docker and Compose). Node, pnpm and Git are then
+// reported but not required: every service, the demo seeder included, runs in a container.
 import { readFileSync } from 'node:fs';
 import { run } from './lib/run.mjs';
 
@@ -14,20 +16,21 @@ const atLeast = (have, want) => {
   return true;
 };
 
+const stack = process.argv.includes('--stack');
 const checks = [
   {
     tool: 'node',
     want: `= ${wantNode}`,
     have: process.versions.node,
     ok: (v) => v === wantNode,
-    required: true,
+    required: !stack,
   },
   {
     tool: 'pnpm',
     want: `= ${wantPnpm}`,
     have: ver(run('pnpm', ['--version'])),
     ok: (v) => v === wantPnpm,
-    required: true,
+    required: !stack,
   },
   {
     tool: 'docker',
@@ -49,7 +52,7 @@ const checks = [
     want: '>= 2.40',
     have: ver(run('git', ['--version'])),
     ok: (v) => atLeast(v, '2.40'),
-    required: true,
+    required: !stack,
   },
   {
     tool: 'make',
@@ -62,7 +65,7 @@ const checks = [
 ];
 
 let failed = 0;
-console.log('Charge Success Platform: doctor\n');
+console.log(`Charge Success Platform: doctor${stack ? ' (running the stack: Docker only)' : ''}\n`);
 for (const c of checks) {
   const good = c.have !== null && c.ok(c.have);
   if (!good && c.required) failed++;

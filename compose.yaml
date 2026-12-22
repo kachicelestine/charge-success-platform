@@ -1,0 +1,8 @@
+# Docker is all you need:
+#   docker compose up -d --wait
+# builds and starts the stack, then loads a seeded, simulated demo fleet. Dashboard:
+# http://localhost:10030 · API docs: http://localhost:10010/docs · Stop: docker compose down
+# The stack is defined in infra/compose/compose.yaml; this file makes it the default from the root.
+name: csp
+include:
+  - infra/compose/compose.yaml

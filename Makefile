@@ -1,11 +1,14 @@
 # Charge Success Platform — developer entry points. Works from Git Bash, WSL, macOS
 # and Linux. Every recipe is a single portable command line (node, pnpm, docker), no shell tricks.
-#   make bootstrap && make up && make demo
+#   Docker only:  docker compose up -d --wait   (what `make up` runs, after its preflight)
+#   Developing:   make bootstrap && make up && make verify
 
-PROFILES ?= core
+PROFILES ?=
 SCENARIO ?= smoke
 SEED     ?= 42
-COMPOSE  := cd infra/compose && docker compose $(foreach p,$(PROFILES),--profile $(p))
+# Compose reads these for the seed service (infra/compose/compose.yaml).
+export SCENARIO SEED
+COMPOSE  := docker compose $(foreach p,$(PROFILES),--profile $(p))
 
 .DEFAULT_GOAL := help
 .PHONY: help bootstrap doctor install up down stop reset logs logs-once ps top demo demo-offline \
@@ -27,7 +30,7 @@ doctor: ## Check tool versions and Docker
 install: ## Install workspace dependencies from the lockfile
 	pnpm install --frozen-lockfile
 
-up: ## Preflight (exclusive mode), then build and start PROFILES (default: core) and wait for health
+up: ## Preflight (exclusive mode), then build and start the stack (+ PROFILES, e.g. obs); loads the demo fleet once
 	node scripts/preflight.mjs
 	$(COMPOSE) up --detach --build --wait
 
@@ -52,9 +55,10 @@ ps: ## Container status
 top: ## Live resource use per container (record ceilings in docs/capacity.md)
 	$(COMPOSE) stats --no-stream
 
-demo: ## Play SCENARIO (default smoke) through the live gateway, then verify completeness and equivalence
-	node scenarios/src/cli/live.ts $(SCENARIO) --seed=$(SEED)
-	node scenarios/src/cli/verify.ts $(SCENARIO) --seed=$(SEED)
+demo: ## Reload from empty: removes this stack's (simulated) data, then loads SCENARIO through the gateway and verifies it
+	node scripts/preflight.mjs
+	$(COMPOSE) down --volumes
+	$(COMPOSE) up --detach --build --wait
 
 demo-offline: ## The same scenario through the real bounded contexts, in memory (no Docker)
 	node scenarios/src/cli/offline.ts $(SCENARIO) $(SEED)

@@ -1,4 +1,5 @@
 # One image recipe for every Node deployable (gateway, pipeline, api, stub-csms): `--build-arg APP=<name>`.
+# APP=scenarios builds the demo seeder; compose runs its CLI instead of ENTRY.
 # No build step: Node 26 runs the TypeScript sources directly (ADR 0005). Workspace packages stay
 # symlinked outside node_modules, which Node's type stripping requires.
 ARG NODE_IMAGE=node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214

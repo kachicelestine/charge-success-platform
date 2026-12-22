@@ -1,5 +1,5 @@
 // `make up` preflight: exclusive mode. One portfolio project gets the whole machine.
-//   1. Docker must be running and `make doctor` must pass.
+//   1. Docker must be running (`doctor.mjs --stack`: the stack needs nothing else on the host).
 //   2. Running stacks of the sibling projects (compose projects osw, bhc, bph) are STOPPED, not
 //      removed: containers and volumes are kept, so `make up` there brings them straight back.
 //   3. Warns about any other container using more than 1 GB of memory or 50% of a CPU.
@@ -10,7 +10,7 @@ import { json, run } from './lib/run.mjs';
 const SIBLINGS = ['osw', 'bhc', 'bph'];
 const SELF = 'csp';
 
-if (spawnSync(process.execPath, ['scripts/doctor.mjs'], { stdio: 'inherit' }).status !== 0) {
+if (spawnSync(process.execPath, ['scripts/doctor.mjs', '--stack'], { stdio: 'inherit' }).status !== 0) {
   console.error('\npreflight: doctor failed; fix the tools above first.');
   process.exit(1);
 }

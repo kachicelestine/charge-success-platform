@@ -39,7 +39,7 @@ services:
       # The image runs as appuser (uid 1000). A fresh named volume copies the ownership of its mount
       # point, and /home/appuser is the only empty appuser-owned directory in the image.
       KAFKA_LOG_DIRS: /home/appuser/kraft-logs
-    ports: ['10092:19092']
+    ports: ['127.0.0.1:10092:19092']
     volumes: [kafka-data:/home/appuser]
     healthcheck: { test: ['CMD', 'nc', '-z', 'localhost', '9092'], interval: 5s, timeout: 3s, retries: 30 }
     deploy: { resources: { limits: { cpus: '1.0', memory: 1536M } } }
@@ -52,7 +52,7 @@ services:
       POSTGRES_PASSWORD: csp-dev-only
       POSTGRES_DB: csp
     command: ['postgres', '-c', 'shared_buffers=768MB', '-c', 'effective_cache_size=2GB', '-c', 'max_connections=100', '-c', 'timescaledb.telemetry_level=off']
-    ports: ['10432:5432']
+    ports: ['127.0.0.1:10432:5432']
     volumes: [pg-data:/var/lib/postgresql]
     # Over TCP: on a fresh volume the image's init phase runs a socket-only temporary server, which a
     # socket check would report as ready before clients can connect.
@@ -64,7 +64,7 @@ services:
     build: { context: ../.., dockerfile: infra/docker/node-app.Dockerfile, args: { APP: stub-csms } }
     image: csp/stub-csms:dev
     environment: { PORT: 9100, OPS_PORT: 9465, LOG_LEVEL: info }
-    ports: ['10020:9100']
+    ports: ['127.0.0.1:10020:9100']
     healthcheck:
       <<: *ops-health
       test: ['CMD', 'node', '-e', "fetch('http://localhost:9465/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
@@ -82,7 +82,7 @@ services:
       WAL_DIR: /var/lib/csp/wal
       WAL_MAX_BYTES: 1073741824
       DRAIN_MS: 10000
-    ports: ['10000:9000', '10001:9464']
+    ports: ['127.0.0.1:10000:9000', '127.0.0.1:10001:9464']
     volumes: [gateway-wal:/var/lib/csp/wal]
     # Deliberately no dependency on Kafka: the gateway must proxy while the pipeline is down.
     depends_on: { stub-csms: { condition: service_healthy } }
@@ -102,7 +102,7 @@ services:
       KAFKA_BROKERS: kafka:9092
       KAFKA_PARTITIONS: 6
       TOKEN_PEPPER: ${TOKEN_PEPPER:-dev-only-pepper-not-a-secret}
-    ports: ['10002:9466']
+    ports: ['127.0.0.1:10002:9466']
     depends_on:
       kafka: { condition: service_healthy }
       postgres: { condition: service_healthy }
@@ -121,7 +121,7 @@ services:
       CORS_ORIGINS: http://localhost:10030
       DEFAULT_FROM: ${DEFAULT_FROM:-2026-03-02}
       DEFAULT_TO: ${DEFAULT_TO:-2026-03-04}
-    ports: ['10010:8080']
+    ports: ['127.0.0.1:10010:8080']
     depends_on:
       postgres: { condition: service_healthy }
       pipeline: { condition: service_healthy } # the pipeline owns the migrations
@@ -135,7 +135,7 @@ services:
     build: { context: ../.., dockerfile: infra/docker/web.Dockerfile }
     image: csp/web:dev
     environment: { API_URL: 'http://api:8080' }
-    ports: ['10030:3000']
+    ports: ['127.0.0.1:10030:3000']
     # After the seed, so `up --wait` returns only once the dashboard has verified data to show (and
     # fails loudly if loading it failed). On later starts the seed exits at once: data is kept.
     depends_on:
@@ -176,7 +176,7 @@ services:
   lgtm:
     image: grafana/otel-lgtm:0.43.0 # pulled on first `make up PROFILES=obs` (about 1 GB)
     profiles: [obs]
-    ports: ['10300:3000', '10317:4317', '10318:4318']
+    ports: ['127.0.0.1:10300:3000', '127.0.0.1:10317:4317', '127.0.0.1:10318:4318']
     deploy: { resources: { limits: { cpus: '1.0', memory: 2G } } }
 
 volumes:

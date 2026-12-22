@@ -98,7 +98,11 @@ it detected. Measured resource use is in [capacity.md](capacity.md).
 | `make top` | `docker stats` for this project's containers |
 | `make reset` | **Destructive:** removes containers **and** volumes (Postgres, Kafka, the gateway WAL) |
 
-Ports, all in this project's block (10000–10999):
+Ports, all in this project's block (10000–10999). Every port is published on `127.0.0.1` only, so
+nothing in the stack is reachable from other machines on your network: Kafka and Postgres run
+without authentication and with a development-only password. To connect a real charger from
+another device, publish the gateway port deliberately and put TLS in front of it first (see the
+[threat model](threat-model.md)).
 
 | Port | Service |
 |---|---|

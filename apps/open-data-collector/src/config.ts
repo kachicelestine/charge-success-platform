@@ -34,12 +34,14 @@ export const loadCatalogue = (path: string, only: readonly string[]): FeedDefini
   if (!Array.isArray(entries)) throw new ConfigError(`Feed catalogue ${path} has no "feeds" list`);
   const feeds: FeedDefinition[] = [];
   const seen = new Set<string>();
+  const paused = new Set<string>();
   for (const [i, entry] of entries.entries()) {
     const f = entry as Record<string, unknown>;
     const id = FeedId.of(String(f['id']));
     const url = typeof f['url'] === 'string' ? URL.parse(f['url']) : null;
     const interval = f['intervalSeconds'];
     const pageDelay = f['pageDelayMs'];
+    const pause = f['paused'];
     if (!id.ok) problems.push(`feeds[${i}].id must be lower-case letters, digits and dashes`);
     else if (seen.has(id.value)) problems.push(`feeds[${i}].id ${id.value} is used twice`);
     if (url?.protocol !== 'https:') problems.push(`feeds[${i}].url must be an https URL`);
@@ -50,10 +52,17 @@ export const loadCatalogue = (path: string, only: readonly string[]): FeedDefini
       (typeof pageDelay !== 'number' || !Number.isInteger(pageDelay) || pageDelay < 0)
     )
       problems.push(`feeds[${i}].pageDelayMs must be a whole number of milliseconds`);
+    if (pause !== undefined && (typeof pause !== 'string' || pause.trim() === ''))
+      problems.push(`feeds[${i}].paused must say why the feed is paused`);
     if (typeof f['source'] !== 'string')
       problems.push(`feeds[${i}].source must cite where the URL is published`);
     if (id.ok && url && typeof interval === 'number') {
       seen.add(id.value);
+      // A paused feed stays in the catalogue with its reason, as a record, and is never polled.
+      if (pause !== undefined) {
+        paused.add(id.value);
+        continue;
+      }
       feeds.push({
         id: id.value,
         url: url.toString(),
@@ -64,6 +73,7 @@ export const loadCatalogue = (path: string, only: readonly string[]): FeedDefini
   }
   for (const want of only)
     if (!seen.has(want)) problems.push(`FEEDS names ${want}, which is not in the catalogue`);
+    else if (paused.has(want)) problems.push(`FEEDS names ${want}, which is paused in the catalogue`);
   if (problems.length > 0)
     throw new ConfigError(`Invalid feed catalogue ${path}:\n  - ${problems.join('\n  - ')}`);
   return only.length === 0 ? feeds : feeds.filter((f) => only.includes(f.id));

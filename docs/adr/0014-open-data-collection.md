@@ -31,7 +31,7 @@ and how the data is collected.
 |---|---|---|---|---|
 | `uk-1` | OCPI envelope, 1 page, about 2 MB | 3,095 | 3,095 | `Cache-Control: max-age=60`, no ETag; median EVSE timestamp age 79 min |
 | `uk-2` | OCPI envelope, 1 page, about 1 MB | 1,042 | 440 | 20% OutOfOrder; median timestamp age about 16 h; 16 s to answer |
-| `uk-3` | OCPI envelope, paginated (`Link: rel="next"`, about 127 pages of 50), weak ETag | about 6,300 locations | 0 | Statuses `WORKING` and `FAULTED` are not OCPI values; answered 403 after 70 pages read 250 ms apart |
+| `uk-3` | OCPI envelope, paginated (`Link: rel="next"`, about 127 pages of 50), weak ETag | about 6,300 locations | 0 | Statuses `WORKING` and `FAULTED` are not OCPI values; answered 403 after 70 pages read 250 ms apart, then after 6 pages read 3 s apart |
 | `uk-4` | `data` without `status_code` (not the OCPI envelope), 1 page, 2.2 MB | 1,733 | 58 | A rate-limit header of 6; the published URL's path says "development" |
 
 Feeds that need an API key, a request form, Basic authentication or their own terms were left
@@ -39,7 +39,8 @@ out; one probed endpoint answered 401. Getting a key means a person accepting te
 done here.
 
 **Outcome: the gate passed.** Four feeds are usable without a key; three carry rapid chargers,
-which regulation 7 measures.
+which regulation 7 measures. One of the four, `uk-3`, then turned the collector away twice
+(below), so three are polled.
 
 ## Decision
 
@@ -55,11 +56,13 @@ which regulation 7 measures.
    and `FeedPolled` with the outcome and freshness. A non-OCPI status is kept raw as
    *unrecognised*; mapping it is a later, versioned decision, never a guess in the adapter.
 4. **Courtesy.** Intervals of 5, 10, 60 and 15 minutes, never below a feed's own cache lifetime.
-   Pages are read one at a time, 250 ms apart (3 s for `uk-3`, about 20 a minute), with ETag
-   revalidation. The collector follows `next` links on the feed's own origin only, follows no
+   Pages are read one at a time, 250 ms apart, with ETag revalidation. The collector follows `next` links on the feed's own origin only, follows no
    redirects, and caps each poll (400 pages, 16 MiB a page, 96 MiB a poll, 120 s a page). It honours
    Retry-After, backs off exponentially (up to 6 h) after any poll that didn't complete, and spreads
-   polls with jitter. The User-Agent names the software only.
+   polls with jitter. The User-Agent names the software only. **A feed that refuses us is
+   paused, not retried:** `uk-3` answered 403 after 70 pages read 250 ms apart, and again after 6
+   pages read 3 s apart, so it stays in the catalogue with the reason and is never polled. It has
+   no rapid chargers, so the regulation 7 measurement doesn't need it.
 5. **Anonymity.** The catalogue (`apps/open-data-collector/feeds/uk.json`) uses neutral IDs and
    cites each operator's own open-data page as the source of its URL, because the collector needs
    the URL. Metrics labelled with those IDs stay on the local ops port. Published reports are

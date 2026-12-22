@@ -22,12 +22,21 @@ const entry = (over: Record<string, unknown> = {}) => ({
 describe('feed catalogue', () => {
   it('the committed UK catalogue is valid, uses neutral IDs and https, and polls no faster than every 5 minutes', () => {
     const feeds = loadCatalogue(loadConfig({}).catalogue, []);
-    expect(feeds.map((f) => f.id)).toEqual(['uk-1', 'uk-2', 'uk-3', 'uk-4']);
-    expect(feeds.find((f) => f.id === 'uk-3')?.pageDelayMs).toBe(3000);
+    // uk-3 turned the collector away twice and is paused.
+    expect(feeds.map((f) => f.id)).toEqual(['uk-1', 'uk-2', 'uk-4']);
     for (const f of feeds) {
       expect(f.url.startsWith('https://')).toBe(true);
       expect(f.intervalSeconds).toBeGreaterThanOrEqual(300);
     }
+  });
+
+  it('never polls a paused feed, and refuses to be told to', () => {
+    const path = write('paused.json', { feeds: [entry(), entry({ id: 'uk-2', paused: 'answered 403' })] });
+    expect(loadCatalogue(path, []).map((f) => f.id)).toEqual(['uk-1']);
+    expect(() => loadCatalogue(path, ['uk-2'])).toThrow(/uk-2, which is paused/);
+    expect(() => loadCatalogue(write('blank.json', { feeds: [entry({ paused: ' ' })] }), [])).toThrow(
+      /paused must say why/,
+    );
   });
 
   it('selects the feeds named in FEEDS', () => {

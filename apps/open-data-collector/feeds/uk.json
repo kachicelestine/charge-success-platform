@@ -23,9 +23,10 @@
       "url": "https://char.gy/open-ocpi/locations",
       "intervalSeconds": 3600,
       "pageDelayMs": 3000,
+      "paused": "Answered 403 after 70 pages read 250 ms apart, then again after 6 pages read 3 s apart (2026-12-22). Left alone rather than retried. It has no rapid chargers, so regulation 7 reliability doesn't need it.",
       "source": "https://help.char.gy/support/solutions/articles/77000576948-public-charge-point-regulations-2023",
       "checkedOn": "2026-12-22",
-      "note": "OCPI envelope, paginated by Link rel=next (about 127 pages of 50), weak ETag; statuses are not OCPI values; no rapid chargers, so it informs data quality, not reliability. Answered 403 after 70 pages read 250 ms apart on 2026-12-22, so pages are read 3 s apart (about 20 a minute)."
+      "note": "OCPI envelope, paginated by Link rel=next (about 127 pages of 50), weak ETag; statuses are not OCPI values; no rapid chargers, so it informs data quality, not reliability."
     },
     {
       "id": "uk-4",

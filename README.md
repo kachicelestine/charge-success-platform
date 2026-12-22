@@ -53,7 +53,7 @@ What it does prove:
   API serves: all 4,054 attempts identical, field by field. That check runs on every demo load.
 
 Real data has started. UK law requires charging operators to publish live charger status as open
-data, and a collector now reads four UK operators' feeds, keeping every response as evidence
+data, and a collector now reads three UK operators' feeds, keeping every response as evidence
 ([ADR 0014](docs/adr/0014-open-data-collection.md)). Milestone M2 turns that into reliability and
 data-quality reports ([plan](docs/design/0002-m2-why-charging-fails.md)); no results from it are
 claimed yet.
@@ -121,7 +121,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 13 dependency-cruiser rules, module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: four topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 233 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 234 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:

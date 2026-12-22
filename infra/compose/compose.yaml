@@ -165,12 +165,15 @@ services:
       API_URL: http://api:8080
       DATABASE_URL: postgres://csp:csp-dev-only@postgres:5432/csp
       SEED_STATE: /var/lib/csp/seed-state.json
+      # Verification replays every stored record in memory: 116,484 for the 40-charger baseline,
+      # which ran out of heap at 512 MB.
+      NODE_OPTIONS: --max-old-space-size=1024
     # Whether this stack's data was loaded and verified; `down --volumes` removes it with the data.
     volumes: [seed-state:/var/lib/csp]
     depends_on:
       gateway: { condition: service_healthy }
       api: { condition: service_healthy }
-    deploy: { resources: { limits: { cpus: '1.0', memory: 512M } } }
+    deploy: { resources: { limits: { cpus: '1.0', memory: 1536M } } }
 
   # Observability (profile obs): Grafana, Prometheus/Mimir, Tempo, Loki in one container. Dev/test only.
   lgtm:

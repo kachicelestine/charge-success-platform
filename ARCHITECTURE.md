@@ -1,0 +1,141 @@
+# Architecture
+
+How the code is organised, why, and which rules CI enforces. Read this before changing a
+boundary. The detail lives elsewhere and is linked:
+- relationships between contexts: [docs/domain/context-map.md](docs/domain/context-map.md);
+- vocabulary: [docs/domain/glossary.md](docs/domain/glossary.md);
+- decisions: [docs/adr/](docs/adr/README.md);
+- the reasoning end to end: [the design doc](docs/design/0001-charge-success-platform.md).
+
+## 1. The system in one picture
+
+```
+            OCPP-J 1.6 / 2.0.1                 OCPP-J (unchanged)
+ Chargers ──────────────────▶ apps/gateway ──────────────────────▶ any CSMS (stub-csms in dev)
+                                  │ relays first, then mirrors (fail-open)
+                                  ▼
+                     WAL on local disk (fsynced = acknowledged, bounded)
+                                  │ shipper (idempotent producer, acks=all)
+                                  ▼
+                       Kafka: ocpp.frames.v1 (key = chargerId)
+                                  │
+ apps/pipeline ───────────────────┼───────────────────────────────────────────────┐
+   ocpp-ingestion  (ACL) ── outbox ──▶ charger-events.v1 ──┬──▶ charging-sessions ── outbox ──▶ attempts.v1, sessions.v1
+                                                           └──▶ charger-health      (projections: attempts, port uptime)
+                                  │
+                       Postgres + TimescaleDB (one schema per context)
+                                  │
+                 apps/api (Fastify, OpenAPI 3.1, read-only) ──▶ apps/web (Next.js dashboard)
+```
+
+Every arrow after the gateway is asynchronous and replayable. Charging never waits for analytics:
+the gateway forwards a frame before mirroring it, and if Kafka is down the WAL absorbs the frames
+until it fills. From then on mirroring is reported as a `MirrorGap`, never lost silently (ADR 0007).
+
+## 2. Layers and the dependency rule
+
+```
+ apps/*                composition roots: config → adapters → use cases. No business logic.
+ adapters/inbound      Kafka batch handlers that call use cases
+ adapters/outbound     Postgres stores, outbox publisher, contract mappers (implement ports)
+ application           use cases (commands, queries) and the ports they need
+ domain                aggregates, value objects, policies, domain events. Pure.
+ packages/shared-kernel  branded IDs, Result, time and units. No business rules.
+```
+
+Source dependencies point inward only:
+- **Domain** code imports only itself and the shared kernel. It has no Node built-ins, no I/O and
+  no `Date.now()`; time arrives as data.
+- **Application** code declares ports and imports no adapters, apps, frameworks or I/O modules.
+- **Adapters** translate both ways. OCPP payloads, rows and Kafka messages never cross inward.
+- **Expected failures** are typed `Result`s. Exceptions mean bugs.
+
+## 3. Modules (bounded contexts)
+
+| Module | Type | Status | Aggregate | In → out |
+|---|---|---|---|---|
+| [ocpp-ingestion](modules/ocpp-ingestion/README.md) | Anti-corruption layer | M1 ✔ | `FrameStream` (per charger) | `ocpp.frames.v1` → `charger-events.v1` |
+| [charging-sessions](modules/charging-sessions/README.md) | **Core** | M1 ✔ | `StationActivity` (attempts and sessions per station, ADR 0008) | `charger-events.v1` → `attempts.v1`, `sessions.v1` |
+| [charger-health](modules/charger-health/README.md) | **Core** | M1 ✔ (uptime); M2 (status truth, power quality) | `StationHealth` (ports per station) | `charger-events.v1` → uptime projection; `signals.v1` planned |
+| diagnostics | **Core** | M2 | `FailureCase` | attempts, charger events → `failures.v1` |
+| compliance | Supporting | M2 | `OutageRecord` | sessions, failures, uptime → NEVI / UK reports, OCPI |
+| recovery | Supporting | M3 | `WorkOrder` (Temporal process manager) | failures, signals → `work-orders.v1` |
+| charger-identity | Supporting | M4 | `ChargerCredential` | connection metadata → `security-events.v1` |
+
+Planned modules exist as empty layer folders without a `package.json`. The fitness scripts treat
+them as planned until code arrives.
+
+Every implemented module has the same shape:
+
+```
+modules/<name>/
+├─ package.json      "exports": { ".": "./src/index.ts" }   ← the only door in
+├─ README.md         Purpose · Ubiquitous language · Events · Ports · Invariants
+├─ src/domain/       pure model
+├─ src/application/  commands/, queries/, ports/
+├─ src/adapters/     inbound/ (Kafka handlers), outbound/ (postgres/, outbox mapping)
+└─ test/             domain/ (property + examples) · application/ (in-memory fakes) · adapters/ (*.int.test.ts, Testcontainers)
+```
+
+## 4. Deployables
+
+A modular monolith (ADR 0002). Modules are the unit of design; deployables are the unit of
+operation.
+
+| App | Hosts | Why it's separate |
+|---|---|---|
+| `apps/gateway` | the WebSocket proxy, WAL and shipper | It's in the charging path: the strictest availability, and it scales with connections |
+| `apps/pipeline` | ingestion, charging-sessions and charger-health consumers; outbox relays; migrations | One process, scaled by Kafka partitions |
+| `apps/api` | query use cases over projections | Stateless reads, scaled independently |
+| `apps/web` | the dashboard | UI release cadence |
+| `apps/stub-csms` | an accept-all CSMS | A test double only; never in production |
+
+`src/main.ts` in each app is the composition root: typed config, adapters built by hand, and plain
+constructor injection. No DI container.
+
+## 5. Correctness: where each guarantee lives
+
+| Guarantee | Mechanism | Proof |
+|---|---|---|
+| No acknowledged frame is lost | Group-commit WAL; fsync before acknowledging; ship to Kafka before deleting (ADR 0007) | WAL and mirror tests (torn tail truncated, only fsynced entries readable, one `MirrorGap` per refusal outage); live-run completeness check |
+| Exactly-once effect end to end | Gap-free `seq` per stream; high-water mark saved with the state; transactional outbox; deterministic event IDs (ADR 0006) | Property tests: one attempt per driver intent under replay chaos; replaying the same input gives identical output |
+| One timeline per charger | Ingestion holds events until the charger clock is known, then dates everything on it (FrameStream invariant 6) | Property test: output doesn't depend on the charger-to-receive clock offset (±10 years) |
+| No attempt counted twice | One open attempt per connector, decided once, inside `StationActivity` | Property tests over generated traces (duplicates, reorders, reconnects, offline replays) |
+| Concurrent writers can't corrupt state | One JSON row per aggregate, optimistic `version` (ADR 0009) | Integration tests against real Postgres |
+| Live equals replay | `verify`: stored evidence replayed in memory must equal the live API, attempt by attempt | `make demo` (CI e2e job) |
+
+## 6. Enforcement (architecture fitness functions)
+
+`pnpm arch` runs in CI and fails the build on any violation.
+
+| Rule (`.dependency-cruiser.cjs`) | What it stops |
+|---|---|
+| `domain-is-pure` | Domain importing anything except domain code and the shared kernel |
+| `application-has-no-adapters-or-frameworks` · `application-does-no-io` | Use cases reaching for adapters, apps, frameworks or I/O modules |
+| `public-api-only-across-modules` · `public-api-only-from-outside` | Deep imports into another module |
+| `packages-sit-below-modules` · `shared-kernel-depends-on-nothing` | Shared code depending upward |
+| `ocpp-protocol-stays-at-the-edge` | Any module but ocpp-ingestion and charger-identity importing the OCPP protocol library (apps at the edge may) |
+| `apps-do-not-import-apps` | Composition roots coupling to each other |
+| `production-code-uses-no-dev-dependencies` · `no-undeclared-dependencies` · `no-unresolvable` | Phantom or test-only dependencies in shipped code |
+| `no-cycles` | Any circular dependency |
+
+Two more checks run alongside:
+- `scripts/fitness/check-modules.mjs`: every implemented module exposes exactly `./src/index.ts`,
+  and its README has Purpose, Events and Ports sections.
+- `scripts/fitness/check-context-map.mjs`: the context map names every published topic and every
+  implemented module.
+
+`pnpm contracts:check` holds every topic schema to FULL_TRANSITIVE compatibility with its baseline.
+A breaking change is a new `.v2` topic.
+
+## 7. Where to find a rule
+
+| Question | File |
+|---|---|
+| What counts as a successful attempt? | `modules/charging-sessions/src/domain/policies.ts` (SuccessPolicy v1, FirstAttemptPolicy v1) and [docs/specs/metric-ftcsr.md](docs/specs/metric-ftcsr.md) |
+| How is an attempt opened, bound and decided? | `modules/charging-sessions/src/domain/station-activity.ts`, `attempt.ts` |
+| How is uptime computed? | `modules/charger-health/src/domain/uptime.ts` and [docs/specs/nevi-uptime.md](docs/specs/nevi-uptime.md) |
+| How do OCPP 1.6 and 2.0.1 map to charger events? | `modules/ocpp-ingestion/src/domain/translate-v16.ts`, `translate-v201.ts` |
+| Dedupe, clock skew, time-outs, gaps? | `modules/ocpp-ingestion/src/domain/frame-stream.ts` (invariants listed in the file header) |
+| What is "acknowledged" at the gateway? | `apps/gateway/src/wal/wal.ts` and ADR 0007 |
+| What does each topic look like? | `packages/event-contracts/src/schemas/*.ts` |

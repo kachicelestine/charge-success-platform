@@ -12,6 +12,8 @@
     "test": "vitest run --config ../../vitest.shared.ts"
   },
   "dependencies": {
+    "@csp/event-contracts": "workspace:*",
+    "@csp/platform": "workspace:*",
     "@csp/shared-kernel": "workspace:*"
   },
   "devDependencies": {

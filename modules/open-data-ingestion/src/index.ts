@@ -6,6 +6,10 @@ export {
   FeedLogWriterStopped,
   type FileFeedLogOptions,
 } from './adapters/outbound/file-feed-log.ts';
+export {
+  createFilePublishCheckpoint,
+  PublishCheckpointCorrupted,
+} from './adapters/outbound/file-publish-checkpoint.ts';
 export { createFileRawArchive, sha256Hex } from './adapters/outbound/file-raw-archive.ts';
 export {
   createHttpFeedSource,
@@ -15,12 +19,28 @@ export {
 } from './adapters/outbound/http-feed-source.ts';
 export { InMemoryFeedLog, InMemoryRawArchive } from './adapters/outbound/in-memory-archive.ts';
 export {
+  InMemoryObservationPublisher,
+  InMemoryPublishCheckpoint,
+} from './adapters/outbound/in-memory-relay.ts';
+export {
+  createKafkaObservationPublisher,
+  type KafkaObservationPublisherDeps,
+  STATUS_OBSERVATIONS_TOPIC,
+  toStatusObservation,
+} from './adapters/outbound/status-observations.ts';
+export {
   createFeedPoller,
   type FeedPoller,
   type FeedPollerDeps,
   type PollSummary,
   type RestoreSummary,
 } from './application/commands/poll-feed.ts';
+export {
+  createObservationRelay,
+  type ObservationRelay,
+  type RelayDeps,
+  type RelaySummary,
+} from './application/commands/relay-observations.ts';
 export type { ArchivedPage, FeedLog, PollRecord, RawArchive } from './application/ports/feed-archive.ts';
 export type {
   FeedDefinition,
@@ -30,6 +50,11 @@ export type {
   FetchProblem,
   RawPage,
 } from './application/ports/feed-source.ts';
+export type {
+  ObservationPublisher,
+  PublishCheckpoint,
+  PublishedUpTo,
+} from './application/ports/observation-publisher.ts';
 export { type FeedSummary, RAPID_KW, summariseFeed } from './application/queries/feed-summary.ts';
 export {
   type AccessHours,

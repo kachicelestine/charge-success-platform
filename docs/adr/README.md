@@ -1,0 +1,17 @@
+# Architecture decision records
+
+MADR format. Accepted ADRs are immutable: a change of mind is a new ADR that supersedes the old one.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-csms-agnostic-in-path-gateway.md) | A CSMS-agnostic, in-path, fail-open OCPP gateway | Accepted |
+| [0002](0002-modular-monolith.md) | Modular monolith: bounded contexts as modules, few deployables | Accepted |
+| [0003](0003-kafka-event-backbone.md) | Kafka (KRaft) as the event backbone, keyed by charger | Accepted |
+| [0004](0004-node-26-runtime.md) | Node 26 LTS, after a native-module spike | Accepted |
+| [0005](0005-typescript-without-a-build-step.md) | TypeScript without a build step; package exports instead of project references | Accepted |
+| [0006](0006-exactly-once-effect.md) | Exactly-once effect: sequence high-water marks + transactional outbox | Accepted |
+| [0007](0007-wal-durability.md) | What "acknowledged" means for mirrored frames (the gateway WAL) | Accepted |
+| [0008](0008-per-station-aggregates.md) | Attempts and sessions live in a per-station aggregate | Accepted |
+| [0009](0009-state-stored-aggregates.md) | Aggregates stored as JSON documents with optimistic concurrency | Accepted |
+| [0010](0010-supply-chain-and-build-scripts.md) | Supply chain: pnpm build scripts off, release-age gate, pinned images | Accepted |
+| [0011](0011-task-runner-fallback.md) | Task runner falls back to pnpm when Turborepo cannot run | Accepted |

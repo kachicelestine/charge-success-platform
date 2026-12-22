@@ -6,7 +6,7 @@ import { createFileFeedLog, FeedLogCorrupted } from '../../src/adapters/outbound
 import { createFileRawArchive, sha256Hex } from '../../src/adapters/outbound/file-raw-archive.ts';
 import { InMemoryFeedLog, InMemoryRawArchive } from '../../src/adapters/outbound/in-memory-archive.ts';
 import { FEED, T0 } from '../support.ts';
-import { feedArchiveContract, record } from './feed-archive.contract.ts';
+import { feedArchiveContract, readAll, record } from './feed-archive.contract.ts';
 
 const dirs: string[] = [];
 const tempDir = async () => {
@@ -46,11 +46,11 @@ describe('file feed log', () => {
     await appendFile(dayFile(d), '{"v":1,"feedId":"uk-te');
     const torn: [string, number][] = [];
     const reopened = createFileFeedLog(d, { onTornTail: (file, bytes) => torn.push([file, bytes]) });
-    expect(await reopened.load(FEED)).toEqual([record(1, T0)]);
+    expect(await readAll(reopened)).toEqual([record(1, T0)]);
     expect(torn).toEqual([[dayFile(d), 22]]);
     // The file is repaired, so the next append starts on a clean line.
     await reopened.append(record(2, T0 + 60_000));
-    expect(await reopened.load(FEED)).toEqual([record(1, T0), record(2, T0 + 60_000)]);
+    expect(await readAll(reopened)).toEqual([record(1, T0), record(2, T0 + 60_000)]);
   });
 
   it('refuses to guess past a damaged complete line', async () => {
@@ -59,7 +59,21 @@ describe('file feed log', () => {
     await log.append(record(1, T0));
     await appendFile(dayFile(d), 'not json\n');
     await log.append(record(2, T0 + 60_000));
-    await expect(log.load(FEED)).rejects.toBeInstanceOf(FeedLogCorrupted);
+    await expect(readAll(log)).rejects.toBeInstanceOf(FeedLogCorrupted);
+  });
+
+  it('streams records day by day: earlier days arrive before a later damaged file is even read', async () => {
+    const d = await tempDir();
+    const log = createFileFeedLog(d);
+    await log.append(record(1, T0));
+    await writeFile(join(d, 'log', FEED, '2026-12-23.ndjson'), 'not json\n');
+    const seen: number[] = [];
+    await expect(
+      (async () => {
+        for await (const r of log.read(FEED)) seen.push(r.events[0]?.seq ?? -1);
+      })(),
+    ).rejects.toBeInstanceOf(FeedLogCorrupted);
+    expect(seen).toEqual([1]);
   });
 
   it('refuses a line from another format or another feed', async () => {
@@ -67,7 +81,7 @@ describe('file feed log', () => {
     const log = createFileFeedLog(d);
     await log.append(record(1, T0));
     await appendFile(dayFile(d), `${JSON.stringify({ ...record(2, T0), v: 2 })}\n`);
-    await expect(log.load(FEED)).rejects.toThrow(/not a format-1 record/);
+    await expect(readAll(log)).rejects.toThrow(/not a format-1 record/);
   });
 
   it('ignores files that are not day files', async () => {
@@ -75,7 +89,7 @@ describe('file feed log', () => {
     const log = createFileFeedLog(d);
     await log.append(record(1, T0));
     await writeFile(join(d, 'log', FEED, 'notes.txt'), 'hello');
-    expect(await log.load(FEED)).toEqual([record(1, T0)]);
+    expect(await readAll(log)).toEqual([record(1, T0)]);
   });
 });
 

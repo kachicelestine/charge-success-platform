@@ -20,6 +20,13 @@ export const polledEvent = (seq: number, polledAt: number): FeedEvent => ({
   freshness: null,
 });
 
+/** Reads a feed's whole log, for assertions. */
+export const readAll = async (log: FeedLog, feedId = FEED): Promise<PollRecord[]> => {
+  const out: PollRecord[] = [];
+  for await (const r of log.read(feedId)) out.push(r);
+  return out;
+};
+
 export const record = (seq: number, polledAt: number): PollRecord => ({
   feedId: FEED,
   polledAt: at(polledAt),
@@ -43,7 +50,7 @@ export const feedArchiveContract = (
   describe(`${name} (archive contract)`, () => {
     it('loads nothing for a feed that has never been polled', async () => {
       const { log } = await make();
-      expect(await log.load(FEED)).toEqual([]);
+      expect(await readAll(log)).toEqual([]);
     });
 
     it('loads records in the order they were appended, across UTC days, for that feed only', async () => {
@@ -52,7 +59,7 @@ export const feedArchiveContract = (
       const records = [record(1, T0), record(2, T0 + 60_000), record(3, T0 + day)];
       for (const r of records) await log.append(r);
       if (OTHER.ok) await log.append({ ...record(1, T0), feedId: OTHER.value, events: [] });
-      expect(await log.load(FEED)).toEqual(records);
+      expect(await readAll(log)).toEqual(records);
     });
 
     it('stores a body once per content and reads it back unchanged', async () => {

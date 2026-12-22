@@ -68,9 +68,10 @@ export const createFeedPoller = (deps: FeedPollerDeps): FeedPoller => {
 
   return {
     async restore() {
-      const records = await deps.log.load(deps.feed.id);
       let next = emptyFeedSnapshot(deps.feed.id);
-      for (const r of records) {
+      let records = 0;
+      for await (const r of deps.log.read(deps.feed.id)) {
+        records++;
         const first = r.events[0];
         // A gap means the log lost a record it had acknowledged: a bug or a damaged disk, not data.
         if (first === undefined || first.seq !== next.seq + 1)
@@ -80,7 +81,7 @@ export const createFeedPoller = (deps: FeedPollerDeps): FeedPoller => {
         next = evolve(next, r.events);
       }
       state = next;
-      return { records: records.length, evses: Object.keys(state.evses).length, seq: state.seq };
+      return { records, evses: Object.keys(state.evses).length, seq: state.seq };
     },
 
     async pollOnce() {

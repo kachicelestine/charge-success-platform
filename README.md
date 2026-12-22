@@ -121,7 +121,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 13 dependency-cruiser rules, module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: four topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 232 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 233 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:

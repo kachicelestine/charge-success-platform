@@ -32,8 +32,8 @@ export class InMemoryRawArchive implements RawArchive {
 
 export class InMemoryFeedLog implements FeedLog {
   readonly records: PollRecord[] = [];
-  async load(feedId: FeedId): Promise<readonly PollRecord[]> {
-    return this.records.filter((r) => r.feedId === feedId).map((r) => structuredClone(r));
+  async *read(feedId: FeedId): AsyncGenerator<PollRecord> {
+    for (const r of this.records) if (r.feedId === feedId) yield structuredClone(r);
   }
   async append(record: PollRecord): Promise<void> {
     this.records.push(structuredClone(record));

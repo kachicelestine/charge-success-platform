@@ -26,16 +26,16 @@ export class FeedLogCorrupted extends Error {
 export const createFileFeedLog = (dir: string, options: FileFeedLogOptions = {}): FeedLog => {
   const folderOf = (feedId: FeedId): string => join(dir, 'log', feedId);
   return {
-    async load(feedId: FeedId): Promise<readonly PollRecord[]> {
+    async *read(feedId: FeedId): AsyncGenerator<PollRecord> {
       const folder = folderOf(feedId);
       let names: string[];
       try {
         names = (await readdir(folder)).filter((n) => DAY_FILE.test(n)).sort();
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
         throw e;
       }
-      const records: PollRecord[] = [];
+      // One day file in memory at a time, so start-up memory doesn't grow with the length of the run.
       for (const name of names) {
         const file = join(folder, name);
         const buf = await readFile(file);
@@ -45,8 +45,8 @@ export const createFileFeedLog = (dir: string, options: FileFeedLogOptions = {})
           options.onTornTail?.(file, buf.length - end);
         }
         const lines = buf.subarray(0, end).toString('utf8').split('\n');
-        lines.forEach((line, i) => {
-          if (line === '') return;
+        for (const [i, line] of lines.entries()) {
+          if (line === '') continue;
           let parsed: unknown;
           try {
             parsed = JSON.parse(line);
@@ -57,10 +57,9 @@ export const createFileFeedLog = (dir: string, options: FileFeedLogOptions = {})
           if (r.v !== FORMAT || r.feedId !== feedId || !Array.isArray(r.events))
             throw new FeedLogCorrupted(`${file}:${i + 1} is not a format-${FORMAT} record for ${feedId}`);
           const { v: _v, ...record } = parsed as PollRecord & { v: number };
-          records.push(record);
-        });
+          yield record;
+        }
       }
-      return records;
     },
 
     async append(record: PollRecord): Promise<void> {

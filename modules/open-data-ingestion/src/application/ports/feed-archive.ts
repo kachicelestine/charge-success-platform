@@ -31,6 +31,7 @@ export type PollRecord = {
  * collector rebuilds each feed's snapshot by replaying its records at start-up.
  */
 export interface FeedLog {
-  load(feedId: FeedId): Promise<readonly PollRecord[]>;
+  /** Every record of the feed, oldest first, streamed so a long run never has to fit in memory. */
+  read(feedId: FeedId): AsyncIterable<PollRecord>;
   append(record: PollRecord): Promise<void>;
 }

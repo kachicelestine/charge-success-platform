@@ -1,5 +1,5 @@
 import type { FeedEvent, ObservationRelay, RelaySummary } from '@csp/open-data-ingestion';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createRelayRunner } from '../src/publishing.ts';
 
 /** A relay that records calls and fails while `down` is set. */
@@ -43,6 +43,15 @@ const manualTimer = () => {
   };
 };
 
+/** Waits for the runner to reach a state, however busy the event loop is (bounded). */
+const until = (ready: () => boolean) =>
+  vi.waitFor(
+    () => {
+      if (!ready()) throw new Error('not yet');
+    },
+    { timeout: 5_000, interval: 1 },
+  );
+/** Only to show that nothing more happens: a short wait can't make these tests fail falsely. */
 const settle = () => new Promise((r) => setTimeout(r, 20));
 const events = (n: number) => Array.from({ length: n }) as FeedEvent[];
 
@@ -58,7 +67,7 @@ describe('relay runner', () => {
     runner.catchUp();
     runner.forward(events(2));
     runner.forward(events(3));
-    await settle();
+    await until(() => published.length === 3);
     expect(calls).toEqual(['catchUp', 'forward', 'forward']);
     expect(published).toEqual([1, 3, 6]);
     expect(maxInFlight()).toBe(1);
@@ -88,9 +97,10 @@ describe('relay runner', () => {
     const { relay, calls, setDown } = fakeRelay();
     const t = manualTimer();
     const delays: number[] = [];
+    let published = 0;
     const runner = createRelayRunner({
       relay,
-      onPublished: () => undefined,
+      onPublished: () => published++,
       onFailure: (_e, ms) => delays.push(ms),
       retryBaseMs: 1_000,
       retryMaxMs: 3_000,
@@ -98,17 +108,16 @@ describe('relay runner', () => {
     });
     setDown(true);
     runner.forward(events(1));
-    await settle();
-    t.fire();
-    await settle();
-    t.fire();
-    await settle();
-    t.fire();
-    await settle();
+    for (let failed = 1; failed <= 3; failed++) {
+      // The retry is armed in the same turn the failure is reported.
+      await until(() => delays.length === failed);
+      t.fire();
+    }
+    await until(() => delays.length === 4);
     expect(delays).toEqual([1_000, 2_000, 3_000, 3_000]);
     setDown(false);
     t.fire();
-    await settle();
+    await until(() => published === 1);
     expect(calls).toEqual(['forward', 'catchUp', 'catchUp', 'catchUp', 'catchUp']);
     expect(t.pending).toHaveLength(0);
     await runner.close();
@@ -117,17 +126,18 @@ describe('relay runner', () => {
   it('keeps one retry pending however many polls fail meanwhile, and close cancels it', async () => {
     const { relay, setDown } = fakeRelay();
     const t = manualTimer();
+    let failures = 0;
     const runner = createRelayRunner({
       relay,
       onPublished: () => undefined,
-      onFailure: () => undefined,
+      onFailure: () => failures++,
       timer: t.timer,
     });
     setDown(true);
     runner.forward(events(1));
     runner.forward(events(1));
     runner.forward(events(1));
-    await settle();
+    await until(() => failures === 3);
     expect(t.pending).toHaveLength(1);
     await runner.close();
     expect(t.pending).toHaveLength(0);

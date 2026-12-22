@@ -1,0 +1,39 @@
+{
+  "$comment": "UK public charge point open data (The Public Charge Point Regulations 2023, regulation 10). Feeds use neutral IDs; reports never name or rank operators. Each entry cites the operator's own open-data page, which publishes the URL. Checked 2026-12-22: one GET each, HTTP 200, no key or terms required. Feeds that need a key or a sign-up are left out.",
+  "licenceBasis": "Regulation 10(5) requires the data to be free and published without any requirement to agree to terms and conditions; the GOV.UK guidance says it must be open in line with the Open Government Licence v3.0.",
+  "feeds": [
+    {
+      "id": "uk-1",
+      "url": "https://opendata.motorfuelgroup.net/locations",
+      "intervalSeconds": 300,
+      "source": "https://www.motorfuelgroup.com/ev-power/",
+      "checkedOn": "2026-12-22",
+      "note": "OCPI envelope, single page, about 2 MB; Cache-Control max-age=60; all rapid."
+    },
+    {
+      "id": "uk-2",
+      "url": "https://opendata.geniepoint.co.uk/locations",
+      "intervalSeconds": 600,
+      "source": "https://drivers.geniepoint.co.uk/open-data",
+      "checkedOn": "2026-12-22",
+      "note": "OCPI envelope, single page, about 1 MB, slow to answer (16 s)."
+    },
+    {
+      "id": "uk-3",
+      "url": "https://char.gy/open-ocpi/locations",
+      "intervalSeconds": 3600,
+      "pageDelayMs": 3000,
+      "source": "https://help.char.gy/support/solutions/articles/77000576948-public-charge-point-regulations-2023",
+      "checkedOn": "2026-12-22",
+      "note": "OCPI envelope, paginated by Link rel=next (about 127 pages of 50), weak ETag; statuses are not OCPI values; no rapid chargers, so it informs data quality, not reliability. Answered 403 after 70 pages read 250 ms apart on 2026-12-22, so pages are read 3 s apart (about 20 a minute)."
+    },
+    {
+      "id": "uk-4",
+      "url": "https://api.clenergy.online/development/pcpr/locations",
+      "intervalSeconds": 900,
+      "source": "https://www.clenergy-ev.com/open-data/",
+      "checkedOn": "2026-12-22",
+      "note": "Not the OCPI envelope (data without status_code); rate limit header of 6."
+    }
+  ]
+}

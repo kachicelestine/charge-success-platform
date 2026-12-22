@@ -1,0 +1,20 @@
+{
+  "name": "@csp/open-data-collector",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Deployable: polls real UK public charge-point open data (OCPI Locations), archives the raw bodies and logs the status facts.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run --config ../../vitest.shared.ts"
+  },
+  "dependencies": {
+    "@csp/open-data-ingestion": "workspace:*",
+    "@csp/platform": "workspace:*",
+    "@csp/shared-kernel": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "catalog:"
+  }
+}

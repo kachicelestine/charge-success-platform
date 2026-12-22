@@ -175,6 +175,26 @@ services:
       api: { condition: service_healthy }
     deploy: { resources: { limits: { cpus: '1.0', memory: 1536M } } }
 
+  # Real UK public charge-point open data (profile open-data, ADR 0014). Polls the feeds in
+  # apps/open-data-collector/feeds/uk.json and keeps raw bodies and status facts in the external
+  # volume csp-open-data. Unlike the simulated data, it can't be regenerated, so no compose command
+  # removes it (not even down --volumes or make reset). Start:
+  #   docker volume create csp-open-data && docker compose --profile open-data up -d open-data-collector
+  # Metrics: http://localhost:10040/metrics · Stop: docker compose stop open-data-collector
+  open-data-collector:
+    <<: *node-app
+    profiles: [open-data]
+    build: { context: ../.., dockerfile: infra/docker/node-app.Dockerfile, args: { APP: open-data-collector } }
+    image: csp/open-data-collector:dev
+    environment: { OPS_PORT: 9467, DATA_DIR: /var/lib/csp/open-data, LOG_LEVEL: info }
+    ports: ['127.0.0.1:10040:9467']
+    volumes: [open-data:/var/lib/csp/open-data]
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *ops-health
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:9467/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+    deploy: { resources: { limits: { cpus: '0.5', memory: 512M } } }
+
   # Observability (profile obs): Grafana, Prometheus/Mimir, Tempo, Loki in one container. Dev/test only.
   lgtm:
     image: grafana/otel-lgtm:0.43.0 # pulled on first `make up PROFILES=obs` (about 1 GB)
@@ -187,3 +207,6 @@ volumes:
   pg-data:
   gateway-wal:
   seed-state:
+  open-data:
+    external: true
+    name: csp-open-data

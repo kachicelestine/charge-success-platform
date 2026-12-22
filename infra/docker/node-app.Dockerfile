@@ -1,4 +1,5 @@
-# One image recipe for every Node deployable (gateway, pipeline, api, stub-csms): `--build-arg APP=<name>`.
+# One image recipe for every Node deployable (gateway, pipeline, api, stub-csms, open-data-collector):
+# `--build-arg APP=<name>`.
 # APP=scenarios builds the demo seeder; compose runs its CLI instead of ENTRY.
 # No build step: Node 26 runs the TypeScript sources directly (ADR 0005). Workspace packages stay
 # symlinked outside node_modules, which Node's type stripping requires.
@@ -39,8 +40,9 @@ FROM ${NODE_IMAGE} AS runtime
 ARG APP
 ENV NODE_ENV=production ENTRY=apps/${APP}/src/main.ts
 WORKDIR /repo
-RUN mkdir -p /var/lib/csp/wal && chown -R node:node /var/lib/csp
-# Code stays root-owned and read-only to the app user; only the WAL directory is writable.
+RUN mkdir -p /var/lib/csp/wal /var/lib/csp/open-data && chown -R node:node /var/lib/csp
+# Code stays root-owned and read-only to the app user; only /var/lib/csp (the WAL, the open-data
+# archive) is writable.
 COPY --from=install /repo /repo
 USER node
 STOPSIGNAL SIGTERM

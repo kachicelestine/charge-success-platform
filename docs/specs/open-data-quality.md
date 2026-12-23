@@ -57,6 +57,12 @@ failures and always honours `Retry-After` ([ADR 0014](../adr/0014-open-data-coll
    until then, or until its next poll if that came sooner. After it, the collector should have
    polled and didn't, so the time is ours. A row made only of our own network failures states no
    backoff: a collector from before ADR 0018 backed off on those too, and that wait is ours.
+   The report looks back one carry before its window for polls, and also takes the last poll before
+   that when its backoff is still running: a `Retry-After` can be longer than any lookback, and
+   that wait is not our downtime. Only that poll matters, because the next poll ends any earlier wait.
+   One limit: the poll log doesn't record the interval in force, so the job takes it from today's
+   catalogue for the whole log. If the interval changes during a measurement, report the periods
+   either side of the change separately.
 4. **Time** is EVSE-time over exactly the parts the region's pack assesses (UK: rapid EVSEs inside
    access hours; EU: every EVSE), so the causes add up to the pack's unobserved time. A property test
    checks this for generated inputs, along with two more: no refusal means nothing is the feed's,
@@ -116,6 +122,12 @@ decision 5):
 4. **Time** only as shares, to 4 decimal places. EVSE-time divided by the window is the network's
    size, so no absolute time is published. Counts are of polls (ours) and of facts lost upstream.
 5. **Feeds not polled in the window** are counted, not listed.
+6. **The input's completeness** is a share too: of the window, how much status time was settled
+   for. Never the instant it was settled to, which can lie after the window and would show activity
+   outside it.
+7. **Sources** whose licence asks for it are credited once, at report level: the attribution, the
+   licence and what the report changed (ADR 0017 decision 8). The credit names the source, such as a
+   national access point that carries many operators, never a feed's operator.
 
 What remains: with few feeds, region and size band narrow the field, and a reader who already
 knows which operators publish open data may guess. The report names and ranks no one, and the bands
@@ -125,14 +137,14 @@ The job reads the log and never writes to it, and it has no clock: the same log,
 the same bytes (tested).
 
 ```
-REPORT_LABEL_KEY=<32+ characters> pnpm --filter @csp/open-data-report start -- \
+REPORT_LABEL_KEY=<32+ characters> pnpm --filter @csp/open-data-report start \
   --data <collector data folder> --from 2026-12-23T00:00:00Z --to 2026-12-30T00:00:00Z --out <folder>
 ```
 
 ## 6. How this was checked
 
 - Worked examples and property tests as above. Mutation checks on the rule, the poll causes, the
-  backoff and the report's anonymity: 22 deliberate faults, each caught by a test.
+  backoff and the report's anonymity: 26 deliberate faults, each caught by a test.
 - On 2026-12-23, a dry run over a copy of 18 hours of the real log (5 feeds, 58,143 facts,
   replayed in about 2 seconds) was compared with a separate brute-force script. That script uses no
   project code: it re-derives the causes and the backoff from the raw facts at one-second steps.

@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   applyStatusObservations,
   createStatusObservationsBatchHandler,
@@ -15,6 +16,7 @@ import {
   openDataReport,
   type Region,
   renderOpenDataReportMarkdown,
+  type SourceNotice,
   type StatusTimeSource,
 } from '@csp/compliance';
 import { createContractValidator } from '@csp/event-contracts';
@@ -42,19 +44,63 @@ export type ReportJob = {
 
 type CatalogueFeed = FeedInScope & { readonly intervalMs: number | undefined };
 
+/** What this report does to a source's data, by the format the catalogue says it publishes. */
+const CHANGES: Readonly<Record<string, string>> = {
+  'datex2-3.7-afir':
+    "charging points of 50 kW and above only; DATEX II statuses translated to OCPI's words; " +
+    'aggregated per feed into shares of the window under a keyed label.',
+};
+
 /**
  * The feeds a catalogue lists, paused ones too: a paused feed's earlier polls still count. The
- * interval says when a backoff ended; the collector checked the catalogue when it polled.
+ * interval says when a backoff ended; the collector checked the catalogue when it polled. A feed
+ * whose licence asks for attribution carries its notice into the report (ADR 0017 decision 8).
  */
 const feedsIn = async (path: string, region: Region): Promise<CatalogueFeed[]> => {
   const raw = JSON.parse(await readFile(path, 'utf8')) as { feeds?: unknown };
   if (!Array.isArray(raw.feeds)) throw new ConfigError(`Feed catalogue ${path} has no "feeds" list`);
-  return raw.feeds.map((f: { id?: unknown; intervalSeconds?: unknown }, i) => {
-    const id = typeof f.id === 'string' ? FeedId.of(f.id) : null;
-    if (!id?.ok) throw new ConfigError(`Feed catalogue ${path} feeds[${i}].id is not a feed ID`);
-    const s = f.intervalSeconds;
-    return { feedId: id.value, region, intervalMs: typeof s === 'number' && s > 0 ? s * 1_000 : undefined };
-  });
+  return raw.feeds.map(
+    (
+      f: {
+        id?: unknown;
+        intervalSeconds?: unknown;
+        attribution?: unknown;
+        licence?: unknown;
+        format?: unknown;
+      },
+      i,
+    ) => {
+      const id = typeof f.id === 'string' ? FeedId.of(f.id) : null;
+      if (!id?.ok) throw new ConfigError(`Feed catalogue ${path} feeds[${i}].id is not a feed ID`);
+      const s = f.intervalSeconds;
+      let notice: SourceNotice | undefined;
+      if (typeof f.attribution === 'string') {
+        if (typeof f.licence !== 'string')
+          throw new ConfigError(`Feed catalogue ${path} feeds[${i}] has an attribution but no licence`);
+        notice = {
+          attribution: f.attribution,
+          licence: f.licence,
+          changes:
+            (typeof f.format === 'string' ? CHANGES[f.format] : undefined) ??
+            'aggregated per feed into shares of the window under a keyed label.',
+        };
+      }
+      return {
+        feedId: id.value,
+        region,
+        intervalMs: typeof s === 'number' && s > 0 ? s * 1_000 : undefined,
+        ...(notice ? { notice } : {}),
+      };
+    },
+  );
+};
+
+const SPECS_DIR = fileURLToPath(new URL('../../../docs/specs/', import.meta.url));
+
+/** The Markdown's links to the specs, relative to wherever the report is written. */
+export const specsLinkFrom = (outDir: string): string => {
+  const rel = relative(resolve(outDir), SPECS_DIR).split(sep).join('/');
+  return rel === '' ? './' : `${rel}/`;
 };
 
 const BATCH = 5_000;
@@ -118,6 +164,9 @@ export const replayLog = async (log: FeedLog, feeds: readonly CatalogueFeed[]) =
 export const runReport = async (
   job: ReportJob,
 ): Promise<{ readonly report: OpenDataReport; readonly facts: number; readonly invalid: number }> => {
+  const log = join(job.dataDir, 'log');
+  if (!(await stat(log).catch(() => null))?.isDirectory())
+    throw new ConfigError(`No collector log at ${log}: --data must be the collector's data folder`);
   const feeds = [...(await feedsIn(job.catalogues.UK, 'UK')), ...(await feedsIn(job.catalogues.EU, 'EU'))];
   const replay = await replayLog(createFileFeedLog(job.dataDir), feeds);
   const result = await openDataReport({
@@ -126,12 +175,15 @@ export const runReport = async (
     labeler: createHmacFeedLabeler(job.labelKey),
     statusTimePolicy: STATUS_TIME_POLICY_V1,
   })(
-    feeds.map(({ feedId, region }) => ({ feedId, region })),
+    feeds.map(({ feedId, region, notice }) => ({ feedId, region, ...(notice ? { notice } : {}) })),
     { from: job.from, to: job.to },
   );
   if (!result.ok) throw new ConfigError(`The report can't be made: ${result.error.kind}`);
   await mkdir(job.outDir, { recursive: true });
   await writeFile(join(job.outDir, 'open-data-report.json'), `${JSON.stringify(result.value, null, 2)}\n`);
-  await writeFile(join(job.outDir, 'open-data-report.md'), renderOpenDataReportMarkdown(result.value));
+  await writeFile(
+    join(job.outDir, 'open-data-report.md'),
+    renderOpenDataReportMarkdown(result.value, { specs: specsLinkFrom(job.outDir) }),
+  );
   return { report: result.value, facts: replay.facts, invalid: replay.invalid };
 };

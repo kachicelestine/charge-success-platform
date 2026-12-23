@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createFileFeedLog,
   decide,
@@ -15,7 +16,7 @@ import {
 } from '@csp/open-data-ingestion';
 import { type Instant, unwrap } from '@csp/shared-kernel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { runReport } from '../src/run.ts';
+import { runReport, specsLinkFrom } from '../src/run.ts';
 
 const MIN = 60_000;
 const T0 = Date.parse('2026-12-21T08:00:00.000Z');
@@ -69,7 +70,12 @@ describe('the open-data report job, end to end over a file log', () => {
     await write(join(dir, 'data'));
     const feed = (id: string) => ({ id, intervalSeconds: 600 });
     await writeFile(join(dir, 'uk.json'), JSON.stringify({ feeds: [feed('uk-t'), feed('uk-none')] }));
-    await writeFile(join(dir, 'eu.json'), JSON.stringify({ feeds: [feed('eu-t')] }));
+    const notice = {
+      format: 'datex2-3.7-afir',
+      attribution: 'Source: An access point, licence CC BY 4.0',
+      licence: 'CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)',
+    };
+    await writeFile(join(dir, 'eu.json'), JSON.stringify({ feeds: [{ ...feed('eu-t'), ...notice }] }));
   });
   afterAll(async () => {
     await rm(dir, { recursive: true, force: true });
@@ -109,5 +115,43 @@ describe('the open-data report job, end to end over a file log', () => {
     await runReport(job());
     expect(await readFile(join(dir, 'out', 'open-data-report.md'), 'utf8')).toBe(md);
     expect(await readFile(join(dir, 'out', 'open-data-report.json'), 'utf8')).toBe(json);
+  });
+
+  it("carries a source's attribution, licence and what changed, once, when its data is in the report", async () => {
+    const { report } = await runReport(job());
+    expect(report.sources).toEqual([
+      {
+        attribution: 'Source: An access point, licence CC BY 4.0',
+        licence: 'CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)',
+        changes: expect.stringContaining('50 kW and above'),
+      },
+    ]);
+    const md = await readFile(join(dir, 'out', 'open-data-report.md'), 'utf8');
+    expect(md).toContain('## Sources');
+    expect(md).toContain('- Source: An access point, licence CC BY 4.0. Licence: CC BY 4.0');
+  });
+
+  it('publishes how much of the window was settled as a share, never an instant', async () => {
+    const { report } = await runReport(job());
+    expect(report.feeds.map((f) => f.basis.settled)).toEqual([1, 1]);
+    const json = await readFile(join(dir, 'out', 'open-data-report.json'), 'utf8');
+    // The window's own bounds are the only instants in the report.
+    const instants = new Set(json.match(/\d{4}-\d\d-\d\dT[\d:.]+Z/g));
+    expect([...instants].sort()).toEqual([report.window.from, report.window.to]);
+  });
+
+  it('refuses a data folder with no collector log, rather than reporting nothing', async () => {
+    await expect(runReport({ ...job(), dataDir: join(dir, 'nowhere') })).rejects.toThrow(/No collector log/);
+  });
+});
+
+describe('the Markdown links to the specs from wherever the report is written', () => {
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+  it.each([
+    ['docs/reports', '../specs/'],
+    ['docs', 'specs/'],
+    ['docs/specs', './'],
+  ])('from %s', (out, link) => {
+    expect(specsLinkFrom(join(repo, out))).toBe(link);
   });
 });

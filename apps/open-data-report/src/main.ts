@@ -18,6 +18,8 @@ const instant = (name: string, v: string | undefined): Instant => {
 
 try {
   const { values } = parseArgs({
+    // `pnpm start -- --data …` forwards the separator too (pnpm 12): accept both forms.
+    args: process.argv.slice(2).filter((a, i) => !(i === 0 && a === '--')),
     options: {
       data: { type: 'string' },
       from: { type: 'string' },

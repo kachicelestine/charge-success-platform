@@ -150,6 +150,38 @@ describe('poll a feed', () => {
     ]);
   });
 
+  it('does not back off when the request never left this machine, and a restart agrees', async () => {
+    const unreachable = err<FetchFailure>({
+      kind: 'Unreachable',
+      detail: 'fetch failed: getaddrinfo ENOTFOUND feed.example',
+      retryAfterMs: null,
+      pages: [],
+    });
+    const refused = err<FetchFailure>({ kind: 'Http', detail: 'HTTP 403', retryAfterMs: null, pages: [] });
+    const { poller, log, make } = setup([
+      refused,
+      { ...unreachable },
+      { ...unreachable },
+      fetched([report('A', 'AVAILABLE')]),
+    ]);
+    // A refusal backs off; our own outage neither adds to that nor clears it.
+    expect((await poller.pollOnce()).nextDelayMs).toBe(600_000);
+    const lost = await poller.pollOnce();
+    expect(lost).toMatchObject({ outcome: 'Failed', failureKind: 'Unreachable', nextDelayMs: 600_000 });
+    expect(lost.events.at(-1)).toMatchObject({ type: 'FeedPolled', unreached: true });
+    expect((await poller.pollOnce()).nextDelayMs).toBe(600_000);
+    const restarted = make();
+    await restarted.restore();
+    expect(restarted.snapshot().consecutiveFailures).toBe(1);
+    expect((await poller.pollOnce()).nextDelayMs).toBe(300_000);
+    expect(log.records.map((r) => r.events.at(-1))).toEqual([
+      expect.not.objectContaining({ unreached: true }),
+      expect.objectContaining({ unreached: true }),
+      expect.objectContaining({ unreached: true }),
+      expect.not.objectContaining({ unreached: true }),
+    ]);
+  });
+
   it("waits at least as long as the server's Retry-After", async () => {
     const { poller } = setup([
       err({ kind: 'RateLimited', detail: 'HTTP 429', retryAfterMs: 7_200_000, pages: [] }),

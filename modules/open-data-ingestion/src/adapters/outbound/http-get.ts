@@ -65,6 +65,24 @@ const describeError = (e: unknown): string => {
 const timedOut = (e: unknown): boolean =>
   e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError');
 
+/** Error codes that mean the request never reached the server: no DNS answer, or no route out. */
+const UNREACHED = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOWN']);
+const codeOf = (x: unknown): string | undefined =>
+  typeof x === 'object' && x !== null && 'code' in x && typeof x.code === 'string' ? x.code : undefined;
+
+/**
+ * True when a failed fetch never reached the server. fetch wraps the cause; trying several
+ * addresses wraps one cause per address, and every one of them must be unreached.
+ */
+export const unreached = (e: unknown): boolean => {
+  const cause = e instanceof Error ? e.cause : undefined;
+  const errors =
+    typeof cause === 'object' && cause !== null && 'errors' in cause && Array.isArray(cause.errors)
+      ? (cause.errors as unknown[])
+      : [cause];
+  return errors.length > 0 && errors.every((x) => UNREACHED.has(codeOf(x) ?? ''));
+};
+
 export const tooLarge = (cap: number): Missed => ({
   ok: false,
   page: null,
@@ -87,7 +105,7 @@ export const send = async (
       ok: false,
       failure: timedOut(e)
         ? { kind: 'Timeout', detail: `no response within ${o.timeoutMs} ms`, retryAfterMs: null }
-        : { kind: 'Network', detail: describeError(e), retryAfterMs: null },
+        : { kind: unreached(e) ? 'Unreachable' : 'Network', detail: describeError(e), retryAfterMs: null },
     };
   }
 };

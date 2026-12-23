@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type HttpGetOptions, receive } from '../../src/adapters/outbound/http-get.ts';
+import { type HttpGetOptions, receive, send, unreached } from '../../src/adapters/outbound/http-get.ts';
 
 const NOW = Date.parse('2026-12-23T00:00:00Z');
 const o: HttpGetOptions = { timeoutMs: 1_000, fetch: globalThis.fetch, now: () => NOW };
@@ -14,6 +14,35 @@ const brokenBody = () =>
       c.error(new Error('socket hang up'));
     },
   });
+
+const coded = (code: string) => Object.assign(new Error(`connect ${code}`), { code });
+const fetchFailed = (cause: unknown) => new TypeError('fetch failed', { cause });
+
+describe('sending a request', () => {
+  it('tells a request that never left this machine from one the network lost on the way', async () => {
+    expect(unreached(fetchFailed(coded('ENOTFOUND')))).toBe(true);
+    expect(unreached(fetchFailed(coded('EAI_AGAIN')))).toBe(true);
+    // Several addresses tried: unreached only if every one of them was.
+    expect(unreached(fetchFailed(new AggregateError([coded('ENETUNREACH'), coded('ENETDOWN')])))).toBe(true);
+    expect(unreached(fetchFailed(new AggregateError([coded('ENETUNREACH'), coded('ECONNREFUSED')])))).toBe(
+      false,
+    );
+    expect(unreached(fetchFailed(new AggregateError([])))).toBe(false);
+    expect(unreached(fetchFailed(coded('ECONNRESET')))).toBe(false);
+    expect(unreached(fetchFailed('no cause'))).toBe(false);
+    expect(unreached(new Error('plain'))).toBe(false);
+
+    const failing = (e: unknown): HttpGetOptions => ({ ...o, fetch: async () => Promise.reject(e) });
+    expect(await send(URL_, {}, failing(fetchFailed(coded('ENOTFOUND'))))).toMatchObject({
+      ok: false,
+      failure: { kind: 'Unreachable', detail: 'fetch failed: connect ENOTFOUND', retryAfterMs: null },
+    });
+    expect(await send(URL_, {}, failing(fetchFailed(coded('ECONNRESET'))))).toMatchObject({
+      ok: false,
+      failure: { kind: 'Network' },
+    });
+  });
+});
 
 describe('receiving a response', () => {
   it('keeps a rate limit and its Retry-After even when the body is too large or breaks off', async () => {

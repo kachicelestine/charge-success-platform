@@ -119,7 +119,11 @@ export const createFeedPoller = (deps: FeedPollerDeps): FeedPoller => {
         ? fetched.value.stoppedEarly === null
           ? { kind: 'Complete', ...fetched.value.content }
           : { kind: 'Partial', failure: describe(fetched.value.stoppedEarly), ...fetched.value.content }
-        : { kind: 'Failed', failure: describe(fetched.error) };
+        : {
+            kind: 'Failed',
+            failure: describe(fetched.error),
+            ...(fetched.error.kind === 'Unreachable' ? { unreached: true as const } : {}),
+          };
       // A Retry-After counts wherever it came: on the first page or one cut off mid-feed.
       const retryAfterMs = problem?.retryAfterMs ?? null;
 
@@ -136,7 +140,8 @@ export const createFeedPoller = (deps: FeedPollerDeps): FeedPoller => {
       state = evolve(state, events);
 
       // Anything short of a complete read backs off (the state counts it): a server that cut us off
-      // mid-feed wants less, not more.
+      // mid-feed wants less, not more. A request that never left this machine's network is the
+      // exception: the server saw nothing, and waiting longer would only lose coverage.
       const polled = events[events.length - 1];
       return {
         outcome: outcome.kind,

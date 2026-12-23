@@ -50,7 +50,8 @@ export type RawPage = {
 
 /** Why a fetch stopped, on the first page or a later one. */
 export type FetchProblem = {
-  readonly kind:
+  readonly kind: /** The request never left this machine's network: no DNS answer, or no route out. */
+    | 'Unreachable'
     | 'Network'
     | 'Timeout'
     | 'Http'

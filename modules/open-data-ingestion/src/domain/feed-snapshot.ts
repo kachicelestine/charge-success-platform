@@ -79,7 +79,12 @@ export type PollContent = {
 export type PollOutcome =
   | ({ readonly kind: 'Complete' } & PollContent)
   | ({ readonly kind: 'Partial'; readonly failure: string } & PollContent)
-  | { readonly kind: 'Failed'; readonly failure: string };
+  | {
+      readonly kind: 'Failed';
+      readonly failure: string;
+      /** The request never left this machine's network (no DNS answer, no route): the server saw nothing. */
+      readonly unreached?: true;
+    };
 
 export type Poll = {
   readonly polledAt: Instant;
@@ -148,6 +153,8 @@ export type FeedEvent =
       readonly freshness: Freshness | null;
       /** The server's Retry-After, so a restart keeps waiting. Absent from records logged before it was added. */
       readonly retryAfterMs: number | null;
+      /** A failed poll whose request never left this machine's network. Absent otherwise, and from older records. */
+      readonly unreached?: true;
     });
 
 type EvseState = {
@@ -167,7 +174,10 @@ export type FeedSnapshot = {
   readonly lastPolledAt: Instant | null;
   /** How the last poll went, so a restart resumes the same schedule. */
   readonly lastPollDurationMs: number;
-  /** Polls in a row that didn't complete; 0 after a complete poll. */
+  /**
+   * Polls in a row that didn't complete; 0 after a complete poll. A failed poll that never reached
+   * the server leaves it as it is: the server saw nothing, so there is nothing to back off from.
+   */
   readonly consecutiveFailures: number;
   /** The Retry-After of the last poll, if the server sent one. */
   readonly retryAfterMs: number | null;
@@ -362,6 +372,7 @@ export const decide = (
     rejected: o.kind === 'Failed' ? 0 : o.rejected.length,
     freshness: o.kind === 'Failed' ? null : freshnessOf(poll.polledAt, o.reports),
     retryAfterMs: poll.retryAfterMs ?? null,
+    ...(o.kind === 'Failed' && o.unreached === true ? { unreached: true as const } : {}),
   });
 
   return drafts.map(
@@ -423,7 +434,8 @@ export const evolve = (s: FeedSnapshot, events: readonly FeedEvent[]): FeedSnaps
         polls++;
         lastPolledAt = e.polledAt;
         lastPollDurationMs = e.durationMs;
-        consecutiveFailures = e.outcome === 'Complete' ? 0 : consecutiveFailures + 1;
+        consecutiveFailures =
+          e.outcome === 'Complete' ? 0 : e.unreached === true ? consecutiveFailures : consecutiveFailures + 1;
         // Records written before Retry-After was logged have no field: they asked for no wait.
         retryAfterMs = e.retryAfterMs ?? null;
         break;

@@ -92,13 +92,23 @@ export const send = async (
   }
 };
 
-/** Reads the body, up to `cap` bytes, and accepts only a 200. 429 and 503 are rate limits, with any Retry-After. */
+/**
+ * Reads the body, up to `cap` bytes, and accepts only a 200. 429 and 503 are rate limits, with any
+ * Retry-After. The status and header are read before the body, so a rate limit stays one, and the
+ * wait it asks for is kept, even when its body is too large or breaks off.
+ */
 export const receive = async (
   url: string,
   res: Response,
   cap: number,
   o: HttpGetOptions,
 ): Promise<{ readonly ok: true; readonly page: RawPage } | Missed> => {
+  const limited = res.status === 429 || res.status === 503;
+  const rateLimit = (note = ''): Missed['failure'] => ({
+    kind: 'RateLimited',
+    detail: `HTTP ${res.status}${note}`,
+    retryAfterMs: retryAfterMs(res.headers.get('retry-after'), o.now()),
+  });
   let body: Uint8Array | null;
   try {
     body = await readCapped(res, cap);
@@ -106,21 +116,17 @@ export const receive = async (
     return {
       ok: false,
       page: null,
-      failure: { kind: timedOut(e) ? 'Timeout' : 'Network', detail: describeError(e), retryAfterMs: null },
+      failure: limited
+        ? rateLimit(`; body broke off: ${describeError(e)}`)
+        : { kind: timedOut(e) ? 'Timeout' : 'Network', detail: describeError(e), retryAfterMs: null },
     };
   }
-  if (body === null) return tooLarge(cap);
+  if (body === null)
+    return limited
+      ? { ok: false, page: null, failure: rateLimit(`; body over ${cap} bytes`) }
+      : tooLarge(cap);
   const page: RawPage = { url, httpStatus: res.status, notModified: false, body };
-  if (res.status === 429 || res.status === 503)
-    return {
-      ok: false,
-      page,
-      failure: {
-        kind: 'RateLimited',
-        detail: `HTTP ${res.status}`,
-        retryAfterMs: retryAfterMs(res.headers.get('retry-after'), o.now()),
-      },
-    };
+  if (limited) return { ok: false, page, failure: rateLimit() };
   if (res.status !== 200)
     return { ok: false, page, failure: { kind: 'Http', detail: `HTTP ${res.status}`, retryAfterMs: null } };
   return { ok: true, page };

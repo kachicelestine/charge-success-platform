@@ -137,6 +137,42 @@ describe('the open-data report', () => {
     });
   });
 
+  it("lists a source's notice once, and only when its data is in the report", async () => {
+    const notice = { attribution: 'Source: an access point', licence: 'CC BY 4.0', changes: 'filtered' };
+    const r = await report(
+      [
+        { feedId: 'eu-one', region: 'EU', notice },
+        { feedId: 'uk-small', region: 'UK', notice },
+        { feedId: 'missing', region: 'UK', notice: { ...notice, attribution: 'Source: unused' } },
+      ],
+      WINDOW,
+    );
+    if (!r.ok) throw new Error(r.error.kind);
+    expect(r.value.sources).toEqual([notice]);
+    expect(renderOpenDataReportMarkdown(r.value)).toContain(
+      '- Source: an access point. Licence: CC BY 4.0. Changes: filtered',
+    );
+    const none = await report([{ feedId: 'uk-small', region: 'UK' }], WINDOW);
+    if (!none.ok) throw new Error(none.error.kind);
+    expect(none.value.sources).toEqual([]);
+    expect(renderOpenDataReportMarkdown(none.value)).not.toContain('## Sources');
+  });
+
+  it('says how much of the window was settled, as a share', async () => {
+    const half: StatusTimeSource = {
+      statusTime: async () => ({
+        intervals: EXAMPLE,
+        gaps: 0,
+        settledUntil: new Date(WINDOW.from + 5 * H).toISOString(),
+      }),
+    };
+    const make = openDataReport({ statusTime: half, dataQuality, labeler, statusTimePolicy: POLICY });
+    const r = await make([{ feedId: 'uk-small', region: 'UK' }], WINDOW);
+    if (!r.ok) throw new Error(r.error.kind);
+    expect(r.value.feeds[0]?.basis).toEqual({ gaps: 0, settled: 0.5 });
+    expect(renderOpenDataReportMarkdown(r.value)).toContain('| feed-b | 0 | 50.00% |');
+  });
+
   it('is anonymous by construction: labels in label order, bands, shares, no feed ID and no EVSE-time', async () => {
     const r = await report(FEEDS, WINDOW);
     if (!r.ok) throw new Error(r.error.kind);
@@ -146,6 +182,12 @@ describe('the open-data report', () => {
     for (const id of ['uk-small', 'uk-big', 'eu-one', 'missing']) expect(json).not.toContain(id);
     // Every number is a share, a count of polls, minutes, or the target: never milliseconds.
     for (const ms of [H, 3_600_000, 36_000_000]) expect(json).not.toContain(`:${ms}`);
+    // The window's own bounds are its only instants: status time settled to 18:00 is all of it.
+    expect([...new Set(json.match(/\d{4}-\d\d-\d\dT[\d:.]+Z/g))].sort()).toEqual([
+      r.value.window.from,
+      r.value.window.to,
+    ]);
+    expect(r.value.feeds.map((f) => f.basis.settled)).toEqual([1, 1, 1]);
     expect(r.value.feeds[1]?.issues).toEqual({
       onsetsPerEvse: { MissingTimestamp: 0.2, NonStandardStatus: 0.4 },
       evsesWithIssues: 0.4,
@@ -197,6 +239,7 @@ describe('the open-data report', () => {
       WINDOW,
     );
     if (!r.ok) throw new Error(r.error.kind);
+    expect(r.value.feeds.map((f) => f.basis.settled)).toEqual([0, 0]); // nothing settled yet
     expect(r.value.feeds.map((f) => [f.region, f.unobserved.feed, f.unobserved.unclear])).toEqual([
       ['UK', 1, 0],
       ['EU', 0.6667, 0.3333],

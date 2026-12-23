@@ -37,6 +37,13 @@ export const renderOpenDataReportMarkdown = (r: OpenDataReport, options: { specs
     `How each figure is computed: [UK regulation 7](${specs}uk-reliability.md), [EU AFIR data](${specs}eu-afir-data.md), [data quality and unobserved time](${specs}open-data-quality.md).`,
     '',
   ];
+  if (r.sources.length > 0)
+    lines.push(
+      '## Sources',
+      '',
+      ...r.sources.map((s) => `- ${s.attribution}. Licence: ${s.licence}. Changes: ${s.changes}`),
+      '',
+    );
   if (uk.length > 0)
     lines.push(
       '## UK: regulation 7 reliability',
@@ -143,8 +150,8 @@ export const renderOpenDataReportMarkdown = (r: OpenDataReport, options: { specs
     '## Basis',
     '',
     ...table(
-      ['Feed', 'Facts lost upstream', 'Status time settled until'],
-      r.feeds.map((f) => [f.label, String(f.basis.gaps), f.basis.settledUntil ?? '—']),
+      ['Feed', 'Facts lost upstream', 'Share of the window with status time settled'],
+      r.feeds.map((f) => [f.label, String(f.basis.gaps), pct(f.basis.settled)]),
     ),
   );
   if (r.withoutData > 0) lines.push('', `${r.withoutData} feed(s) in scope were not polled in the window.`);

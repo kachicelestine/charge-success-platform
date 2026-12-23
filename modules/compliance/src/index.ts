@@ -22,6 +22,7 @@ export {
   openDataReport,
   type Region,
   type SizeBand,
+  type SourceNotice,
   sizeBand,
   type UkFigures,
   type UnobservedShares,

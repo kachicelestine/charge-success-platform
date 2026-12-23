@@ -60,12 +60,13 @@ follows once uptime with evidenced exclusions exists (design doc 0002 §6).
 2. The UK law figure never reads lower than the guidance figure, and the guidance figure equals
    the regulator's formula (property test).
 3. A figure with nothing to divide by is absent, never 0% or 100%.
-4. A report always carries its pack version, the feed's gap count, how far status time is settled,
-   and the coverage.
+4. A report always carries its pack version, the feed's gap count, the share of the window status
+   time is settled for, and the coverage.
 5. The unobserved causes add up to the pack's unobserved time, and a feed is never blamed without a
    refusal (property tests).
-6. A published report holds no feed ID, no EVSE count and no absolute time, and lists feeds in label
-   order; two feeds under one label refuse the report (tests).
+6. A published report holds no feed ID, no EVSE count and no instant but its window's bounds, and
+   lists feeds in label order; two feeds under one label refuse the report (tests). Sources whose
+   licence asks for credit are credited once, by the source's name, never a feed's operator.
 
 ## Tests
 

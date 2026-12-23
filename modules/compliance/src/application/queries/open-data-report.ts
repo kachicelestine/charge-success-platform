@@ -33,7 +33,22 @@ import type { StatusTimeSource } from '../ports/status-time-source.ts';
 
 /** The region is the law the feed publishes under: UK regulation 7, or EU AFIR Article 20. */
 export type Region = 'UK' | 'EU';
-export type FeedInScope = { readonly feedId: string; readonly region: Region };
+/**
+ * What a source's licence asks a publication to say (ADR 0017 decision 8): the attribution, the
+ * licence, and what this report changed. It names the source, such as a national access point, not
+ * an operator.
+ */
+export type SourceNotice = {
+  readonly attribution: string;
+  readonly licence: string;
+  readonly changes: string;
+};
+
+export type FeedInScope = {
+  readonly feedId: string;
+  readonly region: Region;
+  readonly notice?: SourceNotice;
+};
 
 export type SizeBand = 'none' | 'under 100' | '100–999' | '1,000–4,999' | '5,000 or more';
 
@@ -52,6 +67,12 @@ export const sizeBand = (n: number): SizeBand =>
 /** Shares are published to 4 decimal places (0.01 percentage points), never as raw ratios. */
 const share = (a: number, b: number): number | null => (b > 0 ? Math.round((a / b) * 10_000) / 10_000 : null);
 const rounded = (x: number | null): number | null => (x === null ? null : Math.round(x * 10_000) / 10_000);
+/** How much of the window status time is settled for, as a share: 0 when nothing is. */
+const settledShare = (settledUntil: string | null, w: TimeWindow): number => {
+  if (settledUntil === null) return 0;
+  const until = Math.min(Math.max(Date.parse(settledUntil), w.from), w.to);
+  return Math.round(((until - w.from) / (w.to - w.from)) * 10_000) / 10_000;
+};
 const sharesOf = <K extends string>(t: Readonly<Record<K, number>>): Record<K, number | null> => {
   const total = Object.values<number>(t).reduce((a, b) => a + b, 0);
   return Object.fromEntries(Object.entries<number>(t).map(([k, v]) => [k, share(v, total)])) as Record<
@@ -109,8 +130,11 @@ export type FeedReport = {
   readonly region: Region;
   /** EVSEs the last complete poll in the window listed. */
   readonly evses: SizeBand | null;
-  /** Facts lost upstream, and how far status time was settled: a reader's measure of the input. */
-  readonly basis: { readonly gaps: number; readonly settledUntil: string | null };
+  /**
+   * Facts lost upstream, and the share of the window status time was settled for (1 is all of it):
+   * a reader's measure of the input. A share, never an instant, so nothing outside the window shows.
+   */
+  readonly basis: { readonly gaps: number; readonly settled: number };
   readonly figures: UkFigures | AfirFigures;
   readonly unobserved: UnobservedShares;
   readonly polls: {
@@ -147,6 +171,8 @@ export type OpenDataReport = {
   readonly feeds: readonly FeedReport[];
   /** Feeds in scope that weren't polled in the window: nothing to report on them. */
   readonly withoutData: number;
+  /** The notices of the sources whose data is in the report, once each, in attribution order. */
+  readonly sources: readonly SourceNotice[];
 };
 
 export type OpenDataReportError =
@@ -197,8 +223,9 @@ export const openDataReport =
 
     const out: FeedReport[] = [];
     const labels = new Set<string>();
+    const notices = new Map<string, SourceNotice>();
     let withoutData = 0;
-    for (const { feedId, region } of feeds) {
+    for (const { feedId, region, notice } of feeds) {
       const label = deps.labeler.label(feedId);
       if (labels.has(label)) return err({ kind: 'LabelCollision', label });
       labels.add(label);
@@ -238,11 +265,12 @@ export const openDataReport =
         };
       }
       const perEvse = (n: number) => (dq.evses === null ? null : share(n, dq.evses));
+      if (notice) notices.set(notice.attribution, notice);
       out.push({
         label,
         region,
         evses: dq.evses === null ? null : sizeBand(dq.evses),
-        basis: { gaps: st.gaps, settledUntil: st.settledUntil },
+        basis: { gaps: st.gaps, settled: settledShare(st.settledUntil, window) },
         figures,
         unobserved,
         polls: {
@@ -281,5 +309,8 @@ export const openDataReport =
       },
       feeds: out,
       withoutData,
+      sources: [...notices.values()].sort((a, b) =>
+        a.attribution < b.attribution ? -1 : a.attribution > b.attribution ? 1 : 0,
+      ),
     });
   };

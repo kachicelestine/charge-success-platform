@@ -216,10 +216,61 @@ export type StatusObservationV1 = StatusObservationEnvelopeV1 &
       }
   );
 
+// ── failures.v1 ───────────────────────────────────────────────────────────────
+export type FaultDomainV1 = 'Vehicle' | 'Charger' | 'Power' | 'Service' | 'Unknown';
+/** Extensible: consumers treat an action they don't know as `WatchForRepeats`. */
+export type NextActionV1 =
+  | 'CheckAuthorization'
+  | 'CheckSiteSupply'
+  | 'RemoteReset'
+  | 'RemoteResetThenTechnician'
+  | 'ReviewOperatorCommand'
+  | 'NoChargerAction'
+  | 'WatchForRepeats';
+export type FailureSnapshotV1 = {
+  attemptId: string;
+  chargerId: string;
+  evseId: number;
+  failureReason: string;
+  startedAt: string;
+  decidedAt: string;
+  domain: FaultDomainV1;
+  /** Set exactly when domain is Unknown. */
+  unknownReason: string | null;
+  confidence: 'direct' | 'pattern' | 'none';
+  /** A ChargeX MREC code, or null with the reason none applies. */
+  mrec: { code: string | null; unmappedReason: string | null };
+  rule: string;
+  nextAction: NextActionV1;
+  policyVersion: string;
+  /** 1 for the first classification, then one more per reclassification. */
+  revision: number;
+  evidence: { chargerEventSeqs: number[] };
+};
+export type FailureEventV1 =
+  | {
+      id: string;
+      chargerId: string;
+      seq: number;
+      occurredAt: string;
+      type: 'FailureClassified';
+      failure: FailureSnapshotV1;
+    }
+  | {
+      id: string;
+      chargerId: string;
+      seq: number;
+      occurredAt: string;
+      type: 'FailureReclassified';
+      failure: FailureSnapshotV1;
+      previous: { domain: FaultDomainV1; rule: string; revision: number };
+    };
+
 export type TopicPayloads = {
   'ocpp.frames.v1': OcppFrameRecordV1;
   'charger-events.v1': ChargerEventV1;
   'attempts.v1': AttemptEventV1;
   'sessions.v1': SessionEventV1;
   'status-observations.v1': StatusObservationV1;
+  'failures.v1': FailureEventV1;
 };

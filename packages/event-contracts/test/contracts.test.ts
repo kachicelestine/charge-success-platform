@@ -4,6 +4,7 @@ import {
   type ChargerEventV1,
   compareSchemas,
   createContractValidator,
+  type FailureEventV1,
   type JsonSchema,
   type OcppFrameRecordV1,
   type SessionEventV1,
@@ -218,6 +219,50 @@ describe('conformance: TS types and JSON Schemas agree', () => {
     for (const o of all) expect(v.check('status-observations.v1', o)).toMatchObject({ ok: true });
     const bad = { ...all[0], status: { kind: 'Ocpi' } };
     expect(v.check('status-observations.v1', bad)).toMatchObject({ ok: false });
+  });
+
+  it('accepts a classification and a reclassification, and rejects a domain outside the five', () => {
+    const failure: FailureEventV1['failure'] = {
+      attemptId: 'CP-1#a1',
+      chargerId: 'CP-1',
+      evseId: 1,
+      failureReason: 'StoppedBeforeThreshold',
+      startedAt: at,
+      decidedAt: at,
+      domain: 'Unknown',
+      unknownReason: 'EitherSideCanStop',
+      confidence: 'none',
+      mrec: { code: null, unmappedReason: 'NoCodeForCause' },
+      rule: 'unknown.no-cause',
+      nextAction: 'WatchForRepeats',
+      policyVersion: 'attribution/v1',
+      revision: 1,
+      evidence: { chargerEventSeqs: [3, 7] },
+    };
+    const events: FailureEventV1[] = [
+      { id: 'CP-1:f:1', chargerId: 'CP-1', seq: 1, occurredAt: at, type: 'FailureClassified', failure },
+      {
+        id: 'CP-1:f:2',
+        chargerId: 'CP-1',
+        seq: 2,
+        occurredAt: at,
+        type: 'FailureReclassified',
+        failure: {
+          ...failure,
+          domain: 'Power',
+          unknownReason: null,
+          confidence: 'direct',
+          mrec: { code: 'CX015', unmappedReason: null },
+          rule: 'power.stop-reason',
+          nextAction: 'CheckSiteSupply',
+          revision: 2,
+        },
+        previous: { domain: 'Unknown', rule: 'unknown.no-cause', revision: 1 },
+      },
+    ];
+    for (const e of events) expect(v.check('failures.v1', e)).toMatchObject({ ok: true });
+    const bad = { ...events[0], failure: { ...failure, domain: 'Driver' } };
+    expect(v.check('failures.v1', bad)).toMatchObject({ ok: false });
   });
 });
 

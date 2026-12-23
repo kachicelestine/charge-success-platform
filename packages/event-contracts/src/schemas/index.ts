@@ -1,6 +1,7 @@
 import { AttemptsV1 } from './attempts.v1.ts';
 import type { JsonSchema } from './builders.ts';
 import { ChargerEventsV1 } from './charger-events.v1.ts';
+import { FailuresV1 } from './failures.v1.ts';
 import { OcppFramesV1 } from './ocpp-frames.v1.ts';
 import { SessionsV1 } from './sessions.v1.ts';
 import { StatusObservationsV1 } from './status-observations.v1.ts';
@@ -12,6 +13,7 @@ export const TOPICS = {
   'attempts.v1': AttemptsV1,
   'sessions.v1': SessionsV1,
   'status-observations.v1': StatusObservationsV1,
+  'failures.v1': FailuresV1,
 } as const satisfies Record<string, JsonSchema>;
 
 export type Topic = keyof typeof TOPICS;
@@ -30,6 +32,7 @@ export const TOPIC_RETENTION_MS = {
   'attempts.v1': 30 * DAY_MS,
   'sessions.v1': 30 * DAY_MS,
   'status-observations.v1': -1,
+  'failures.v1': 30 * DAY_MS,
 } as const satisfies Record<Topic, number>;
 export type { JsonSchema } from './builders.ts';
 export { CHARGER_EVENT_TYPES } from './charger-events.v1.ts';

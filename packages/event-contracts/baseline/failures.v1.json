@@ -1,0 +1,285 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.csp.dev/failures.v1.json",
+  "title": "failures.v1",
+  "description": "Who failed: one fault domain (or Unknown with a reason) per failed attempt, with its evidence. Every event carries the full failure snapshot; a reclassification appends, never overwrites.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "FailureClassified"
+        },
+        "failure": {
+          "type": "object",
+          "properties": {
+            "attemptId": {
+              "type": "string"
+            },
+            "chargerId": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "failureReason": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "decidedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "domain": {
+              "type": "string",
+              "enum": ["Vehicle", "Charger", "Power", "Service", "Unknown"]
+            },
+            "unknownReason": {
+              "type": ["string", "null"]
+            },
+            "confidence": {
+              "type": "string",
+              "enum": ["direct", "pattern", "none"]
+            },
+            "mrec": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": ["string", "null"]
+                },
+                "unmappedReason": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["code", "unmappedReason"],
+              "additionalProperties": true
+            },
+            "rule": {
+              "type": "string"
+            },
+            "nextAction": {
+              "type": "string",
+              "enum": [
+                "CheckAuthorization",
+                "CheckSiteSupply",
+                "RemoteReset",
+                "RemoteResetThenTechnician",
+                "ReviewOperatorCommand",
+                "NoChargerAction",
+                "WatchForRepeats"
+              ],
+              "x-extensible": true
+            },
+            "policyVersion": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "chargerEventSeqs": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "required": ["chargerEventSeqs"],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "attemptId",
+            "chargerId",
+            "evseId",
+            "failureReason",
+            "startedAt",
+            "decidedAt",
+            "domain",
+            "unknownReason",
+            "confidence",
+            "mrec",
+            "rule",
+            "nextAction",
+            "policyVersion",
+            "revision",
+            "evidence"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "chargerId", "seq", "occurredAt", "type", "failure"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "FailureReclassified"
+        },
+        "failure": {
+          "type": "object",
+          "properties": {
+            "attemptId": {
+              "type": "string"
+            },
+            "chargerId": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "failureReason": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "decidedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "domain": {
+              "type": "string",
+              "enum": ["Vehicle", "Charger", "Power", "Service", "Unknown"]
+            },
+            "unknownReason": {
+              "type": ["string", "null"]
+            },
+            "confidence": {
+              "type": "string",
+              "enum": ["direct", "pattern", "none"]
+            },
+            "mrec": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": ["string", "null"]
+                },
+                "unmappedReason": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["code", "unmappedReason"],
+              "additionalProperties": true
+            },
+            "rule": {
+              "type": "string"
+            },
+            "nextAction": {
+              "type": "string",
+              "enum": [
+                "CheckAuthorization",
+                "CheckSiteSupply",
+                "RemoteReset",
+                "RemoteResetThenTechnician",
+                "ReviewOperatorCommand",
+                "NoChargerAction",
+                "WatchForRepeats"
+              ],
+              "x-extensible": true
+            },
+            "policyVersion": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "chargerEventSeqs": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "required": ["chargerEventSeqs"],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "attemptId",
+            "chargerId",
+            "evseId",
+            "failureReason",
+            "startedAt",
+            "decidedAt",
+            "domain",
+            "unknownReason",
+            "confidence",
+            "mrec",
+            "rule",
+            "nextAction",
+            "policyVersion",
+            "revision",
+            "evidence"
+          ],
+          "additionalProperties": true
+        },
+        "previous": {
+          "type": "object",
+          "properties": {
+            "domain": {
+              "type": "string",
+              "enum": ["Vehicle", "Charger", "Power", "Service", "Unknown"]
+            },
+            "rule": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": ["domain", "rule", "revision"],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "chargerId", "seq", "occurredAt", "type", "failure", "previous"],
+      "additionalProperties": true
+    }
+  ],
+  "x-extensible": true
+}

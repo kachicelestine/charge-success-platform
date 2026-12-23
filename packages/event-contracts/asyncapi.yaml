@@ -59,6 +59,18 @@ channels:
       statusObservation:
         payload:
           $ref: './baseline/status-observations.v1.json'
+  failures:
+    address: failures.v1
+    description: |
+      Who failed (diagnostics): one fault domain per failed attempt (Vehicle, Charger, Power or
+      Service), or Unknown with a reason, with the ChargeX MREC code where one applies, the rule
+      that decided, a recommended next action and the charger-event seqs that prove it. A late
+      fact that changes the answer appends a FailureReclassified with a higher revision; nothing
+      is overwritten. The answer for an attempt is its highest revision.
+    messages:
+      failureEvent:
+        payload:
+          $ref: './baseline/failures.v1.json'
 operations:
   gatewayMirrorsFrames:
     action: send
@@ -81,6 +93,15 @@ operations:
   sessionsPublishSessions:
     action: send
     channel: { $ref: '#/channels/sessions' }
+  diagnosticsReadsChargerEvents:
+    action: receive
+    channel: { $ref: '#/channels/chargerEvents' }
+  diagnosticsReadsAttempts:
+    action: receive
+    channel: { $ref: '#/channels/attempts' }
+  diagnosticsPublishesFailures:
+    action: send
+    channel: { $ref: '#/channels/failures' }
   collectorPublishesStatusObservations:
     action: send
     channel: { $ref: '#/channels/statusObservations' }

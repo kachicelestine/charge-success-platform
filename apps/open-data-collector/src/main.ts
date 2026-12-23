@@ -1,11 +1,13 @@
 /**
- * Composition root of the open-data collector: polls real UK public charge-point feeds (OCPI
- * Locations), keeps every raw body as evidence, and appends the facts of each poll to a local log.
+ * Composition root of the open-data collector: polls real public charging data (UK operators' OCPI
+ * Locations feeds and EU national access points' DATEX II AFIR publications), keeps every raw body
+ * as evidence, and appends the facts of each poll to a local log.
  * State is rebuilt from that log at start-up, so a restart loses nothing it acknowledged.
  * With KAFKA_BROKERS set, the facts are then published as status-observations.v1, relayed from the
  * log: a broker that is down delays publishing, never collection.
  */
 import {
+  createDatexFeedSource,
   createFeedPoller,
   createFileFeedLog,
   createFilePublishCheckpoint,
@@ -18,6 +20,7 @@ import {
   type FeedPoller,
   nextPollDelayMs,
   type PollSummary,
+  routeByFormat,
   STATUS_OBSERVATIONS_TOPIC,
   summariseFeed,
 } from '@csp/open-data-ingestion';
@@ -38,7 +41,7 @@ import { after } from './timer.ts';
 
 const log = createLogger('open-data-collector');
 const cfg = loadConfig();
-const feeds = loadCatalogue(cfg.catalogue, cfg.only);
+const feeds = loadCatalogue(cfg.catalogues, cfg.only);
 
 const metrics = new MetricsRegistry('csp_open_data');
 trackEventLoopDelay(metrics);
@@ -66,7 +69,10 @@ const rng: Rng = {
   next: () => Math.random(),
   int: (min, max) => min + Math.floor(Math.random() * (max - min + 1)),
 };
-const source = createHttpFeedSource();
+const source = routeByFormat({
+  OcpiLocations: createHttpFeedSource(),
+  DatexAfir: createDatexFeedSource(),
+});
 const archive = createFileRawArchive(cfg.dataDir);
 const feedLog = createFileFeedLog(cfg.dataDir, {
   onTornTail: (file, dropped) => {

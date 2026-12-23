@@ -4,6 +4,7 @@
   "feeds": [
     {
       "id": "uk-1",
+      "format": "ocpi-2.2.1-locations",
       "url": "https://opendata.motorfuelgroup.net/locations",
       "intervalSeconds": 300,
       "source": "https://www.motorfuelgroup.com/ev-power/",
@@ -12,6 +13,7 @@
     },
     {
       "id": "uk-2",
+      "format": "ocpi-2.2.1-locations",
       "url": "https://opendata.geniepoint.co.uk/locations",
       "intervalSeconds": 600,
       "source": "https://drivers.geniepoint.co.uk/open-data",
@@ -20,6 +22,7 @@
     },
     {
       "id": "uk-3",
+      "format": "ocpi-2.2.1-locations",
       "url": "https://char.gy/open-ocpi/locations",
       "intervalSeconds": 3600,
       "pageDelayMs": 3000,
@@ -30,6 +33,7 @@
     },
     {
       "id": "uk-4",
+      "format": "ocpi-2.2.1-locations",
       "url": "https://api.clenergy.online/development/pcpr/locations",
       "intervalSeconds": 900,
       "source": "https://www.clenergy-ev.com/open-data/",

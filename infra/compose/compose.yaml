@@ -175,8 +175,9 @@ services:
       api: { condition: service_healthy }
     deploy: { resources: { limits: { cpus: '1.0', memory: 1536M } } }
 
-  # Real UK public charge-point open data (profile open-data, ADR 0014). Polls the feeds in
-  # apps/open-data-collector/feeds/uk.json and keeps raw bodies and status facts in the external
+  # Real public charging open data (profile open-data): UK operators' OCPI feeds (ADR 0014) and EU
+  # AFIR access points' DATEX II (ADR 0017). Polls the feeds in apps/open-data-collector/feeds/uk.json
+  # and eu.json and keeps raw bodies and status facts in the external
   # volume csp-open-data. Unlike the simulated data, it can't be regenerated, so no compose command
   # removes it (not even down --volumes or make reset). It publishes the facts to Kafka as
   # status-observations.v1, relayed from its log (ADR 0016); it doesn't depend on Kafka, so

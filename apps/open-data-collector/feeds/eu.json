@@ -1,0 +1,21 @@
+{
+  "$comment": "EU recharging data under AFIR (Regulation (EU) 2023/1804, Art. 20), as national access points publish it: DATEX II 3.7, profile AFIR Energy Infrastructure, JSON encoding (Implementing Regulation (EU) 2025/655, Art. 1(1)(b)). Feeds use neutral IDs; reports never name or rank operators. Each entry cites the access point's own pages, its licence and the attribution it asks for. Checked 2026-12-22: open, no key, no sign-up, no terms to accept. Access points that need a key or a login are left out.",
+  "licenceBasis": "AFIR Art. 20(3) requires free and unrestricted access to the data, and Art. 20(4) makes member states provide it on an open and non-discriminatory basis through national access points. Each access point's own licence and attribution are recorded per feed and must travel with anything derived from its data.",
+  "feeds": [
+    {
+      "id": "fi-1",
+      "format": "datex2-3.7-afir",
+      "url": "https://afir.digitraffic.fi/api/charging-network/v1/locations/statuses/datex2-3.7?minPower=50000",
+      "tableUrl": "https://afir.digitraffic.fi/api/charging-network/v1/locations/datex2-3.7?minPower=50000",
+      "intervalSeconds": 300,
+      "tableRefreshSeconds": 3600,
+      "clientNameHeader": "Digitraffic-User",
+      "source": "https://www.digitraffic.fi/en/road-traffic/afir/",
+      "clientRules": "https://www.digitraffic.fi/en/support/instructions/",
+      "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), per https://www.digitraffic.fi/en/terms-of-service/",
+      "attribution": "Source: Fintraffic / digitraffic.fi, license CC 4.0 BY",
+      "checkedOn": "2026-12-22",
+      "note": "National access point. minPower is in watts, so the filter keeps charging points of 50 kW and above: about 1,369 sites and 6,262 charging points, every status joined to the table. Statuses are about 73 KB gzipped (1.5 MB of JSON), the table about 315 KB gzipped (7.8 MB). Both are regenerated every minute and their ETags change with them, so the table is read hourly rather than revalidated. Compression is required (HTTP 406 without it). The status publication carries no per-point lastUpdated."
+    }
+  ]
+}

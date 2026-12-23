@@ -68,8 +68,9 @@ read in a browser; the rest from search results only, not verified):
    ETag (2026-12-22), so revalidation saves nothing, and reading the table less often is the
    courtesy instead. Between reads, each poll lists the table it used as a reused page
    (`reused: true`, not counted as bytes received), so the log still names every body a poll's facts
-   came from. A table that fails, or that the publisher marks incomplete, is not taken up: the poll
-   keeps the last good one, is **Partial** with the reason, and tries the table again next poll.
+   came from. A table that fails, that lists no tables (DATEX II 3.7 requires at least one), or that
+   the publisher marks incomplete, is not taken up: the poll keeps the last good one, is **Partial**
+   with the reason, and tries the table again next poll.
 6. **The envelope is checked, not trusted.** Another version or profile is read and reported as
    `NonStandardEnvelope`. A status publication marked incomplete (`completedPaylod: false`, as DATEX
    II spells it) makes the poll Partial, so no charging point is taken to have vanished on it.
@@ -80,8 +81,11 @@ read in a browser; the rest from search results only, not verified):
    header. That is about 312 requests a day, far inside the published limits.
 8. **Licence and attribution travel with the data.** The access point licenses its data CC BY 4.0
    and asks for the attribution "Source: Fintraffic / digitraffic.fi, license CC 4.0 BY". The
-   catalogue records both. Anything published from `fi-1` data carries them, links the licence, and
-   says what changed: filtered to 50 kW and above, statuses translated to OCPI's words.
+   catalogue records both, against the feed ID that every fact on `status-observations.v1` carries,
+   so a consumer resolves them from the catalogue rather than from a copy in each of the 18,787
+   facts a poll yields; that topic is internal, not a publication. Anything published from `fi-1`
+   data (the README, the slice 2 reports) carries them, links the licence, and says what changed:
+   filtered to 50 kW and above, statuses translated to OCPI's words.
 9. **One catalogue per regulation.** `feeds/uk.json` and `feeds/eu.json`, read together
    (`FEEDS_FILES`). A feed ID is unique across them.
 

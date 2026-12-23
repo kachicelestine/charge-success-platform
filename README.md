@@ -55,8 +55,13 @@ What it does prove:
 Real data has started. UK law requires charging operators to publish live charger status as open
 data, and a collector now reads three UK operators' feeds, keeping every response it reads as evidence
 ([ADR 0014](docs/adr/0014-open-data-collection.md)). It also reads the EU's equivalent, in the DATEX II
-format AFIR requires, from Finland's national access point (6,262 rapid charging points on its first
-poll, 2026-12-23; [ADR 0017](docs/adr/0017-eu-afir-datex2-source.md)). It publishes what changed to Kafka from its own
+format AFIR requires, from Finland's national access point: 6,262 rapid charging points (the
+collector asks only for 50 kW and above) on its first poll, 2026-12-23
+([ADR 0017](docs/adr/0017-eu-afir-datex2-source.md)). Source: Fintraffic / digitraffic.fi, license
+CC 4.0 BY ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); statuses are translated to
+OCPI's words. Each catalogue records the legal basis for its feeds, and each EU entry the licence and
+attribution its access point asks for ([feeds](apps/open-data-collector/feeds/)). It publishes what
+changed to Kafka from its own
 log, so a broker outage delays publishing but never collection ([ADR 0016](docs/adr/0016-poll-log-as-outbox.md)).
 Milestone M2 turns that into reliability and
 data-quality reports ([plan](docs/design/0002-m2-why-charging-fails.md)); no results from it are
@@ -125,7 +130,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 13 dependency-cruiser rules, module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: four topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 320 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 328 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:

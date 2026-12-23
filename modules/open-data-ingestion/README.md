@@ -113,9 +113,11 @@ Retry-After, a gap inside a record is refused, backoff), the relay (catch-up, fo
 crash before the checkpoint, batches, unacknowledged facts held back, a recreated topic republished,
 a checkpoint past the log refused) · `test/adapters`: OCPI translation table, DATEX II
 translation (the status table, a property that no other spelling reads as standard, the join on
-site and charging point, power and opening hours, envelope checks, rejected records), the DATEX II
-source against a local gzip server (table reuse and refresh, a failed or incomplete table kept out,
-an incomplete status publication, the client-name header), routing by format,
+site and charging point, power and opening hours, envelope checks, a malformed top-level list
+refused, rejected records), the DATEX II source against a local gzip server (table reuse and
+refresh, a failed, malformed or incomplete table kept out, an incomplete status publication that
+still carries a failed table's Retry-After, the client-name header), routing by format, the shared
+GET (a rate limit keeps its Retry-After when its body is too large or breaks off),
 the HTTP source against a local server (pagination, 304, 429 on the first page and mid-feed, 403
 mid-feed, caps including cached pages, a bounded ETag cache, timeouts, other-origin and invalid next
 links), one archive contract run against both the in-memory fakes and the file adapters (torn-line

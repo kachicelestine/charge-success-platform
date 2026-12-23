@@ -25,13 +25,26 @@ const inRange = (t: string, f: FailureFilter) => {
 /** Code-unit order: the same as Postgres COLLATE "C". */
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** In-memory unit of work + read model. Nothing is visible until the work commits. */
+/**
+ * In-memory unit of work + read model. Nothing is visible until the work commits. Transactions run
+ * one at a time, so a version check and the commit after it can't interleave with another
+ * transaction's: two saves at the same version can't both win.
+ */
 export class InMemoryDiagnosisStore implements DiagnosisUnitOfWork, DiagnosisReadModel {
   readonly diagnoses = new Map<ChargerId, StationDiagnosis>();
   readonly outbox: OutboundMessage[] = [];
   readonly views = new Map<string, FailureView>();
+  private tail: Promise<unknown> = Promise.resolve();
 
-  async run<T, E>(work: (tx: DiagnosisTransaction) => Promise<Result<T, E>>): Promise<Result<T, E>> {
+  run<T, E>(work: (tx: DiagnosisTransaction) => Promise<Result<T, E>>): Promise<Result<T, E>> {
+    const done = this.tail.then(() => this.runAlone(work));
+    this.tail = done.catch(() => undefined);
+    return done;
+  }
+
+  private async runAlone<T, E>(
+    work: (tx: DiagnosisTransaction) => Promise<Result<T, E>>,
+  ): Promise<Result<T, E>> {
     const diagnoses = new Map<ChargerId, StationDiagnosis>();
     const outbox: OutboundMessage[] = [];
     const views = new Map<string, FailureView>();

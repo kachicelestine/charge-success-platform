@@ -250,6 +250,24 @@ describe('attribution/v1: precedence (errors are not symmetric)', () => {
     expect(answer('ConnectorFaulted', [heat, lock])[2]).toBe('CX001');
   });
 
+  it('the first fault names the code even when it has none: a later fault with a code is a symptom', () => {
+    const internal = fault(20 * SEC, 1, 'InternalError');
+    const lock = fault(30 * SEC, 1, 'ConnectorLockFailure', 'CX001');
+    expect(answer('ConnectorFaulted', [lock, internal]).slice(0, 3)).toEqual([
+      'Charger',
+      'charger.fault-code',
+      'CodeNotInMrec',
+    ]);
+    const lostComms = fault(20 * SEC, 1, 'EVCommunicationError');
+    const ground = fault(30 * SEC, 1, 'GroundFailure');
+    expect(answer('NoTransaction', [ground, lostComms])[2]).toBe('CodeNotInMrec');
+  });
+
+  it('a fault code named like an inherited property is unrecognised, not a match', () => {
+    expect(answer('NoTransaction', [fault(30 * SEC, 1, 'toString')])[4]).toBe('UnrecognisedFaultCode');
+    expect(answer('NoTransaction', [fault(30 * SEC, 1, 'constructor')])[4]).toBe('UnrecognisedFaultCode');
+  });
+
   it('a remote stop, an unlock or an unaccepted command is no operator fault', () => {
     expect(
       answer('StoppedBeforeThreshold', [

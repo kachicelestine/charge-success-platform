@@ -55,10 +55,11 @@ const MREC_PATTERN = /^CX\d{3}$/;
  */
 export const meaningOf = (code: string | null, vendorCode: string | null): FaultCodeMeaning | null => {
   if (vendorCode !== null && MREC_PATTERN.test(vendorCode)) {
-    const known = MREC_CODES[vendorCode];
+    const known = Object.hasOwn(MREC_CODES, vendorCode) ? MREC_CODES[vendorCode] : undefined;
     return { mrec: vendorCode, domain: known ? known.domain : null };
   }
-  return code === null ? null : (OCPP_FAULT_CODES[code] ?? null);
+  // Own entries only: a code such as `toString` must not find an inherited property.
+  return code !== null && Object.hasOwn(OCPP_FAULT_CODES, code) ? (OCPP_FAULT_CODES[code] ?? null) : null;
 };
 
 /** A code OCPP uses for "no fault": not evidence of anything. */

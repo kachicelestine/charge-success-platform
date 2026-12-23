@@ -59,11 +59,14 @@ ADR 0020 (failure cases inside a per-station aggregate).
 7. The answer depends on which facts are in the window, not on how the two topics interleave.
    Evidence is kept for 6 hours behind the slower topic, with a hard cap behind the charger's equal
    to the input topics' 30-day retention, so a consumer catching up never prunes what Kafka still holds.
+   Which facts count for a case is decided by the charger-event stream alone, so a fact more than 6
+   hours late counts for no case in any interleaving.
 
 ## Tests
 
-41 policy examples, one per rule and precedence edge · 15 aggregate specs and properties: the final
-answers don't depend on how the topics interleave (late facts included), and each failed attempt
+43 policy examples, one per rule and precedence edge · 19 aggregate specs and properties: the final
+answers don't depend on how the topics interleave (late facts included, some past the retention), and each failed attempt
 gets one case with gapless revisions · use-case tests (outbox validated against `failures.v1`,
 replay, flush, concurrency conflict) · inbound adapter tests · a mixed-faults run end to end, graded
-against the hidden labels · 39 hand mutations: 36 killed, 3 equivalent (fault-attribution spec §10).
+against the hidden labels · 39 hand mutations: 37 killed, 2 equivalent, and 8 reverts of review fixes,
+all killed (fault-attribution spec §10).

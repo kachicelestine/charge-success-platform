@@ -78,6 +78,24 @@ describe('diagnose: the use case', () => {
     expect(uow.outbox.map((m) => m.value.failure.unknownReason)).toEqual(['NoTransactionNoCause']);
   });
 
+  it('of two overlapping saves at the same version, exactly one wins and only its outbox is published', async () => {
+    const { uow, run } = setup();
+    await run({ chargerId: CP, inputs: [{ kind: 'Fact', fact: tick(0) }] });
+    const save = (note: number) =>
+      uow.run(async (tx) => {
+        const s = await tx.loadDiagnosis(CP);
+        if (!s) throw new Error('missing');
+        await tx.appendToOutbox(CP, []);
+        const saved = await tx.saveDiagnosis({ ...s, eventCount: note }, 1);
+        await new Promise((resolve) => setTimeout(resolve, 5)); // commit later, while the other one runs
+        return saved;
+      });
+    const results = await Promise.all([save(10), save(20)]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok)).toMatchObject([{ error: { kind: 'ConcurrencyConflict' } }]);
+    expect(uow.diagnoses.get(CP)?.version).toBe(2);
+  });
+
   it('a save against a stale version is a conflict, and nothing is published', async () => {
     const { uow, run } = setup();
     await run({ chargerId: CP, inputs: [{ kind: 'Fact', fact: tick(0) }] });

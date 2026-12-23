@@ -103,9 +103,10 @@ const faultsIn = (facts: readonly EvidenceFact[]): Fault[] => {
   return out.sort((a, b) => a.seq - b.seq);
 };
 
+/** The first fault the charger reported names the code. If it has none, no code applies. */
 const mrecOf = (faults: readonly Fault[]): Mrec => {
-  const first = faults.find((f) => f.meaning?.mrec);
-  return first?.meaning?.mrec ? code(first.meaning.mrec) : none('CodeNotInMrec');
+  const first = faults[0]?.meaning?.mrec;
+  return first ? code(first) : none('CodeNotInMrec');
 };
 
 /**

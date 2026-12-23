@@ -94,11 +94,14 @@ export const toFailedAttempt = (e: AttemptEventV1): MappedAttempt => {
   const decidedAt = a.decidedAt === null ? null : Instant.parse(a.decidedAt);
   if (!id.ok || !startedAt.ok || decidedAt === null || !decidedAt.ok || a.failureReason === null)
     return { kind: 'Invalid', reason: 'AttemptFailed without an id, times or a failure reason' };
+  // attempts.v1 doesn't order the two times. Both are charger times, and a charger clock that steps
+  // back between the start and the decision reverses them. The later one is taken as the decision,
+  // so the failed attempt still gets its case instead of being dropped.
   const made = failedAttempt({
     attemptId: id.value,
     evseId: a.evseId,
     startedAt: startedAt.value,
-    decidedAt: decidedAt.value,
+    decidedAt: Math.max(decidedAt.value, startedAt.value) as Instant,
     failureReason: a.failureReason,
     evidence: a.evidence.chargerEventSeqs,
   });

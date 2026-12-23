@@ -21,6 +21,9 @@ import { type EvidenceFact, evseOf, type Fact, isEvidence } from './fact.ts';
  *    while attempts lag charger events by less than the hard retention cap. Evidence is kept for
  *    the retention behind the slower of the two topics, so a consumer catching up on one topic
  *    never prunes what the other still needs.
+ *  - Which facts count for a case is decided by the charger-event stream alone (`countsFor`): a
+ *    fact counts if it arrived before charger time completed the window, or while the whole window
+ *    is still within the retention. A later fact counts for no case, in every interleaving.
  */
 export type FailureCase = {
   readonly attempt: FailedAttempt;
@@ -45,7 +48,7 @@ export type StationDiagnosis = {
   readonly attemptsWatermark: Instant | null;
   /** Facts before this instant have been pruned. */
   readonly prunedBefore: Instant | null;
-  readonly facts: readonly EvidenceFact[];
+  readonly facts: readonly HeldFact[];
   /** Failed attempts waiting for their window to complete. */
   readonly pending: readonly FailedAttempt[];
   /** Classified cases kept for the retention, so late facts can reclassify them. */
@@ -53,6 +56,9 @@ export type StationDiagnosis = {
   /** Last assigned output-event number: failures.v1 consumers deduplicate on it. */
   readonly eventCount: number;
 };
+
+/** An evidence fact as held: with the station's charger time when it arrived. */
+export type HeldFact = EvidenceFact & { readonly arrived: Instant };
 
 export type DiagnosisInput =
   | { readonly kind: 'Fact'; readonly fact: Fact }
@@ -101,17 +107,26 @@ const hasRef = (f: EvidenceFact): f is Extract<EvidenceFact, { transactionRef: s
   'transactionRef' in f;
 
 /**
+ * Whether a held fact counts for an attempt. On time: it arrived before the station's charger time
+ * completed the window. Late: it arrived while the whole window was still within the retention, so
+ * the window is still held in full whichever topic is ahead. Anything later counts for nothing.
+ * Both tests read only the charger-event stream and the attempt, never how the topics interleaved.
+ */
+const countsFor = (f: HeldFact, a: FailedAttempt, p: AttributionPolicy): boolean =>
+  f.arrived < windowEnd(a, p) || f.arrived - p.retentionMs <= a.startedAt;
+
+/**
  * The facts that belong to an attempt. Its transactions' facts count until the post-decision window
  * ends, because a charger sends the stop reason after it restarts. Its EVSE's and the station's
  * other facts count until the EVSE is reported available again, so the next driver's facts never
  * leak into this attempt. An attempt on EVSE 0 (a card refused before any plug-in) sees only the
  * station's facts.
  */
-export const windowOf = (
-  facts: readonly EvidenceFact[],
+export const windowOf = <F extends EvidenceFact>(
+  facts: readonly F[],
   a: FailedAttempt,
   p: AttributionPolicy,
-): EvidenceFact[] => {
+): F[] => {
   const end = windowEnd(a, p);
   let freed = end;
   for (const f of facts)
@@ -131,7 +146,7 @@ export const windowOf = (
       a.evseId !== 0 &&
       f.evseId === a.evseId &&
       f.at >= a.startedAt &&
-      f.at <= end
+      f.at <= a.decidedAt
     )
       refs.add(f.transactionRef);
   return facts.filter((f) => {
@@ -148,7 +163,8 @@ const classify = (
   p: AttributionPolicy,
 ): { readonly attribution: Attribution; readonly evidence: readonly number[] } => {
   const evidenceExpired = s.prunedBefore !== null && a.startedAt < s.prunedBefore;
-  const attribution = attribute(a, windowOf(s.facts, a, p), { evidenceExpired });
+  const counted = s.facts.filter((f) => countsFor(f, a, p));
+  const attribution = attribute(a, windowOf(counted, a, p), { evidenceExpired });
   const evidence = [...new Set([...a.evidence, ...attribution.used])].sort((x, y) => x - y);
   return { attribution, evidence };
 };
@@ -167,16 +183,14 @@ export const applyInput = (
   if (input.kind === 'Fact') {
     const f = input.fact;
     if (f.seq <= s.lastFactSeq) return { state, events: [] };
-    s = {
-      ...s,
-      lastFactSeq: f.seq,
-      watermark: s.watermark === null || f.at > s.watermark ? f.at : s.watermark,
-      facts: isEvidence(f) ? [...s.facts, f] : s.facts,
-    };
+    const watermark = s.watermark === null || f.at > s.watermark ? f.at : s.watermark;
+    const held: HeldFact | null = isEvidence(f) ? { ...f, arrived: watermark } : null;
+    s = { ...s, lastFactSeq: f.seq, watermark, facts: held ? [...s.facts, held] : s.facts };
     // A late fact inside a classified window can change its answer: re-run, append if it did.
-    if (isEvidence(f)) {
+    if (held) {
       const cases = s.cases.map((c) => {
         if (f.at < c.attempt.startedAt || f.at > windowEnd(c.attempt, p)) return c;
+        if (!countsFor(held, c.attempt, p)) return c;
         const next = classify(s, c.attempt, p);
         if (sameAnswer(next.attribution, c.attribution)) return c;
         const revised: FailureCase = { ...c, ...next, policyVersion: p.version, revision: c.revision + 1 };
@@ -227,11 +241,13 @@ export const applyInput = (
   }
 
   // Keep evidence and classified cases for the retention behind the slower topic, and never longer
-  // than the hard cap behind the charger's. Pruned in steps, so a busy station doesn't rescan its
-  // facts on every event.
+  // than the hard cap behind the charger's. Never prune into a pending attempt's window: one decided
+  // long after it started (a charger silent through an outage) still needs its start. Pruned in
+  // steps, so a busy station doesn't rescan its facts on every event.
   if (s.watermark !== null) {
     const slower = s.attemptsWatermark === null ? -Infinity : Math.min(s.watermark, s.attemptsWatermark);
-    const horizon = Math.max(s.watermark - p.maxRetentionMs, slower - p.retentionMs) as Instant;
+    let horizon = Math.max(s.watermark - p.maxRetentionMs, slower - p.retentionMs) as Instant;
+    for (const a of s.pending) if (a.startedAt < horizon) horizon = a.startedAt;
     if (s.prunedBefore === null || horizon - s.prunedBefore >= PRUNE_STEP_MS) {
       s = {
         ...s,

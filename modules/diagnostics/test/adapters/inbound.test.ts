@@ -132,6 +132,15 @@ describe('toFailedAttempt: attempts.v1', () => {
     expect(toFailedAttempt(attemptEvent('AttemptStarted'))).toMatchObject({ kind: 'Attempt', failed: null });
   });
 
+  it('a decision dated before its start (a charger clock that stepped back) is taken at the start, not dropped', () => {
+    const r = toFailedAttempt(
+      attemptEvent('AttemptFailed', { startedAt: at, decidedAt: '2026-03-02T07:59:00.000Z' }),
+    );
+    expect(r).toMatchObject({ kind: 'Attempt', failed: { attemptId: 'CP-1#a1' } });
+    if (r.kind !== 'Attempt' || r.failed === null) throw new Error('expected a failed attempt');
+    expect(r.failed.decidedAt).toBe(r.failed.startedAt);
+  });
+
   it('refuses a failure with no evidence or no reason: its case could not be proved', () => {
     expect(toFailedAttempt(attemptEvent('AttemptFailed', { evidence: { chargerEventSeqs: [] } }))).toEqual({
       kind: 'Invalid',

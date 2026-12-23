@@ -18,6 +18,7 @@ import {
   booted,
   chargingState,
   ended,
+  fault,
   MIN,
   resetSeq,
   SEC,
@@ -104,6 +105,18 @@ describe("windowOf: the facts that belong to an attempt, and not the next driver
     expect(windowOf(tx, attempt('StationRebooted'), P).map((f) => f.seq)).toEqual([3]);
   });
 
+  it("a transaction started after the decision is the next driver's, even inside the post-decision window", () => {
+    const facts = [
+      status(0, 1, 'Occupied'),
+      status(65 * SEC, 1, 'Available'),
+      started(70 * SEC, 1, 'tx-next'),
+      ended(90 * SEC, 'tx-next', 'PowerLoss'),
+    ] as EvidenceFact[];
+    expect(windowOf(facts, attempt('NoTransaction', { decidedMs: 60 * SEC }), P).map((f) => f.seq)).toEqual([
+      1, 2,
+    ]);
+  });
+
   it('an Available before the decision does not close the window: only one at or after it does', () => {
     const facts = [
       status(10 * SEC, 1, 'Available'), // a status bounce while the attempt is still open
@@ -128,6 +141,54 @@ describe('StationDiagnosis', () => {
     expect(after.events[0]?.at).toBe(a.decidedAt);
     expect(after.state.pending).toEqual([]);
     expect(run([fact(tick(90 * MIN))], after.state).events).toEqual([]);
+  });
+
+  it('a fact counts for a case if it arrived before charger time completed the window, or within the retention', () => {
+    const a = attempt('NoTransaction', { decidedMs: 60 * SEC, evidence: [1] });
+    const sag = () => fault(30 * SEC, 1, 'UnderVoltage', 'CX006');
+    const first = run([fact(status(0, 1, 'Occupied')), failed(a), fact(tick(10 * MIN))]);
+    expect(first.events.map((e) => e.failure.attribution.rule)).toEqual(['unknown.no-cause']);
+    // Five hours on, inside the retention: the case is held in full, and the late fact reclassifies it.
+    const inTime = run([fact(tick(5 * 60 * MIN)), fact(sag())], first.state);
+    expect(inTime.events.map((e) => [e.type, e.failure.revision, e.failure.attribution.rule])).toEqual([
+      ['FailureReclassified', 2, 'power.fault-code'],
+    ]);
+    // Seven hours on, past it: the fact counts for nothing, whether the case is held or not yet seen.
+    const tooLate = run([fact(tick(7 * 60 * MIN)), fact(sag())], first.state);
+    expect(tooLate.events).toEqual([]);
+    const attemptLast = run([
+      fact(status(0, 1, 'Occupied')),
+      fact(tick(7 * 60 * MIN)),
+      fact(sag()),
+      failed(a, 7 * 60 * MIN),
+    ]);
+    expect(attemptLast.events.map((e) => e.failure.attribution.rule)).toEqual(['unknown.no-cause']);
+  });
+
+  it('a fact too late for a held case whose start is already pruned leaves its answer alone', () => {
+    const a = attempt('NoTransaction', { startedMs: 0, decidedMs: 15 * MIN, evidence: [1] });
+    const later: DiagnosisInput = { kind: 'Attempt', seq: 99, at: at(6 * 60 * MIN + 10 * MIN), failed: null };
+    const held = run([fact(status(0, 1, 'Occupied')), failed(a), fact(tick(6 * 60 * MIN + 10 * MIN)), later]);
+    // The prune point has passed the attempt's start, but not its window's end: the case is held.
+    expect(held.state.prunedBefore).toBeGreaterThan(a.startedAt);
+    expect(held.state.cases).toHaveLength(1);
+    const { events } = run([fact(fault(5 * MIN, 1, 'UnderVoltage', 'CX006'))], held.state);
+    expect(events).toEqual([]);
+  });
+
+  it('a stop reason queued through a long outage still counts: it arrives before the window completes', () => {
+    // The charger is silent for ten hours; charging-sessions decides the attempt at the reboot, and
+    // the queued stop reason follows the boot notification.
+    const tenHours = 10 * 60 * MIN;
+    const a = attempt('StationRebooted', { decidedMs: tenHours, evidence: [1] });
+    const { events } = run([
+      fact(started(10 * SEC, 1, 'tx-1')),
+      fact(booted(tenHours, 'PowerUp')),
+      fact(ended(20 * SEC, 'tx-1', 'PowerLoss')),
+      failed(a, tenHours),
+      fact(tick(tenHours + 10 * MIN)),
+    ]);
+    expect(events.map((e) => e.failure.attribution.rule)).toEqual(['power.stop-reason']);
   });
 
   it('a flush classifies what is pending with the facts at hand', () => {
@@ -244,7 +305,7 @@ describe('StationDiagnosis: properties', () => {
     'refused',
   ] as const;
   type Kind = (typeof KINDS)[number];
-  const day = (kinds: readonly { kind: Kind; evse: number; late: boolean }[]) => {
+  const day = (kinds: readonly { kind: Kind; evse: number; late: boolean }[], gap = false) => {
     resetSeq();
     const facts: EvidenceFact[] = [];
     const lateFacts: EvidenceFact[] = [];
@@ -322,12 +383,21 @@ describe('StationDiagnosis: properties', () => {
         }),
       );
     });
+    // With a gap, seven hours pass and another attempt is decided before the late facts arrive: they
+    // are past the retention, and whether a case was still held must not change any answer.
+    const gapFacts: EvidenceFact[] = [];
+    const last = kinds.length * 10 * MIN + (gap ? 7 * 60 * MIN : 0);
+    if (gap) {
+      gapFacts.push(status(last, 1, 'Occupied'), status(last + 3 * MIN, 1, 'Available'));
+      attempts.push(
+        attempt('NoTransaction', { id: 'a-gap', evseId: 1, startedMs: last, decidedMs: last + 60 * SEC }),
+      );
+    }
     // Seqs are arrival order: a late fact gets its seq when it finally arrives.
-    const arrival = [...facts.sort((x, y) => x.at - y.at || x.seq - y.seq), ...lateFacts].map((f, i) => ({
-      ...f,
-      seq: i + 1,
-    }));
-    const end = tick(kinds.length * 10 * MIN + 30 * MIN);
+    const arrival = [...facts.sort((x, y) => x.at - y.at || x.seq - y.seq), ...gapFacts, ...lateFacts].map(
+      (f, i) => ({ ...f, seq: i + 1 }),
+    );
+    const end = tick(last + 30 * MIN);
     return { facts: [...arrival, { ...end, seq: arrival.length + 1 }] as Fact[], attempts };
   };
   const dayArb = fc.array(
@@ -341,24 +411,29 @@ describe('StationDiagnosis: properties', () => {
 
   it('the final answers do not depend on how the two topics interleave, late facts included', () => {
     fc.assert(
-      fc.property(dayArb, fc.array(fc.boolean(), { minLength: 80, maxLength: 80 }), (kinds, coin) => {
-        const { facts, attempts } = day(kinds);
-        const f = facts.map((x): DiagnosisInput => ({ kind: 'Fact', fact: x }));
-        const a = attemptInputs(attempts);
-        const merged: DiagnosisInput[] = [];
-        let i = 0;
-        let j = 0;
-        let k = 0;
-        while (i < f.length || j < a.length) {
-          const takeFact = j >= a.length || (i < f.length && (coin[k++ % coin.length] ?? true));
-          merged.push(takeFact ? (f[i++] as DiagnosisInput) : (a[j++] as DiagnosisInput));
-        }
-        const flush: DiagnosisInput = { kind: 'Flush' };
-        const factsFirst = latest(run([...f, ...a, flush]).events);
-        expect(latest(run([...a, ...f, flush]).events)).toEqual(factsFirst);
-        expect(latest(run([...merged, flush]).events)).toEqual(factsFirst);
-        expect(factsFirst.size).toBe(attempts.length);
-      }),
+      fc.property(
+        dayArb,
+        fc.boolean(),
+        fc.array(fc.boolean(), { minLength: 80, maxLength: 80 }),
+        (kinds, gap, coin) => {
+          const { facts, attempts } = day(kinds, gap);
+          const f = facts.map((x): DiagnosisInput => ({ kind: 'Fact', fact: x }));
+          const a = attemptInputs(attempts);
+          const merged: DiagnosisInput[] = [];
+          let i = 0;
+          let j = 0;
+          let k = 0;
+          while (i < f.length || j < a.length) {
+            const takeFact = j >= a.length || (i < f.length && (coin[k++ % coin.length] ?? true));
+            merged.push(takeFact ? (f[i++] as DiagnosisInput) : (a[j++] as DiagnosisInput));
+          }
+          const flush: DiagnosisInput = { kind: 'Flush' };
+          const factsFirst = latest(run([...f, ...a, flush]).events);
+          expect(latest(run([...a, ...f, flush]).events)).toEqual(factsFirst);
+          expect(latest(run([...merged, flush]).events)).toEqual(factsFirst);
+          expect(factsFirst.size).toBe(attempts.length);
+        },
+      ),
       { numRuns: 200 },
     );
   });

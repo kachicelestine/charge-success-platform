@@ -8,6 +8,7 @@ import type {
   RawPage,
 } from '../../application/ports/feed-source.ts';
 import type { EvseReport, RejectedRecord } from '../../domain/feed-snapshot.ts';
+import { type Missed, parseJson, receive, send, tooLarge } from './http-get.ts';
 import { nextLink, translateLocationsPage } from './ocpi/translate-locations.ts';
 
 export type HttpFeedSourceOptions = {
@@ -86,52 +87,6 @@ class PageCache {
 }
 
 type Got = { readonly ok: true; readonly page: RawPage; readonly next: Result<string | null, string> };
-type Missed = { readonly ok: false; readonly failure: FetchProblem; readonly page: RawPage | null };
-
-/** Retry-After is either seconds or an HTTP date (RFC 9110 §10.2.3). */
-export const retryAfterMs = (header: string | null, now: number): number | null => {
-  if (header === null) return null;
-  const trimmed = header.trim();
-  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
-  const at = Date.parse(trimmed);
-  return Number.isNaN(at) ? null : Math.max(0, at - now);
-};
-
-/** Reads a body but stops at `cap` bytes, so a hostile or broken server can't exhaust memory. */
-const readCapped = async (res: Response, cap: number): Promise<Uint8Array | null> => {
-  const declared = Number(res.headers.get('content-length') ?? Number.NaN);
-  if (Number.isFinite(declared) && declared > cap) {
-    await res.body?.cancel();
-    return null;
-  }
-  if (!res.body) return new Uint8Array();
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > cap) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.byteLength;
-  }
-  return out;
-};
-
-const describeError = (e: unknown): string => {
-  const cause = e instanceof Error && e.cause instanceof Error ? `: ${e.cause.message}` : '';
-  return `${e instanceof Error ? e.message : String(e)}${cause}`.slice(0, 300);
-};
-
 export type HttpFeedSource = FeedSource & {
   /** Size of one feed's ETag cache, for tests and diagnostics. */
   cacheSize(feedId: string): { readonly entries: number; readonly bytes: number };
@@ -145,29 +100,14 @@ export type HttpFeedSource = FeedSource & {
 export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {}): HttpFeedSource => {
   const o: HttpFeedSourceOptions = { ...DEFAULT_HTTP_OPTIONS, ...options };
   const caches = new Map<string, PageCache>();
-  const tooLarge = (cap: number): Missed => ({
-    ok: false,
-    page: null,
-    failure: { kind: 'TooLarge', detail: `page over ${cap} bytes`, retryAfterMs: null },
-  });
 
   const getPage = async (url: string, cache: PageCache, cap: number): Promise<Got | Missed> => {
     const headers: Record<string, string> = { 'user-agent': o.userAgent, accept: 'application/json' };
     const cached = cache.get(url);
     if (cached) headers['if-none-match'] = cached.etag;
-    let res: Response;
-    try {
-      res = await o.fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(o.timeoutMs) });
-    } catch (e) {
-      const timedOut = e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError');
-      return {
-        ok: false,
-        page: null,
-        failure: timedOut
-          ? { kind: 'Timeout', detail: `no response within ${o.timeoutMs} ms`, retryAfterMs: null }
-          : { kind: 'Network', detail: describeError(e), retryAfterMs: null },
-      };
-    }
+    const sent = await send(url, headers, o);
+    if (!sent.ok) return { ok: false, page: null, failure: sent.failure };
+    const res = sent.res;
     if (res.status === 304 && cached) {
       await res.body?.cancel();
       // A cached body counts against the poll like a fresh one.
@@ -178,36 +118,13 @@ export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {
         next: ok(cached.next),
       };
     }
-    let body: Uint8Array | null;
-    try {
-      body = await readCapped(res, cap);
-    } catch (e) {
-      const timedOut = e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError');
-      return {
-        ok: false,
-        page: null,
-        failure: { kind: timedOut ? 'Timeout' : 'Network', detail: describeError(e), retryAfterMs: null },
-      };
-    }
-    if (body === null) return tooLarge(cap);
-    const page: RawPage = { url, httpStatus: res.status, notModified: false, body };
-    if (res.status === 429 || res.status === 503)
-      return {
-        ok: false,
-        page,
-        failure: {
-          kind: 'RateLimited',
-          detail: `HTTP ${res.status}`,
-          retryAfterMs: retryAfterMs(res.headers.get('retry-after'), o.now()),
-        },
-      };
-    if (res.status !== 200)
-      return { ok: false, page, failure: { kind: 'Http', detail: `HTTP ${res.status}`, retryAfterMs: null } };
+    const got = await receive(url, res, cap, o);
+    if (!got.ok) return got;
     const next = nextLink(res.headers.get('link'), url);
     const etag = res.headers.get('etag');
-    if (etag && next.ok) cache.set(url, { etag, body, next: next.value });
+    if (etag && next.ok) cache.set(url, { etag, body: got.page.body, next: next.value });
     else cache.delete(url);
-    return { ok: true, page, next };
+    return { ok: true, page: got.page, next };
   };
 
   return {
@@ -260,10 +177,8 @@ export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {
         pages.push(got.page);
         bytes += got.page.body.byteLength;
 
-        let json: unknown;
-        try {
-          json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(got.page.body));
-        } catch {
+        const json = parseJson(got.page.body);
+        if (json === null) {
           cache.delete(url);
           return stop({
             kind: 'NotJson',
@@ -271,7 +186,7 @@ export const createHttpFeedSource = (options: Partial<HttpFeedSourceOptions> = {
             retryAfterMs: null,
           });
         }
-        const translated = translateLocationsPage(json);
+        const translated = translateLocationsPage(json.value);
         if (!translated.ok) {
           cache.delete(url);
           return stop({ kind: 'NotLocations', detail: translated.error.detail, retryAfterMs: null });

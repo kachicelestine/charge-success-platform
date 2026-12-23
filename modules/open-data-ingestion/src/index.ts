@@ -1,5 +1,7 @@
 /** Public API of the open-data-ingestion bounded context. */
 
+export { createDatexFeedSource, type DatexFeedSource } from './adapters/outbound/datex-feed-source.ts';
+export { routeByFormat } from './adapters/outbound/feed-source-router.ts';
 export {
   createFileFeedLog,
   FeedLogCorrupted,
@@ -44,6 +46,7 @@ export {
 export type { ArchivedPage, FeedLog, PollRecord, RawArchive } from './application/ports/feed-archive.ts';
 export type {
   FeedDefinition,
+  FeedFormat,
   FeedSource,
   FetchedFeed,
   FetchFailure,

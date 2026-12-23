@@ -2,7 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { unwrap } from '@csp/shared-kernel';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createHttpFeedSource, retryAfterMs } from '../../src/adapters/outbound/http-feed-source.ts';
+import { createHttpFeedSource } from '../../src/adapters/outbound/http-feed-source.ts';
+import { retryAfterMs } from '../../src/adapters/outbound/http-get.ts';
 import type { FeedDefinition } from '../../src/application/ports/feed-source.ts';
 import { FeedId } from '../../src/domain/feed-snapshot.ts';
 

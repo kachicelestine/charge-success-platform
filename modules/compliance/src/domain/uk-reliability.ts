@@ -85,6 +85,20 @@ export type UkReliability = {
 const ratio = (a: number, b: number): number | null => (b > 0 ? a / b : null);
 
 /**
+ * The part of an interval this pack assesses: a rapid EVSE's time inside its access hours, clipped
+ * to the window. Unobserved time is split by cause over exactly these parts.
+ */
+export const ukAssessedParts =
+  (pack: UkReliabilityPack) =>
+  (i: StatusInterval, window: TimeWindow): readonly TimeWindow[] => {
+    const from = Math.max(i.from, window.from);
+    const to = Math.min(i.to, window.to);
+    const kw = i.description?.maxPowerKw ?? null;
+    if (to <= from || kw === null || kw < pack.rapidKw) return [];
+    return ukOpenParts(i.description?.accessHours ?? { kind: 'NotPublished' }, { from, to } as TimeWindow);
+  };
+
+/**
  * Pure: assesses one network's status time over a window. The network is one operator's feed. Shares
  * are time-weighted over every rapid EVSE: the guidance's means over charge points have the same
  * count above and below the line, so they reduce to these totals.

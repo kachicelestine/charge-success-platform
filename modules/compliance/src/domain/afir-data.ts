@@ -55,6 +55,13 @@ export type AfirData = {
 
 const ratio = (a: number, b: number): number | null => (b > 0 ? a / b : null);
 
+/** The part of an interval this pack assesses: all of it inside the window, for every EVSE. */
+export const afirAssessedParts = (i: StatusInterval, window: TimeWindow): readonly TimeWindow[] => {
+  const from = Math.max(i.from, window.from);
+  const to = Math.min(i.to, window.to);
+  return to > from ? [{ from, to } as TimeWindow] : [];
+};
+
 /** Pure: measures one feed's dynamic data over a window, for every EVSE it publishes. */
 export const assessAfirData = (
   intervals: readonly StatusInterval[],

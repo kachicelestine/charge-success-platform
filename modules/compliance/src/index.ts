@@ -1,5 +1,9 @@
 /** Public API of the compliance bounded context. */
 
+export { createHmacFeedLabeler, MIN_LABEL_KEY_LENGTH } from './adapters/outbound/hmac-feed-labeler.ts';
+export { renderOpenDataReportMarkdown } from './adapters/outbound/markdown-report.ts';
+export type { DataQualitySource, FeedDataQuality } from './application/ports/data-quality-source.ts';
+export type { FeedLabeler } from './application/ports/feed-labeler.ts';
 export type { FeedStatusTime, StatusTimeSource } from './application/ports/status-time-source.ts';
 export {
   type AfirDataReport,
@@ -9,9 +13,24 @@ export {
   type UkReliabilityReport,
 } from './application/queries/compliance-reports.ts';
 export {
+  type AfirFigures,
+  type FeedInScope,
+  type FeedReport,
+  type OpenDataReport,
+  type OpenDataReportDeps,
+  type OpenDataReportError,
+  openDataReport,
+  type Region,
+  type SizeBand,
+  sizeBand,
+  type UkFigures,
+  type UnobservedShares,
+} from './application/queries/open-data-report.ts';
+export {
   type AfirData,
   type AfirDataClass,
   type AfirDataPack,
+  afirAssessedParts,
   afirDataClass,
   assessAfirData,
   EU_AFIR_ART20_DATA_V1,
@@ -33,4 +52,16 @@ export {
   type UkReliability,
   type UkReliabilityPack,
   type UkReliabilityTime,
+  ukAssessedParts,
 } from './domain/uk-reliability.ts';
+export {
+  type AssessedParts,
+  causeOf,
+  type PollAttempt,
+  type PollCause,
+  UNOBSERVED_CAUSE_V1,
+  type UnobservedByCause,
+  type UnobservedCause,
+  type UnobservedCausePolicy,
+  unobservedByCause,
+} from './domain/unobserved-cause.ts';

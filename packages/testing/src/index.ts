@@ -19,5 +19,6 @@ export {
   type Sample,
   type SimStatus,
   type SimVersion,
+  type StopReason,
   VirtualCharger,
 } from './virtual-charger.ts';

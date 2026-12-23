@@ -1,3 +1,4 @@
+import type { V16StopReason, V201BootReason, V201Reason, V201TriggerReason } from '@csp/ocpp-protocol';
 import type { ManualClock } from './clock.ts';
 
 export type SimVersion = '1.6' | '2.0.1';
@@ -10,6 +11,8 @@ export type Sample = {
   readonly voltageV?: number;
   readonly socPercent?: number;
 };
+/** A stop reason valid in the charger's protocol version (1.6 and 2.0.1 have different lists). */
+export type StopReason = V16StopReason | V201Reason;
 
 /** How a virtual charger reaches a CSMS: recorded offline, or a real WebSocket through the gateway. */
 export interface ChargerTransport {
@@ -68,14 +71,19 @@ export class VirtualCharger {
     return this.transport.close(code, reason);
   }
 
-  async boot(): Promise<void> {
+  /**
+   * After a boot the station has forgotten what it reported, so 2.0.1 reports every status again.
+   * `reason` is sent in 2.0.1 only; 1.6 has no field for it.
+   */
+  async boot(reason: V201BootReason = 'PowerUp'): Promise<void> {
+    this.lastStatus.clear();
     await this.call(
       'BootNotification',
       this.version === '1.6'
         ? { chargePointVendor: 'SimVendor', chargePointModel: 'SimDC-150', firmwareVersion: '1.0.0' }
         : {
             chargingStation: { vendorName: 'SimVendor', model: 'SimDC-150', firmwareVersion: '1.0.0' },
-            reason: 'PowerUp',
+            reason,
           },
     );
   }
@@ -185,7 +193,11 @@ export class VirtualCharger {
     return { timestamp: this.nowIso(), sampledValue: sampled };
   }
 
-  async meter(evse: number, s: Sample): Promise<void> {
+  /**
+   * `suspended` says who holds charging back when no power flows: the car (2.0.1 `SuspendedEV`,
+   * the default) or the charger (`SuspendedEVSE`). 1.6 meter values have no field for it.
+   */
+  async meter(evse: number, s: Sample, opts: { readonly suspended?: 'EV' | 'EVSE' } = {}): Promise<void> {
     const open = this.tx.get(evse);
     if (this.version === '1.6') {
       await this.call('MeterValues', {
@@ -207,7 +219,10 @@ export class VirtualCharger {
       timestamp: this.nowIso(),
       triggerReason: charging && !open.charging ? 'ChargingStateChanged' : 'MeterValuePeriodic',
       seqNo: open.seqNo,
-      transactionInfo: { transactionId: open.txId, chargingState: charging ? 'Charging' : 'SuspendedEV' },
+      transactionInfo: {
+        transactionId: open.txId,
+        chargingState: charging ? 'Charging' : opts.suspended === 'EVSE' ? 'SuspendedEVSE' : 'SuspendedEV',
+      },
       evse: { id: evse, connectorId: 1 },
       meterValue: [this.meterValue(s, 'Sample.Periodic')],
     });
@@ -221,7 +236,13 @@ export class VirtualCharger {
     if (open) open.seqNo += count;
   }
 
-  async stopTransaction(evse: number, meterStopWh: number, reason = 'Local'): Promise<void> {
+  /** `trigger` is the 2.0.1 triggerReason; by default, communication lost on an unplug, else stop authorized. */
+  async stopTransaction(
+    evse: number,
+    meterStopWh: number,
+    reason: StopReason = 'Local',
+    trigger?: V201TriggerReason,
+  ): Promise<void> {
     const open = this.tx.get(evse);
     if (!open) return;
     this.tx.delete(evse);
@@ -237,7 +258,7 @@ export class VirtualCharger {
     await this.call('TransactionEvent', {
       eventType: 'Ended',
       timestamp: this.nowIso(),
-      triggerReason: reason === 'EVDisconnected' ? 'EVCommunicationLost' : 'StopAuthorized',
+      triggerReason: trigger ?? (reason === 'EVDisconnected' ? 'EVCommunicationLost' : 'StopAuthorized'),
       seqNo: open.seqNo + 1,
       transactionInfo: { transactionId: open.txId, chargingState: 'Idle', stoppedReason: reason },
       evse: { id: evse, connectorId: 1 },

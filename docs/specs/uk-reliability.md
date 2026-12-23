@@ -11,6 +11,9 @@
     as made
   - [Public Charge Point Regulations 2023 guidance](https://www.gov.uk/government/publications/the-public-charge-point-regulations-2023-guidance/public-charge-point-regulations-2023-guidance#reliability),
     GOV.UK, updated 21 October 2024
+  - [When do the clocks change?](https://www.gov.uk/when-do-the-clocks-change), GOV.UK: forward at
+    1 am on the last Sunday in March, back at 2 am on the last Sunday in October (seen in a search
+    result on 2026-12-23, not opened in the browser)
 
 Regulation 7 requires a charge point operator's network of rapid charge points to be reliable, on
 average, for 99% of the time in each calendar year. This pack measures that from the EVSE statuses

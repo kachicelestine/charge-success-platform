@@ -22,6 +22,11 @@ describe('UK local time', () => {
     expect(ukOffsetMs(t('2026-10-25T00:59:59.999Z'))).toBe(H);
     expect(ukOffsetMs(t('2026-10-25T01:00:00.000Z'))).toBe(0);
     expect(ukOffsetMs(t('2026-12-23T12:00:00.000Z'))).toBe(0);
+    // GOV.UK lists 2027's changes as 28 March and 31 October.
+    expect(ukOffsetMs(t('2027-03-28T00:59:59.999Z'))).toBe(0);
+    expect(ukOffsetMs(t('2027-03-28T01:00:00.000Z'))).toBe(H);
+    expect(ukOffsetMs(t('2027-10-31T00:59:59.999Z'))).toBe(H);
+    expect(ukOffsetMs(t('2027-10-31T01:00:00.000Z'))).toBe(0);
   });
 
   it('places wall-clock times, including the hour skipped in spring and the hour repeated in autumn', () => {

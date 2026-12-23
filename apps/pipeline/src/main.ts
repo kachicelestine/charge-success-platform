@@ -5,13 +5,18 @@
  *
  *   ocpp.frames.v1 ─▶ ocpp-ingestion ─outbox▶ charger-events.v1 ─┬▶ charging-sessions ─outbox▶ attempts.v1, sessions.v1
  *                                                               └▶ charger-health (read models only)
+ *   status-observations.v1 (open-data collector) ──────────────────▶ charger-health (status time)
  */
 import {
   applyHealthEvents,
+  applyStatusObservations,
   createHealthBatchHandler,
+  createStatusObservationsBatchHandler,
   HEALTH_MIGRATIONS,
   HEALTH_SCHEMA,
   PostgresHealthStore,
+  PostgresStatusTimeStore,
+  STATUS_TIME_POLICY_V1,
 } from '@csp/charger-health';
 import {
   applyChargerEvents,
@@ -91,6 +96,19 @@ const invalid = metrics.counter('invalid_messages_total', 'Messages that failed 
 const ingestion = new PostgresIngestionStore(db);
 const charging = new PostgresChargingStore(db, DEFAULT_POLICIES.success.version);
 const health = new PostgresHealthStore(db);
+const statusTime = new PostgresStatusTimeStore(db);
+const statusGaps = metrics.counter(
+  'status_observation_gaps_total',
+  "Jumps in a feed's status-observations.v1 sequence: facts charger-health never saw, by feed",
+);
+const statusHandler = createStatusObservationsBatchHandler({
+  apply: applyStatusObservations({ uow: statusTime, policy: STATUS_TIME_POLICY_V1 }),
+  contracts,
+  onInvalid: (reason) => {
+    invalid.inc({ topic: 'status-observations.v1' });
+    log.warn({ reason }, 'invalid status-observations.v1 record');
+  },
+});
 
 const handlers = {
   ingestion: createFramesBatchHandler({
@@ -112,6 +130,14 @@ const handlers = {
     onInvalid: () => invalid.inc({ topic: 'charger-events.v1' }),
   }),
   health: createHealthBatchHandler({ apply: applyHealthEvents({ uow: health }), contracts }),
+  statusTime: async (messages: readonly { readonly key: string | null; readonly value: string }[]) => {
+    const summary = await statusHandler(messages);
+    for (const g of summary.gaps) {
+      statusGaps.inc({ feed: g.feedId }, g.gaps);
+      log.warn(g, 'status-observations.v1 skipped facts: status time after the gap may be wrong');
+    }
+    return summary;
+  },
 };
 
 const lagMs = metrics.histogram(
@@ -152,6 +178,7 @@ const consumers: BatchConsumer[] = [
   await consume('csp-ocpp-ingestion', 'ocpp.frames.v1', handlers.ingestion),
   await consume('csp-charging-sessions', 'charger-events.v1', handlers.charging),
   await consume('csp-charger-health', 'charger-events.v1', handlers.health),
+  await consume('csp-charger-health-status-time', 'status-observations.v1', handlers.statusTime),
 ];
 const relays = [
   startOutboxRelay({ db, schema: INGESTION_SCHEMA, producer, log, metrics }),

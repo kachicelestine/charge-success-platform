@@ -1,6 +1,6 @@
 # 0014 · Open-data collection: real UK feeds, archive first
 
-- Status: Accepted · 2026-12-22
+- Status: Accepted · 2026-12-22 · decision 4 amended by [ADR 0018](0018-unreached-polls-do-not-back-off.md)
 - Context: [design doc 0002](../design/0002-m2-why-charging-fails.md) §3 (did it really fail?) and its gate, §3.4
 
 ## Context

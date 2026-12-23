@@ -71,6 +71,8 @@ poll log: `EvseStatusObserved`, `EvseDescribed`, `EvseVanished`, `DataQualityIss
    archiving or appending fails, state does not move and nothing is half-recorded.
 6. The schedule is state too: polls in a row that didn't complete, and the last Retry-After, are
    rebuilt from the log, so a restart neither forgets a backoff nor polls before the server asked.
+7. A failed poll whose request never left this machine (no DNS answer, no route) is marked
+   `unreached` and leaves the backoff as it is: the server saw nothing (ADR 0018).
 
 Relay: facts leave in `seq` order, none skipped; only facts the poller has acknowledged leave; the
 checkpoint is written after the publish it records and is set aside if the topic was recreated.
@@ -109,8 +111,9 @@ site's). Exceptional openings and closings, and DATEX II hour specifications, ar
 repeated poll adds nothing, no vanish on partial or failed polls; 200 runs each), status table,
 poll schedule (the cap holds after jitter) · `test/application`: the poller with in-memory fakes
 (archive or log failure leaves state unchanged, restart rebuilds state and keeps the backoff and
-Retry-After, a gap inside a record is refused, backoff), the relay (catch-up, forward, broker down,
-crash before the checkpoint, batches, unacknowledged facts held back, a recreated topic republished,
+Retry-After, a gap inside a record is refused, backoff, no backoff for a request that never left
+the machine), the relay (catch-up, forward, broker down, crash before the checkpoint, batches,
+unacknowledged facts held back, a recreated topic republished,
 a checkpoint past the log refused) · `test/adapters`: OCPI translation table, DATEX II
 translation (the status table, a property that no other spelling reads as standard, the join on
 site and charging point, power and opening hours, envelope checks, a malformed top-level list

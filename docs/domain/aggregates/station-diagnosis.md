@@ -45,8 +45,8 @@ written to the outbox in the same unit of work. Event IDs are `${chargerId}:f:${
 
 | Part | Kept |
 |---|---|
-| Evidence facts (not heartbeats, meter values or other events no rule reads) | 6 hours behind the slower of the two topics; at most 30 days (the input topics' retention) behind the charger's own events |
-| Pending failed attempts | Until their window is complete |
+| Evidence facts (not heartbeats, meter values or other events no rule reads), each with the charger time it arrived | 6 hours behind the slower of the two topics; at most 30 days (the input topics' retention) behind the charger's own events |
+| Pending failed attempts | Until their window is complete; facts in their windows are never pruned |
 | Classified cases | While a late fact could still fall in their window (the same retention) |
 
 Pruning runs in 5-minute steps, so a busy station doesn't rescan its facts on every event.
@@ -59,12 +59,12 @@ charger events):
 | | `mixed-faults` (seed 20) | `baseline` (seed 42) |
 |---|---|---|
 | Saves | 501 | 506 |
-| Size as JSON, p50 · p95 · max | 6.1 · 18.7 · 22.9 KB | 5.5 · 17.2 · 20.2 KB |
+| Size as JSON, p50 · p95 · max | 6.9 · 22.0 · 26.9 KB | 6.3 · 20.2 · 23.6 KB |
 | Facts held, p50 · p95 · max | 35 · 134 · 168 | 35 · 123 · 144 |
 | Classified cases held, p95 · max | 3 · 4 | 2 · 3 |
 | Pending attempts, max | 1 | 1 |
 | `failures.v1` events | 1,475 | 978 |
-| **Attempts 14 days behind** (every charger event first): size max · facts max | 97.4 KB · 725 | 92.6 KB · 682 |
+| **Attempts 14 days behind** (every charger event first): size max · facts max | 114.8 KB · 725 | 108.9 KB · 682 |
 
 Live sizes and write rates come with the Postgres store and Kafka consumers (slice 4b). A busier
 station holds more facts: the bound is the retention, not a count.

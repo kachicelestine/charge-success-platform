@@ -153,11 +153,11 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | No acknowledged frame lost | WAL tests (torn tails, fsync-only reads); one `MirrorGap` per refusal; live completeness |
 | Live equals domain | Every `docker compose up` that loads data runs `verify` (also the CI e2e job) |
 | Each attempt matches what the driver did | `make accuracy`: attempts graded against the simulator's per-intent record (3,656 of 3,656 baseline, 3,598 of 3,598 mixed-faults), with 16 mutations killed |
-| Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline); property tests for one answer per failure whatever the message order; 39 hand mutations of the rules, 36 killed and 3 equivalent |
+| Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline); property tests for one answer per failure whatever the message order; 39 hand mutations of the rules, 37 killed and 2 equivalent |
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: six topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 536 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 545 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:

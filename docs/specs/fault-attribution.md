@@ -44,10 +44,12 @@ An attempt's window starts at the attempt's start and holds:
 
 | Facts | Until |
 |---|---|
-| Its own transactions' (a transaction started on its EVSE inside the attempt) | Two minutes after the decision (`postDecisionMs`). A charger that loses power sends the stop reason after it restarts |
+| Its own transactions' (a transaction started on its EVSE between the attempt's start and its decision) | Two minutes after the decision (`postDecisionMs`). A charger that loses power sends the stop reason after it restarts |
 | Its EVSE's and the whole station's other facts | The first `Available` status on its EVSE at or after the decision, so the next driver's facts never leak in. At the latest, two minutes after the decision |
 
-An attempt on EVSE 0 (a card refused before any plug-in) sees only the station's facts.
+An attempt on EVSE 0 (a card refused before any plug-in) sees only the station's facts. A decision
+dated before its start (a charger clock that stepped back; `attempts.v1` doesn't order the two
+times) is taken at the start, so the attempt still gets its case.
 
 ## 3. The rules, in order
 
@@ -62,7 +64,7 @@ The first rule that matches decides.
 | 5 | A fault code that blames the power (`UnderVoltage`, `OverVoltage`, CX005, CX006, CX015) | Power | `power.fault-code` | the first such code | `CheckSiteSupply` |
 | 6 | A transaction stopped with `PowerQuality` | Power | `power.stop-reason` | none: `NoCodeForCause` | `CheckSiteSupply` |
 | 7 | The operator restarted or disabled the station: stop reason `HardReset`, `SoftReset` or `ImmediateReset`; boot reason `RemoteReset`, `ScheduledReset` or `FirmwareUpdate`; an accepted `Reset` or `ChangeAvailability` | Service | `service.operator-command` | none: `NoCodeForCause` | `ReviewOperatorCommand` |
-| 8 | A fault code that blames the charger (for example `ConnectorLockFailure`, `HighTemperature`, `PowerSwitchFailure`) | Charger | `charger.fault-code` | the first such code, or `CodeNotInMrec` | `RemoteResetThenTechnician` |
+| 8 | A fault code that blames the charger (for example `ConnectorLockFailure`, `HighTemperature`, `PowerSwitchFailure`) | Charger | `charger.fault-code` | the first such fault's code, or `CodeNotInMrec` | `RemoteResetThenTechnician` |
 | 9 | A restart the charger caused (stop reason `Reboot`, boot reason `Watchdog`) | Charger | `charger.restart` | none: `NoCodeForCause` | `WatchForRepeats` |
 | 9a | … but the station also booted with `PowerUp` | Unknown: `ConflictingEvidence` | `unknown.conflicting-evidence` | none | `WatchForRepeats` |
 | 10 | A fault code the policy doesn't know | Unknown: `UnrecognisedFaultCode` | `unknown.fault-code` | none: `CodeNotInMrec` | `WatchForRepeats` |
@@ -76,7 +78,8 @@ The first rule that matches decides.
 A fault code is a 2.0.1 problem the charger reported (not cleared, and either the `Problem`
 variable or a tech code), or a 1.6 status `errorCode` other than `NoError`. An MREC code in the
 vendor or tech code wins over the OCPP code, because it is the more specific of the two. When
-several faults match, the first the charger reported (lowest seq) names the code.
+several faults match, the first the charger reported (lowest seq) names the code, even if it has
+none: a later fault with a code is treated as a symptom of the first.
 
 ### Why this order
 
@@ -104,9 +107,21 @@ several faults match, the first the charger reported (lowest seq) names the code
   re-runs the rules. If the answer changes, the case gets a new revision and a
   `FailureReclassified` event with the previous domain, rule and revision. If the answer is the
   same, nothing is emitted. History is never overwritten.
-- The answer depends on which facts are in the window, not on the order the two topics arrived
-  in. A property test plays the same station through random interleavings of `charger-events.v1`
-  and `attempts.v1`, with late facts, and checks that the final answers agree.
+- **Which facts count for a case** is decided by the charger-event stream alone. Each fact is held
+  with the station's charger time when it arrived. It counts for a case if it arrived before
+  charger time completed the case's window (on time), or while the whole window was still within
+  the retention behind it (late, but the window is still held in full whichever topic is ahead).
+  A fact later than that counts for no case, in every interleaving. Without this rule a fact more
+  than 6 hours late reclassified a case only if the case hadn't been pruned yet, which depended on
+  how far `attempts.v1` had got.
+- A stop reason queued through a long outage still counts: charging-sessions decides the attempt
+  at the reboot, and the queued stop reason follows the boot notification, before the window
+  completes. Facts in a pending attempt's window are never pruned, so an attempt decided hours
+  after it started keeps its start.
+- The answer depends on which facts count, not on the order the two topics arrived in. A property
+  test plays the same station through random interleavings of `charger-events.v1` and
+  `attempts.v1`, with late facts, some of them past the retention, and checks that the final
+  answers agree.
 
 **Retention.** Facts and classified cases are kept for 6 hours (`retentionMs`) behind the slower
 of the two topics, so a consumer catching up on one topic never prunes what the other still needs.
@@ -203,7 +218,7 @@ over 14 days each, half on each protocol version:
 
 ## 10. How this was checked
 
-- 41 policy examples (each rule, each precedence edge, the order of facts not mattering), 15
+- 43 policy examples (each rule, each precedence edge, the order of facts not mattering), 19
   aggregate specs and properties, use-case and adapter tests, and the mixed-faults run end to end
   through the real bounded contexts, graded against the hidden labels.
 - **Mutation check by hand** (Stryker comes in slice 5): 39 mutations of the policy, the aggregate
@@ -215,8 +230,21 @@ over 14 days each, half on each protocol version:
   - an attempt repeated under a new seq after it was classified;
   - an attempt that started before the prune horizon but was decided after it.
 
-  A seventh gap was found after the mutation run: the 7-day hard cap, by the lagged replay in §4.
-
   All six are now killed. The other three are equivalent: they change only performance or a tie
   that can't occur. One more gap, a 2.0.1 problem without a tech code, was found by reading the
-  inbound mapper and got a test.
+  inbound mapper and got a test. The 7-day hard cap was found by the lagged replay in §4.
+- **Code review** found seven more defects, each fixed with a test that fails when the fix is
+  reverted (eight reverts, all killed):
+  - a later fault's MREC code was chosen over the first fault's;
+  - a fault code named like an inherited property (`toString`) matched the table;
+  - the next driver's transaction, started inside the post-decision window, counted for the
+    attempt before;
+  - a decision dated before its start was dropped instead of answered;
+  - two overlapping in-memory transactions could both pass the version check;
+  - facts more than 6 hours late counted depending on how the topics interleaved (§4);
+  - the accuracy targets were checked on rounded ratios.
+
+  The outage test written for the sixth found one more: an attempt decided hours after it started
+  pruned its own start. Pending windows are now never pruned.
+- **After the fixes** the 39 mutations were run again: 37 killed, and the same two equivalent ones
+  survive. Two lines the fixes rewrote were mutated in their new form.

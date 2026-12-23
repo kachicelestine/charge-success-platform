@@ -29,7 +29,11 @@ are entities inside it, referenced elsewhere by attempt ID.
 - A case is classified when the station's charger-event time passes its decision plus two minutes,
   or on a flush.
 - Facts and cases are kept for 6 hours behind the slower of the two topics, with a cap behind the
-  charger's own events equal to the input topics' 30-day retention. An attempt whose facts were pruned is Unknown with `EvidenceExpired`.
+  charger's own events equal to the input topics' 30-day retention. A pending attempt's window is
+  never pruned. An attempt whose facts were pruned is Unknown with `EvidenceExpired`.
+- Which facts count for a case is decided by the charger-event stream alone: a fact counts if it
+  arrived before charger time completed the window, or while the whole window was still within the
+  retention. A later fact counts for no case, whichever topic was ahead.
 - The aggregate is stored as a JSON document with optimistic concurrency (ADR 0009). Its outbox
   publishes `failures.v1`.
 
@@ -45,6 +49,6 @@ are entities inside it, referenced elsewhere by attempt ID.
   behind the slower topic. While attempts lag, a station holds every fact since the oldest attempt
   still to come, up to the 30-day cap. A cap shorter than the topics' retention would turn a
   consumer catching up into `EvidenceExpired` answers, which a replay with attempts 14 days behind
-  showed. That replay's largest station was 97 KB of JSON.
+  showed. That replay's largest station was 115 KB of JSON.
 - One transaction changes one aggregate. Supersedes the per-attempt `FailureCase` aggregate of the
   domain sketch.

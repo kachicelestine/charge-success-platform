@@ -58,6 +58,13 @@ export type {
   PublishCheckpoint,
   PublishedUpTo,
 } from './application/ports/observation-publisher.ts';
+export {
+  type FeedDataQuality,
+  type PollAttempt,
+  type PollCause,
+  pollCause,
+  summariseDataQuality,
+} from './application/queries/data-quality.ts';
 export { type FeedSummary, RAPID_KW, summariseFeed } from './application/queries/feed-summary.ts';
 export {
   type AccessHours,

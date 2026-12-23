@@ -58,6 +58,7 @@ poll log: `EvseStatusObserved`, `EvseDescribed`, `EvseVanished`, `DataQualityIss
 | `Clock`, `Rng` | outbound | shared-kernel ports; the collector passes the system clock and `Math.random` |
 | `createFeedPoller` | inbound | the collector's scheduler (`apps/open-data-collector`) |
 | `createObservationRelay` | inbound | the collector, after each poll and on a retry timer |
+| `summariseDataQuality`, `pollCause` | query | the report job (`apps/open-data-report`): what each poll did, data quality, and until when the collector was backing off ([spec](../../docs/specs/open-data-quality.md)) |
 
 ## Invariants (FeedSnapshot)
 

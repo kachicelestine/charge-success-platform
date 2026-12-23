@@ -49,6 +49,10 @@ const envReader = (source: NodeJS.ProcessEnv, problems: string[]) => {
         .map((s) => s.trim())
         .filter(Boolean);
     },
+    /** A variable no longer read: set, it is a problem naming its replacement, never silently ignored. */
+    retired(name: string, instead: string): void {
+      if (raw(name) !== undefined) problems.push(`${name} is no longer read; set ${instead} instead`);
+    },
     secret(name: string, minLength: number): string {
       const v = raw(name);
       if (v === undefined) problems.push(`${name} is required (secret)`);

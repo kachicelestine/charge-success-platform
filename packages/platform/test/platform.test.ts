@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, readConfig } from '../src/config.ts';
+import { ConfigError, type EnvReader, readConfig } from '../src/config.ts';
 import { createLogger } from '../src/logger.ts';
 import { MetricsRegistry, trackEventLoopDelay } from '../src/metrics.ts';
 import { assertIdentifier, type Sql, waitForDatabase } from '../src/postgres.ts';
@@ -28,6 +28,18 @@ describe('readConfig', () => {
     expect(attempt).toThrow(ConfigError);
     expect(attempt).toThrow(
       /DATABASE_URL is required[\s\S]*PORT must be an integer[\s\S]*PEPPER must be at least 16/,
+    );
+  });
+
+  it('refuses a retired variable that is still set, naming its replacement', () => {
+    const build = (env: EnvReader) => {
+      env.retired('OLD_PATH', 'NEW_PATHS');
+      return { paths: env.list('NEW_PATHS', 'a') };
+    };
+    expect(readConfig(build, {})).toEqual({ paths: ['a'] });
+    expect(readConfig(build, { OLD_PATH: '' })).toEqual({ paths: ['a'] });
+    expect(() => readConfig(build, { OLD_PATH: 'b', NEW_PATHS: 'b' })).toThrow(
+      'OLD_PATH is no longer read; set NEW_PATHS instead',
     );
   });
 });

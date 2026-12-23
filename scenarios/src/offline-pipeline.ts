@@ -23,7 +23,7 @@ import {
 } from '@csp/ocpp-ingestion';
 import { fnv1a64 } from '@csp/shared-kernel';
 import { offlineCharger } from '@csp/testing';
-import { planFleet, playCharger } from './fleet.ts';
+import { type ManifestEntry, planFleet, playCharger } from './fleet.ts';
 import type { ScenarioSpec } from './spec.ts';
 
 /**
@@ -91,19 +91,24 @@ export type ScenarioReport = {
 
 const DAY = 86_400_000;
 
-/** Plays a scenario's whole fleet through the in-memory pipeline. Deterministic. */
+/**
+ * Plays a scenario's whole fleet through the in-memory pipeline. Deterministic. The manifest is
+ * returned to the caller and never given to the pipeline.
+ */
 export const playOffline = async (spec: ScenarioSpec) => {
   const pipeline = createOfflinePipeline();
   let frames = 0;
   let intents = 0;
+  const manifest: ManifestEntry[] = [];
   for (const plan of planFleet(spec)) {
     const sim = offlineCharger({ chargerId: plan.chargerId, version: plan.version, start: spec.start });
     const played = await playCharger(spec, plan, sim.charger);
     intents += played.intents;
+    manifest.push(...played.manifest);
     frames += sim.recorder.records.length;
     await pipeline.push(sim.recorder.records);
   }
-  return { pipeline, frames, intents };
+  return { pipeline, frames, intents, manifest: manifest as readonly ManifestEntry[] };
 };
 
 /** Runs a scenario end to end, offline, and reports the headline metrics. Deterministic. */

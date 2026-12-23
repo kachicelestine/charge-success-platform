@@ -1,0 +1,288 @@
+import {
+  BEHAVIORS,
+  type Behavior,
+  EXPECTED,
+  idle,
+  offlineCharger,
+  perform,
+  type SimVersion,
+} from '@csp/testing';
+import { describe, expect, it } from 'vitest';
+import {
+  checkAttempts,
+  expectedAnswer,
+  type FailingBehavior,
+  isFailing,
+  LABELS,
+  type ObservedAttempt,
+  summariseTruth,
+  TWINS,
+} from '../src/ground-truth/index.ts';
+import { type ManifestEntry, MIXED_FAULTS, planFleet, playOffline } from '../src/index.ts';
+
+const VERSIONS: readonly SimVersion[] = ['1.6', '2.0.1'];
+
+/**
+ * Everything one behaviour puts on the wire, from the same starting state. Card tokens are blanked:
+ * the pipeline only ever sees them hashed, and the hash is unique per intent, so a token's text is
+ * no evidence.
+ */
+const wire = async (b: Behavior, version: SimVersion): Promise<string[]> => {
+  const sim = offlineCharger({ chargerId: 'SIM-TWIN', version, start: '2026-03-02T08:00:00.000Z' });
+  const c = sim.charger;
+  const ctx = { meterWh: 10_000, n: 0 };
+  await c.connect();
+  await c.boot();
+  await c.status(1, 'Available');
+  await perform(c, 1, b, ctx);
+  await idle(c, 1, ctx, 20);
+  return sim.recorder.records.map((r) =>
+    JSON.stringify(
+      r.kind === 'Frame' ? { ...r, raw: r.raw.replace(/"(idTag|idToken)":"[^"]*"/g, '"$1":"*"') } : r,
+    ),
+  );
+};
+
+/** The raw OCPP frames one behaviour sends, as text. */
+const frames = async (b: Behavior, version: SimVersion): Promise<string> => {
+  const sim = offlineCharger({ chargerId: 'SIM-EVIDENCE', version, start: '2026-03-02T08:00:00.000Z' });
+  await sim.charger.connect();
+  await sim.charger.boot();
+  await perform(sim.charger, 1, b, { meterWh: 10_000, n: 0 });
+  return sim.recorder.records.flatMap((r) => (r.kind === 'Frame' ? [r.raw] : [])).join('\n');
+};
+
+/** What decides each fault, per version: the spec's evidence table (docs/specs/ground-truth.md). */
+const EVIDENCE: readonly (readonly [FailingBehavior, SimVersion, readonly string[]])[] = [
+  ['connectorFault', '1.6', ['"errorCode":"ConnectorLockFailure"', '"vendorErrorCode":"CX001"']],
+  ['connectorFault', '2.0.1', ['"techCode":"CX001"', '"connectorStatus":"Faulted"']],
+  ['overheat', '1.6', ['"errorCode":"HighTemperature"', '"vendorErrorCode":"CX003"']],
+  ['overheat', '2.0.1', ['"techCode":"CX003"', '"connectorStatus":"Faulted"']],
+  ['firmwareCrash', '1.6', ['"reason":"Reboot"']],
+  ['firmwareCrash', '2.0.1', ['"reason":"Watchdog"', '"stoppedReason":"Reboot"']],
+  ['powerModuleFailure', '2.0.1', ['"chargingState":"SuspendedEVSE"']],
+  ['powerLoss', '1.6', ['"reason":"PowerLoss"']],
+  ['powerLoss', '2.0.1', ['"stoppedReason":"PowerLoss"', '"triggerReason":"AbnormalCondition"']],
+  ['undervoltage', '1.6', ['"errorCode":"UnderVoltage"', '"vendorErrorCode":"CX006"', '"value":"196.0"']],
+  ['undervoltage', '2.0.1', ['"techCode":"CX006"', '"stoppedReason":"PowerQuality"', '"value":196']],
+  ['evRefusal', '1.6', ['"status":"SuspendedEV"']],
+  ['evRefusal', '2.0.1', ['"chargingState":"SuspendedEV"', '"stoppedReason":"StoppedByEV"']],
+  ['noEnergy', '2.0.1', ['"chargingState":"SuspendedEV"']],
+  ['authTimeout', '1.6', ['"idTag":"NORESP-1"']],
+];
+
+const failing = BEHAVIORS.filter(isFailing);
+const declaredTwins = (a: FailingBehavior, b: FailingBehavior, v: SimVersion) =>
+  TWINS.some((t) => t.versions.includes(v) && t.behaviors.includes(a) && t.behaviors.includes(b));
+
+describe('ground truth: hidden fault labels', () => {
+  it('labels exactly the behaviours that fail an attempt', () => {
+    for (const b of BEHAVIORS) expect(isFailing(b)).toBe(EXPECTED[b].some((e) => e.status === 'Failed'));
+    expect(Object.keys(LABELS).sort()).toEqual([...failing].sort());
+  });
+
+  it('covers all four domains with at least one fault the evidence decides, in both versions', () => {
+    for (const v of VERSIONS) {
+      const decided = new Set(failing.map((b) => expectedAnswer(b, v)).filter((a) => a !== 'Unknown'));
+      expect([...decided].sort()).toEqual(['Charger', 'Power', 'Service', 'Vehicle']);
+    }
+  });
+
+  it.each(TWINS.flatMap((t) => t.versions.map((v) => [t.behaviors.join(' = '), v, t.behaviors] as const)))(
+    'evidence twins %s put identical frames on the wire in OCPP %s',
+    async (_, v, behaviors) => {
+      const [first, ...rest] = await Promise.all(behaviors.map((b) => wire(b, v)));
+      expect(first?.length).toBeGreaterThan(4);
+      for (const other of rest) expect(other).toEqual(first);
+    },
+  );
+
+  it('has no undeclared twins: any two faults with different domains differ on the wire', async () => {
+    for (const v of VERSIONS) {
+      const frames = new Map<FailingBehavior, string>();
+      for (const b of failing) frames.set(b, (await wire(b, v)).join('\n'));
+      for (const a of failing)
+        for (const b of failing) {
+          if (a >= b || LABELS[a].domain === LABELS[b].domain) continue;
+          const identical = frames.get(a) === frames.get(b);
+          expect({ pair: `${a}/${b}`, v, identical }).toEqual({
+            pair: `${a}/${b}`,
+            v,
+            identical: declaredTwins(a, b, v),
+          });
+        }
+    }
+  });
+
+  it.each(EVIDENCE)('%s in OCPP %s sends the evidence that decides it', async (b, v, needles) => {
+    const text = await frames(b, v);
+    for (const needle of needles) expect(text).toContain(needle);
+  });
+
+  it('expects Unknown exactly where twins with different domains share the evidence', () => {
+    expect(VERSIONS.map((v) => expectedAnswer('plugAndLeave', v))).toEqual(['Unknown', 'Unknown']);
+    expect(VERSIONS.map((v) => expectedAnswer('chargerCommLost', v))).toEqual(['Unknown', 'Unknown']);
+    // 2.0.1 says who held energy back (SuspendedEV / SuspendedEVSE); this 1.6 charger doesn't.
+    expect(VERSIONS.map((v) => expectedAnswer('noEnergy', v))).toEqual(['Unknown', 'Vehicle']);
+    expect(VERSIONS.map((v) => expectedAnswer('powerModuleFailure', v))).toEqual(['Unknown', 'Charger']);
+    // 1.6 has no StoppedByEV, but its SuspendedEV status still decides.
+    expect(VERSIONS.map((v) => expectedAnswer('evRefusal', v))).toEqual(['Vehicle', 'Vehicle']);
+    expect(VERSIONS.map((v) => expectedAnswer('powerLoss', v))).toEqual(['Power', 'Power']);
+    expect(VERSIONS.map((v) => expectedAnswer('firmwareCrash', v))).toEqual(['Charger', 'Charger']);
+  });
+});
+
+const entry = (
+  over: Partial<ManifestEntry> & Pick<ManifestEntry, 'behavior' | 'from' | 'to'>,
+): ManifestEntry => ({
+  chargerId: 'SIM-001',
+  version: '2.0.1',
+  evseId: 1,
+  ...over,
+});
+let n = 0;
+const attempt = (over: Partial<ObservedAttempt> & Pick<ObservedAttempt, 'startedAt'>): ObservedAttempt => ({
+  attemptId: `a${++n}`,
+  chargerId: 'SIM-001',
+  evseId: 1,
+  status: 'Failed',
+  failureReason: null,
+  first: true,
+  ...over,
+});
+const T = (hhmm: string) => `2026-03-02T${hhmm}:00.000Z`;
+
+describe('checkAttempts: grading the pipeline against the manifest', () => {
+  it('matches attempts by charger, EVSE and time span, and labels each failed one', () => {
+    const manifest = [
+      entry({ behavior: 'success', from: T('08:00'), to: T('08:08') }),
+      entry({ behavior: 'powerLoss', from: T('09:00'), to: T('09:04'), evseId: 2 }),
+    ];
+    const observed = [
+      attempt({ startedAt: T('08:00'), status: 'Succeeded' }),
+      attempt({ startedAt: T('09:00'), evseId: 2, failureReason: 'StationRebooted' }),
+    ];
+    const { accuracy, truth } = checkAttempts(manifest, observed);
+    expect(accuracy).toMatchObject({
+      behaviors: 2,
+      expected: 2,
+      matched: 2,
+      wrong: 0,
+      missing: 0,
+      unexpected: 0,
+    });
+    expect(truth).toEqual([
+      expect.objectContaining({
+        attemptId: 'a2',
+        behavior: 'powerLoss',
+        domain: 'Power',
+        answer: 'Power',
+        mrec: 'CX015',
+      }),
+    ]);
+  });
+
+  it('accepts a refused tap counted for the station (EVSE 0) on any EVSE of that charger', () => {
+    const { accuracy } = checkAttempts(
+      [entry({ behavior: 'tapRejectedThenPlug', evseId: 2, from: T('10:00'), to: T('10:01') })],
+      [attempt({ startedAt: T('10:00'), evseId: 0, failureReason: 'AuthorizationRejected' })],
+    );
+    expect(accuracy).toMatchObject({ matched: 1, missing: 0, unexpected: 0 });
+  });
+
+  it('tells a wrong outcome, a missed attempt and an extra attempt apart', () => {
+    const { accuracy, truth } = checkAttempts(
+      [
+        entry({ behavior: 'overheat', from: T('08:00'), to: T('08:03') }),
+        entry({ behavior: 'evRefusal', from: T('09:00'), to: T('09:03') }),
+        entry({ behavior: 'success', from: T('10:00'), to: T('10:08') }),
+      ],
+      [
+        attempt({ startedAt: T('08:00'), failureReason: 'StoppedBeforeThreshold' }), // wrong reason
+        attempt({ startedAt: T('10:00'), status: 'Succeeded' }),
+        attempt({ startedAt: T('10:05'), status: 'Succeeded', first: false }), // extra, in the span
+        attempt({ startedAt: T('12:00') }), // in no span
+      ],
+    );
+    expect(accuracy).toMatchObject({
+      expected: 3,
+      observed: 4,
+      matched: 1,
+      wrong: 1,
+      missing: 1,
+      unexpected: 2,
+    });
+    expect(accuracy.mismatches.map((m) => m.behavior)).toEqual(['overheat', 'evRefusal', 'success']);
+    expect(truth.map((t) => [t.behavior, t.attemptId === null])).toEqual([
+      ['overheat', false],
+      ['evRefusal', true],
+    ]);
+  });
+
+  it('grades the first-attempt flag too: a first attempt counted as a retry is wrong', () => {
+    const { accuracy } = checkAttempts(
+      [entry({ behavior: 'authTimeout', from: T('08:00'), to: T('08:02') })],
+      [attempt({ startedAt: T('08:00'), failureReason: 'AuthorizationTimeout', first: false })],
+    );
+    expect(accuracy).toMatchObject({ matched: 0, wrong: 1 });
+  });
+
+  it('pairs a retry after a rejection in time order: refused first, then a later success', () => {
+    const { accuracy, truth } = checkAttempts(
+      [entry({ behavior: 'retryAfterRejection', from: T('08:00'), to: T('08:12') })],
+      [
+        attempt({ startedAt: T('08:02'), status: 'Succeeded', first: false }),
+        attempt({ startedAt: T('08:00'), failureReason: 'AuthorizationRejected' }),
+      ],
+    );
+    expect(accuracy).toMatchObject({ expected: 2, matched: 2 });
+    expect(truth).toEqual([expect.objectContaining({ behavior: 'retryAfterRejection', domain: 'Service' })]);
+  });
+
+  it('counts the Unknown floor from twins only, per version', () => {
+    const { truth } = checkAttempts(
+      [
+        entry({ behavior: 'noEnergy', version: '1.6', from: T('08:00'), to: T('08:04') }),
+        entry({ behavior: 'noEnergy', version: '2.0.1', from: T('09:00'), to: T('09:04') }),
+        entry({ behavior: 'plugAndLeave', from: T('10:00'), to: T('10:02') }),
+        entry({ behavior: 'undervoltage', from: T('11:00'), to: T('11:02') }),
+      ],
+      [],
+    );
+    expect(summariseTruth(truth)).toEqual({
+      failedAttempts: 4,
+      byDomain: {
+        Vehicle: { total: 3, decidable: 1 },
+        Charger: { total: 0, decidable: 0 },
+        Power: { total: 1, decidable: 1 },
+        Service: { total: 0, decidable: 0 },
+      },
+      unknownFloor: 0.5,
+    });
+    expect(summariseTruth([]).unknownFloor).toBeNull();
+  });
+});
+
+describe('mixed-faults, end to end through the real bounded contexts', () => {
+  it('counts every expected attempt with the expected outcome, and every domain has failures to grade', async () => {
+    const spec = { ...MIXED_FAULTS, chargers: 10, days: 4 };
+    const { pipeline, manifest } = await playOffline(spec);
+    const to = new Date(Date.parse(spec.start) + spec.days * 86_400_000).toISOString();
+    const observed = await pipeline.queries.charging.attempts({ from: spec.start, to, limit: 1_000_000 });
+    const { accuracy, truth } = checkAttempts(manifest, observed);
+    expect(accuracy.mismatches).toEqual([]);
+    expect(accuracy.matched).toBe(accuracy.expected);
+    expect(accuracy.unexpected).toBe(0);
+    const summary = summariseTruth(truth);
+    for (const d of ['Vehicle', 'Charger', 'Power', 'Service'] as const)
+      expect(summary.byDomain[d].decidable).toBeGreaterThan(0);
+    expect(summary.unknownFloor).toBeGreaterThan(0);
+    expect(summary.unknownFloor).toBeLessThan(0.1);
+    // Each entry carries its charger's real protocol version, which decides some expected answers.
+    const versions = new Map(planFleet(spec).map((p) => [p.chargerId, p.version]));
+    expect(manifest.every((m) => m.version === versions.get(m.chargerId))).toBe(true);
+    expect(new Set(manifest.map((m) => m.version))).toEqual(new Set(['1.6', '2.0.1']));
+    // The manifest is the same on a re-run: same seed, same intents.
+    expect((await playOffline(spec)).manifest).toEqual(manifest);
+  }, 120_000);
+});

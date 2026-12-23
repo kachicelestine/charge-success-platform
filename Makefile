@@ -17,7 +17,7 @@ COMPOSE  := docker compose $(foreach p,$(PROFILES),--profile $(p))
 
 .DEFAULT_GOAL := help
 .PHONY: help bootstrap doctor install up down stop reset logs logs-once ps top demo demo-offline \
-        test test-int typecheck lint fix arch contracts verify
+        accuracy test test-int typecheck lint fix arch contracts verify
 
 help: ## List targets
 	@node scripts/make-help.mjs Makefile
@@ -68,6 +68,11 @@ demo: ## Reload from empty: removes this stack's (simulated) data, then loads SC
 
 demo-offline: ## The same scenario through the real bounded contexts, in memory (no Docker)
 	node scenarios/src/cli/offline.ts $(SCENARIO) $(SEED)
+
+accuracy: SCENARIO = mixed-faults
+accuracy: SEED =
+accuracy: ## Grade the pipeline's attempts against the simulator's hidden labels (default: mixed-faults)
+	node scenarios/src/cli/accuracy.ts $(SCENARIO) $(if $(SEED),--seed=$(SEED))
 
 test: ## Unit, property and contract tests (in-memory)
 	pnpm test

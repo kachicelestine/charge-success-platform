@@ -33,4 +33,46 @@ export const BASELINE: ScenarioSpec = {
 /** A small version of the baseline for fast tests and the live laptop demo. */
 export const SMOKE: ScenarioSpec = { ...BASELINE, name: 'smoke', chargers: 6, days: 2 };
 
-export const SCENARIOS: Readonly<Record<string, ScenarioSpec>> = { baseline: BASELINE, smoke: SMOKE };
+/**
+ * Every labelled fault, at rates high enough to grade attribution per domain (design doc 0002 §7,
+ * criterion 4). Mixed on purpose: four domains, both protocol versions, and evidence twins whose
+ * only correct answer is Unknown. The twins are rare, so about 5% of failed attempts must be
+ * Unknown: the floor for a correct attribution, below the 10% target. Fixed before measuring.
+ */
+export const MIXED_FAULTS: ScenarioSpec = {
+  ...BASELINE,
+  name: 'mixed-faults',
+  description:
+    'Car, charger, power and service faults, with evidence twins that only Unknown answers correctly.',
+  seed: 20,
+  behaviors: {
+    success: 50,
+    tapFirstSuccess: 8,
+    // Service
+    authRejected: 4,
+    tapRejectedThenPlug: 2,
+    authTimeout: 4,
+    retryAfterRejection: 2,
+    // Charger
+    connectorFault: 4,
+    overheat: 4,
+    firmwareCrash: 4,
+    powerModuleFailure: 1,
+    chargerScreenFrozen: 0.25,
+    chargerCommLost: 0.25,
+    // Power
+    powerLoss: 5,
+    undervoltage: 5,
+    // Vehicle
+    evRefusal: 5,
+    noEnergy: 1,
+    plugAndLeave: 0.25,
+    earlyStop: 0.25,
+  },
+};
+
+export const SCENARIOS: Readonly<Record<string, ScenarioSpec>> = {
+  baseline: BASELINE,
+  smoke: SMOKE,
+  'mixed-faults': MIXED_FAULTS,
+};

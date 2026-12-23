@@ -1,4 +1,4 @@
-export { BASELINE, SCENARIOS, SMOKE } from './catalog.ts';
+export { BASELINE, MIXED_FAULTS, SCENARIOS, SMOKE } from './catalog.ts';
 export {
   checkCompleteness,
   type EvidenceRow,
@@ -6,7 +6,7 @@ export {
   mirrorOrder,
   toFrameRecords,
 } from './evidence-replay.ts';
-export { type ChargerPlan, planFleet, playCharger } from './fleet.ts';
+export { type ChargerPlan, type ManifestEntry, planFleet, playCharger } from './fleet.ts';
 export {
   createOfflinePipeline,
   type OfflinePipeline,

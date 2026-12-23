@@ -12,7 +12,8 @@
     "test": "vitest run --config ../vitest.shared.ts",
     "offline": "node src/cli/offline.ts",
     "live": "node src/cli/live.ts",
-    "verify": "node src/cli/verify.ts"
+    "verify": "node src/cli/verify.ts",
+    "accuracy": "node src/cli/accuracy.ts"
   },
   "dependencies": {
     "@csp/charger-health": "workspace:*",

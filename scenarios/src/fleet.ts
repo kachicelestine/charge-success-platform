@@ -27,6 +27,20 @@ export type ChargerPlan = {
   readonly seed: number;
 };
 
+/**
+ * One behaviour as the simulator played it: where, when, and which. The run manifest is a list of
+ * these. It carries no fault labels; only the verifier joins it to them (`ground-truth/`).
+ */
+export type ManifestEntry = {
+  readonly chargerId: string;
+  readonly version: '1.6' | '2.0.1';
+  readonly evseId: number;
+  readonly behavior: Behavior;
+  /** When the behaviour began and ended, in simulation time (ISO 8601, UTC). */
+  readonly from: string;
+  readonly to: string;
+};
+
 /** Deterministic charger list for a scenario. */
 export const planFleet = (spec: ScenarioSpec): ChargerPlan[] => {
   const rng = seededRng(spec.seed);
@@ -45,7 +59,7 @@ export const playCharger = async (
   spec: ScenarioSpec,
   plan: ChargerPlan,
   charger: VirtualCharger,
-): Promise<{ intents: number }> => {
+): Promise<{ intents: number; manifest: readonly ManifestEntry[] }> => {
   const rng = seededRng(plan.seed);
   const start = Date.parse(spec.start);
   const evses = Array.from({ length: spec.evsesPerCharger }, (_, i) => i + 1);
@@ -53,6 +67,7 @@ export const playCharger = async (
     evses.map((e) => [e, { meterWh: rng.int(100_000, 900_000), n: 0 }]),
   );
   let intents = 0;
+  const manifest: ManifestEntry[] = [];
 
   const moveTo = async (t: number) => {
     // Clock-aligned readings every hour keep event time moving while nobody charges.
@@ -86,7 +101,16 @@ export const playCharger = async (
         at: dayStart + slot * SLOT + rng.int(0, 10) * 60_000,
         run: async () => {
           intents += behavior === 'retryAfterRejection' ? 2 : 1;
+          const from = charger.nowIso();
           await perform(charger, evse, behavior, ctx.get(evse) ?? { meterWh: 0, n: 0 });
+          manifest.push({
+            chargerId: plan.chargerId,
+            version: plan.version,
+            evseId: evse,
+            behavior,
+            from,
+            to: charger.nowIso(),
+          });
         },
       };
     });
@@ -109,5 +133,5 @@ export const playCharger = async (
     }
   }
   await moveTo(start + spec.days * DAY);
-  return { intents };
+  return { intents, manifest };
 };

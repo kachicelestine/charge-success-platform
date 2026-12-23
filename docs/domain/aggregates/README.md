@@ -10,6 +10,7 @@ handles, the events it emits, and its measured size and throughput. Sizes come f
 | `FrameStream` | ocpp-ingestion | [frame-stream.md](frame-stream.md) |
 | `StationActivity` | charging-sessions | [station-activity.md](station-activity.md) |
 | `StationHealth` | charger-health | [station-health.md](station-health.md) |
+| `FeedTimeline` | charger-health | [feed-timeline.md](feed-timeline.md) (real open data, not the simulated baseline) |
 
 Planned aggregates (`FailureCase`, `OutageRecord`, `WorkOrder`, `ChargerCredential`) get a canvas in
 the PR that introduces them.

@@ -63,6 +63,9 @@ OCPI's words. Each catalogue records the legal basis for its feeds, and each EU 
 attribution its access point asks for ([feeds](apps/open-data-collector/feeds/)). It publishes what
 changed to Kafka from its own
 log, so a broker outage delays publishing but never collection ([ADR 0016](docs/adr/0016-poll-log-as-outbox.md)).
+The pipeline turns those facts into status time: how long each charging point spent in each
+published status. Time the collector didn't see a feed (the laptop asleep, the internet down) is
+kept apart as unobserved, never counted as any status ([spec](docs/specs/status-time.md)).
 Milestone M2 turns that into reliability and
 data-quality reports ([plan](docs/design/0002-m2-why-charging-fails.md)); no results from it are
 claimed yet.
@@ -103,6 +106,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
                  Kafka ocpp.frames.v1 ──▶ ocpp-ingestion (anti-corruption layer) ──▶ charger-events.v1
                                               ├──▶ charging-sessions: attempts, sessions, FTCSR ──▶ attempts.v1, sessions.v1
                                               └──▶ charger-health: NEVI port uptime
+                 open-data collector (UK and EU feeds) ──▶ status-observations.v1 ──▶ charger-health: status time
                          Postgres + TimescaleDB ──▶ query API (OpenAPI 3.1) ──▶ dashboard
 ```
 
@@ -128,9 +132,9 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | No acknowledged frame lost | WAL tests (torn tails, fsync-only reads); one `MirrorGap` per refusal; live completeness |
 | Live equals domain | Every `docker compose up` that loads data runs `verify` (also the CI e2e job) |
 | Boundaries hold | `pnpm arch`: 13 dependency-cruiser rules, module README checks, context-map check |
-| Contracts don't break | `pnpm contracts:check`: four topics, FULL_TRANSITIVE compatibility |
+| Contracts don't break | `pnpm contracts:check`: five topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 328 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 346 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:

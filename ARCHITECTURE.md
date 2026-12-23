@@ -56,7 +56,7 @@ Source dependencies point inward only:
 |---|---|---|---|---|
 | [ocpp-ingestion](modules/ocpp-ingestion/README.md) | Anti-corruption layer | M1 ✔ | `FrameStream` (per charger) | `ocpp.frames.v1` → `charger-events.v1` |
 | [charging-sessions](modules/charging-sessions/README.md) | **Core** | M1 ✔ | `StationActivity` (attempts and sessions per station, ADR 0008) | `charger-events.v1` → `attempts.v1`, `sessions.v1` |
-| [charger-health](modules/charger-health/README.md) | **Core** | M1 ✔ (uptime); M2 (status truth, power quality) | `StationHealth` (ports per station) | `charger-events.v1` → uptime projection; `signals.v1` planned |
+| [charger-health](modules/charger-health/README.md) | **Core** | M1 ✔ (uptime); M2: status time ✔, status truth, power quality | `StationHealth` (ports per station), `FeedTimeline` (per open-data feed) | `charger-events.v1` → uptime projection; `status-observations.v1` → status time ([spec](docs/specs/status-time.md)); `signals.v1` planned |
 | diagnostics | **Core** | M2 | `FailureCase` | attempts, charger events, `signals.v1` → `failures.v1` (who failed: car, charger, power or service) |
 | compliance | Supporting | M2 | `OutageRecord` | sessions, failures, status time, uptime → region rule packs: UK regulation 7, US NEVI, EU AFIR data |
 | [open-data-ingestion](modules/open-data-ingestion/README.md) | Anti-corruption layer | M2: UK collection ✔, `status-observations.v1` ✔, EU DATEX II ✔ | `FeedSnapshot` (per feed) | UK OCPI 2.2.1 and EU DATEX II 3.7 (AFIR, ADR 0017) open status data → raw archive and poll log (ADR 0014) → `status-observations.v1`, relayed from the log (ADR 0016) |
@@ -88,7 +88,7 @@ operation.
 | App | Hosts | Why it's separate |
 |---|---|---|
 | `apps/gateway` | the WebSocket proxy, WAL and shipper | It's in the charging path: the strictest availability, and it scales with connections |
-| `apps/pipeline` | ingestion, charging-sessions and charger-health consumers; outbox relays; migrations | One process, scaled by Kafka partitions |
+| `apps/pipeline` | ingestion, charging-sessions and charger-health consumers (charger events and open-data status time); outbox relays; migrations | One process, scaled by Kafka partitions |
 | `apps/api` | query use cases over projections | Stateless reads, scaled independently |
 | `apps/web` | the dashboard | UI release cadence |
 | `apps/stub-csms` | an accept-all CSMS | A test double only; never in production |

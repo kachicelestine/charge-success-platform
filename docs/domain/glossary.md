@@ -21,6 +21,11 @@ in code. Terms that mean different things in different places are named apart.
 | Uptime | charger-health | Port availability by the NEVI formula, and only that |
 | Port state | charger-health | `Up`, `Down`, `Offline` or `Unknown` |
 | Reported status | charger-health | What the charger said about a connector. Never bare "status" |
+| Status time | charger-health | Per EVSE of an open-data feed, how long it spent in each published status, or *unobserved*; settled up to the newest fact applied (`docs/specs/status-time.md`) |
+| Status segment | charger-health | A period of one EVSE in one published status and description. A change closes it at the poll that saw the change |
+| Coverage | charger-health | Time the collector saw a feed: from a complete poll until the next one, for at most 30 minutes (status-time v1) |
+| Unobserved | charger-health | Time an EVSE was published but outside coverage: the host asleep, our network down, or the feed down. Never counted as any status |
+| Feed timeline | charger-health | The aggregate for one feed: each published EVSE's open segment and the feed's coverage |
 | Observed availability | charger-health (M2) | What sessions show about a connector. A mismatch with reported status is a **status discrepancy** |
 | Outage / excluded outage | compliance (M2) | A downtime interval; excluded only with a permitted category **and** evidence |
 | Evidence | all | The charger-event `seq`s (and, behind them, the raw frames) that justify a decision |

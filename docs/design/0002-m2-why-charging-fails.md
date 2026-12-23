@@ -91,7 +91,9 @@ UK formula.
 - **`charger-health` consumes it** and keeps status time per EVSE, the input to UK regulation 7:
   available, charging or reserved count as working; *unknown or blocked count as reliable*;
   inoperative or out of order count against; only access hours are assessed
-  ([Part 3](https://legislation.gov.uk/uksi/2023/1168/part/3/made)).
+  ([Part 3](https://legislation.gov.uk/uksi/2023/1168/part/3/made)). *Slice 2:* status time is
+  implemented ([spec](../specs/status-time.md)); which statuses count, and access hours, are the
+  rule packs' to apply.
 - **Data quality is a first-class output**: feeds that stop updating, status older than the feed
   claims, EVSEs that vanish, and the share of time counted as reliable only because the status was
   unknown. A poller can't verify the 30-second rule below its own polling interval, and the report

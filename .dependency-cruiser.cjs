@@ -71,6 +71,18 @@ module.exports = {
       to: { path: '^packages/ocpp-protocol/' },
     },
     {
+      name: 'no-peeking-at-ground-truth',
+      comment:
+        'Fault labels are read only by the verifier: its CLI, its own files and the scenario tests ' +
+        '(design doc 0002 §4.4). Nothing that infers or attributes may import them, so the pipeline ' +
+        'is graded against labels it cannot see.',
+      severity: 'error',
+      from: {
+        pathNot: ['^scenarios/src/ground-truth/', '^scenarios/src/cli/accuracy\\.ts$', '^scenarios/test/'],
+      },
+      to: { path: '^scenarios/src/ground-truth/' },
+    },
+    {
       name: 'apps-do-not-import-apps',
       comment: 'Deployables are independent composition roots.',
       severity: 'error',

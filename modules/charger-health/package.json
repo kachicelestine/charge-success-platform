@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@csp/ocpp-ingestion": "workspace:*",
+    "@csp/open-data-ingestion": "workspace:*",
     "@csp/testing": "workspace:*",
     "fast-check": "catalog:",
     "vitest": "catalog:"

@@ -440,6 +440,9 @@ importers:
       '@csp/ocpp-ingestion':
         specifier: workspace:*
         version: link:../ocpp-ingestion
+      '@csp/open-data-ingestion':
+        specifier: workspace:*
+        version: link:../open-data-ingestion
       '@csp/testing':
         specifier: workspace:*
         version: link:../../packages/testing

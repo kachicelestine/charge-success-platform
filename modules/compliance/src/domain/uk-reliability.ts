@@ -8,10 +8,13 @@ import { ukOpenParts } from './uk-local-time.ts';
  */
 export type UkReliabilityPack = {
   readonly version: 'uk-pcpr-2023-reg7@v1';
-  /** Regulation 2: a rapid charge point has a power of 50 kW or above. */
-  readonly rapidKw: number;
+  /**
+   * Regulation 2: a rapid charge point has a power of 50 kW or above. A literal type, as is
+   * `target`: the version names these rules, so different numbers need a new pack version.
+   */
+  readonly rapidKw: 50;
   /** Regulation 7(2): reliable for 99% of the time. */
-  readonly target: number;
+  readonly target: 0.99;
 };
 
 export const UK_PCPR_2023_REG7_V1: UkReliabilityPack = {

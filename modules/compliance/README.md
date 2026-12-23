@@ -12,7 +12,7 @@ labelled.
 | Pack | Measures | Spec |
 |---|---|---|
 | `uk-pcpr-2023-reg7@v1` | Rapid-network reliability from EVSE status time, by regulation 7(3) and by the guidance's formula; access hours only | [`uk-reliability.md`](../../docs/specs/uk-reliability.md) |
-| `eu-afir-art20-data@v1` | How much of the dynamic data AFIR requires a feed actually gives | [`eu-afir-data.md`](../../docs/specs/eu-afir-data.md) |
+| `eu-afir-art20-data@v1` | How much of the status time a feed gives answers AFIR's two status questions (does it work, is it free). Status only: it doesn't measure the ad hoc price or the one-minute freshness, so 100% isn't complete dynamic data | [`eu-afir-data.md`](../../docs/specs/eu-afir-data.md) |
 
 The US NEVI pack follows once uptime with evidenced exclusions exists (design doc 0002 §6).
 

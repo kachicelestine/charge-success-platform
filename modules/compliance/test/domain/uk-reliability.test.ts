@@ -2,7 +2,12 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { OcpiStatus } from '../../src/domain/status-time.ts';
 import { ukOpenParts } from '../../src/domain/uk-local-time.ts';
-import { assessUkReliability, reg7Class, UK_PCPR_2023_REG7_V1 } from '../../src/domain/uk-reliability.ts';
+import {
+  assessUkReliability,
+  reg7Class,
+  UK_PCPR_2023_REG7_V1,
+  type UkReliabilityPack,
+} from '../../src/domain/uk-reliability.ts';
 import { intervals, windows } from '../arbitraries.ts';
 import { EXAMPLE, H, WINDOW } from '../spec-example.ts';
 
@@ -40,6 +45,15 @@ describe('uk-pcpr-2023-reg7@v1', () => {
     expect(r.reliableOnlyIfIneligible).toBeCloseTo(3 / 21, 12);
     expect(r.coverage).toBeCloseTo(25 / 26, 12);
     expect(r).toMatchObject({ pack: 'uk-pcpr-2023-reg7@v1', target: 0.99, window: WINDOW });
+  });
+
+  it('binds the v1 name to its rules: other numbers are not a v1 pack (checked by the typecheck)', () => {
+    expect(pack).toEqual({ version: 'uk-pcpr-2023-reg7@v1', rapidKw: 50, target: 0.99 });
+    // @ts-expect-error a 22 kW threshold assesses other chargers, so it needs a new pack version
+    const lowerThreshold: UkReliabilityPack = { ...pack, rapidKw: 22 };
+    // @ts-expect-error a different target is a different rule, so it needs a new pack version
+    const lowerTarget: UkReliabilityPack = { ...pack, target: 0.97 };
+    expect([lowerThreshold.version, lowerTarget.version]).toEqual([pack.version, pack.version]);
   });
 
   it('counts only the window: the same example over 12:00–18:00', () => {

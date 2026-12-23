@@ -11,6 +11,7 @@ export { InMemoryHealthStore } from './adapters/outbound/in-memory-health-store.
 export { InMemoryStatusTimeStore } from './adapters/outbound/in-memory-status-time-store.ts';
 export { HEALTH_MIGRATIONS, HEALTH_SCHEMA } from './adapters/outbound/postgres/migrations.ts';
 export { PostgresHealthStore } from './adapters/outbound/postgres/postgres-health-store.ts';
+export { PostgresStatusTimeStore } from './adapters/outbound/postgres/postgres-status-time-store.ts';
 export { type ApplyHealthEvents, applyHealthEvents } from './application/commands/apply-health-events.ts';
 export {
   type AppliedStatusObservations,

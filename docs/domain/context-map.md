@@ -28,7 +28,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | ocpp-ingestion → every other context | **Anti-corruption layer** + Open Host Service | `charger-events.v1` | implemented |
 | ocpp-ingestion → charging-sessions | Customer/Supplier | `charger-events.v1` | implemented |
 | ocpp-ingestion → charger-health | Customer/Supplier | `charger-events.v1` | implemented |
-| charging-sessions → diagnostics | Customer/Supplier | `attempts.v1` | implemented: diagnostics opens a failure case per `AttemptFailed` (offline pipeline; Kafka in slice 4b) |
+| charging-sessions → diagnostics | Customer/Supplier | `attempts.v1` | implemented: diagnostics opens a failure case per `AttemptFailed`; one consumer group reads both topics, co-partitioned (ADR 0020) |
 | ocpp-ingestion → diagnostics | Customer/Supplier | `charger-events.v1` | implemented: the evidence each failure case is decided from |
 | charging-sessions → payment-assurance, compliance, dashboards | Customer/Supplier | `attempts.v1`, `sessions.v1` | published; consumers planned (M2) |
 | UK OCPI feeds → open-data-ingestion | **Anti-corruption layer** | OCPI 2.2.1 Locations | implemented: the collector polls, archives and logs status facts (ADR 0014) |

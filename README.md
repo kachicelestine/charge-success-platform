@@ -157,7 +157,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: six topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 545 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 550 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:
@@ -178,8 +178,7 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
   codes the rules read, so the score checks consistency, not real-world accuracy. The rule most
   likely to be wrong on real chargers blames the charger when it holds energy back, which a site
   power cap would also cause. Three MREC codes are still unverified against INL's table
-  ([mapping spec](docs/specs/mrec-mapping.md)). Attribution runs in the offline pipeline; the
-  Kafka and Postgres wiring comes next.
+  ([mapping spec](docs/specs/mrec-mapping.md)).
 - **A single-node Compose stack**, for development and demos, not a production deployment.
 
 ## Status

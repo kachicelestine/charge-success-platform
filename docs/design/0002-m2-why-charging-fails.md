@@ -183,7 +183,7 @@ evidence decides when it is not; otherwise the answer is Unknown.**
   an MREC code or the reason none applies, a next action and its evidence. Rules, not a model
   (ADR 0012).
 - **Where it differs from the examples above.**
-  - No pattern rules yet: site-wide simultaneity and power signals need `signals.v1` (slice 4b).
+  - No pattern rules yet: site-wide simultaneity and power signals need `signals.v1`.
   - `StoppedByEV` decides Vehicle whenever it comes, with no 60-second condition: v1 keys on no
     amounts or durations.
   - An unanswered authorization cites no MREC code. The example first cited CX009, which MREC
@@ -193,8 +193,10 @@ evidence decides when it is not; otherwise the answer is Unknown.**
   arrive on two topics keyed by station, in no particular order.
 - **Measured.** All 1,475 failed attempts in mixed-faults get the expected answer: 100% precision in
   every domain, Unknown 5.2% (the twins' floor), no power failure blamed on the charger.
-- **Deferred to slice 4b.** The Postgres store and Kafka wiring, live equals replay for
-  `failures.v1`, power signals and on-site battery depletion.
+- **Slice 4b.** The Postgres store (one contract suite against it and the in-memory store), the
+  Kafka wiring (one consumer group on both topics, co-partitioned, checked at startup) and live
+  equals replay for each failure's answer.
+- **Still to come.** Power signals and on-site battery depletion on `signals.v1`.
 
 ### 4.3 Stretch: car × charger incompatibilities
 If slices 2–4 finish early: a read model counting first-attempt outcomes per vehicle cohort ×

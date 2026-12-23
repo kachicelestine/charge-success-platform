@@ -66,5 +66,6 @@ charger events):
 | `failures.v1` events | 1,475 | 978 |
 | **Attempts 14 days behind** (every charger event first): size max · facts max | 114.8 KB · 725 | 108.9 KB · 682 |
 
-Live sizes and write rates come with the Postgres store and Kafka consumers (slice 4b). A busier
-station holds more facts: the bound is the retention, not a count.
+Stored as one JSON row per station in Postgres (`diagnostics.station_diagnosis`). The offline sizes
+above are what each row holds; a busier station holds more facts: the bound is the retention, not a
+count.

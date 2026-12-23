@@ -137,6 +137,16 @@ charger event showed what that costs: 227 of 978 baseline failures answered `Evi
 evidence Kafka still held. With the cap at 30 days the answers match the normal run exactly, in both
 scenarios, and a 10-day version of that replay is now a test.
 
+**Live.** In the pipeline, one consumer group reads both topics with the range assignor, so one
+consumer owns a station on both (ADR 0020). The pipeline checks at startup that the two topics have
+the same partition count. `verify` replays the stored evidence through the same rules in memory and
+compares each failure's answer with the live read model: domain, reason, confidence, MREC code,
+rule, next action and policy version must match. The revision and the evidence list may differ,
+because live delivery can interleave the topics differently and reclassify on the way; `verify`
+reports those differences without failing on them. A live run that falls more than the hard cap
+behind on `attempts.v1` would prune evidence and answer `EvidenceExpired` where the replay
+doesn't: that shows up as a mismatch, not a silent guess.
+
 ## 5. Unknown reasons
 
 | Reason | When |
@@ -172,7 +182,8 @@ extensible.
 
 - **No pattern rules.** Every EVSE at a site failing in the same minute, or derating that tracks
   back-to-back sessions (a depleting on-site battery), needs `charger-health`'s power signals on
-  `signals.v1`. That's slice 4b; `confidence: pattern` is reserved for it.
+  `signals.v1`. They come with `charger-health`'s power signals; `confidence: pattern` is reserved
+  for them.
 - **No meter values.** Voltage and power readings aren't read. The simulator's undervoltage is
   decided by its fault code, not by its 196 V reading.
 - **No trigger reasons.** `charger-events.v1` doesn't carry 2.0.1 `triggerReason`. No v1 rule
@@ -215,6 +226,10 @@ over 14 days each, half on each protocol version:
 - **No reclassifications** in either run: the offline relay delivers each batch's facts before the
   attempts it decided, and the two-minute post-decision window covers the stop reason sent after a
   power-cut reboot.
+- **Live equals replay** (CI e2e, Kafka and Postgres, 14 days replayed in about 35 s): every
+  failure's answer, revision and evidence match the in-memory replay of the stored evidence, 1,376
+  failures in baseline and 23 in smoke. The live count differs from the offline 978 because a
+  compressed run dates Authorize by the receive clock (metric spec §9).
 
 ## 10. How this was checked
 

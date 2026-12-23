@@ -11,6 +11,15 @@ import {
   DEFAULT_POLICIES,
   InMemoryChargingStore,
 } from '@csp/charging-sessions';
+import {
+  ATTRIBUTION_POLICY_V1,
+  createDiagnosisAttemptsHandler,
+  createDiagnosisChargerEventsHandler,
+  diagnose,
+  diagnosisQueries,
+  flushAll,
+  InMemoryDiagnosisStore,
+} from '@csp/diagnostics';
 import { createContractValidator, type OcppFrameRecordV1 } from '@csp/event-contracts';
 import {
   type ChargerEvent,
@@ -28,15 +37,18 @@ import type { ScenarioSpec } from './spec.ts';
 
 /**
  * The production topology, in memory: gateway mirror → ocpp-ingestion → charger-events.v1 →
- * charging-sessions and charger-health. Every hop serialises to JSON and is validated against
- * the published contract, exactly as over Kafka. Used by tests, the CLI and the case study.
+ * charging-sessions, charger-health and diagnostics; charging-sessions → attempts.v1 → diagnostics.
+ * Every hop serialises to JSON and is validated against the published contract, exactly as over
+ * Kafka. Used by tests, the CLI and the case study.
  */
 export const createOfflinePipeline = () => {
   const contracts = createContractValidator();
   const ingestion = new InMemoryIngestionStore();
   const sessions = new InMemoryChargingStore(DEFAULT_POLICIES.success.version);
   const health = new InMemoryHealthStore();
+  const diagnostics = new InMemoryDiagnosisStore();
   const relayed: ChargerEvent[] = [];
+  let attemptsRelayed = 0;
   ingestion.onCommit((events) => relayed.push(...events));
 
   const ingest = createFramesBatchHandler({
@@ -53,10 +65,20 @@ export const createOfflinePipeline = () => {
     contracts,
   });
   const toHealth = createHealthBatchHandler({ apply: applyHealthEvents({ uow: health }), contracts });
+  const diagnosis = { uow: diagnostics, policy: ATTRIBUTION_POLICY_V1 };
+  const evidenceToDiagnostics = createDiagnosisChargerEventsHandler({
+    apply: diagnose(diagnosis),
+    contracts,
+  });
+  const attemptsToDiagnostics = createDiagnosisAttemptsHandler({ apply: diagnose(diagnosis), contracts });
 
   return {
-    stores: { ingestion, sessions, health },
-    queries: { charging: chargingQueries(sessions), health: healthQueries(health) },
+    stores: { ingestion, sessions, health, diagnostics },
+    queries: {
+      charging: chargingQueries(sessions),
+      health: healthQueries(health),
+      diagnosis: diagnosisQueries(diagnostics),
+    },
     /** Feeds mirror records in Kafka-sized batches and relays the outbox downstream. */
     async push(records: readonly OcppFrameRecordV1[], batchSize = 500): Promise<void> {
       for (let i = 0; i < records.length; i += batchSize) {
@@ -68,7 +90,19 @@ export const createOfflinePipeline = () => {
           .map((e) => ({ key: e.chargerId, value: JSON.stringify(toChargerEventV1(e)) }));
         await toSessions(out);
         await toHealth(out);
+        await evidenceToDiagnostics(out);
+        const attempts = sessions.outbox
+          .slice(attemptsRelayed)
+          .filter((m) => m.topic === 'attempts.v1')
+          .map((m) => ({ key: m.key, value: JSON.stringify(m.value) }));
+        attemptsRelayed = sessions.outbox.length;
+        await attemptsToDiagnostics(attempts);
       }
+    },
+    /** End of input: diagnostics classifies what is still waiting for its window to complete. */
+    async finish(): Promise<void> {
+      const r = await flushAll(diagnosis)();
+      if (!r.ok) throw new Error(`StationDiagnosis ${r.error.chargerId} was saved by another writer`);
     },
   };
 };
@@ -108,6 +142,7 @@ export const playOffline = async (spec: ScenarioSpec) => {
     frames += sim.recorder.records.length;
     await pipeline.push(sim.recorder.records);
   }
+  await pipeline.finish();
   return { pipeline, frames, intents, manifest: manifest as readonly ManifestEntry[] };
 };
 

@@ -2,6 +2,14 @@
  * The verifier's side of a scenario run: hidden fault labels and the checks that grade the
  * pipeline against them. Import only from the verifier CLI and tests (no-peeking-at-ground-truth).
  */
+
+export {
+  ATTRIBUTION_TARGETS,
+  type AttributionGrade,
+  type DomainGrade,
+  gradeAttribution,
+  type ObservedFailure,
+} from './grade.ts';
 export {
   type ExpectedAnswer,
   expectedAnswer,

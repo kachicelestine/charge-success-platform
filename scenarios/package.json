@@ -18,6 +18,7 @@
   "dependencies": {
     "@csp/charger-health": "workspace:*",
     "@csp/charging-sessions": "workspace:*",
+    "@csp/diagnostics": "workspace:*",
     "@csp/event-contracts": "workspace:*",
     "@csp/ocpp-ingestion": "workspace:*",
     "@csp/platform": "workspace:*",

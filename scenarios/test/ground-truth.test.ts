@@ -9,13 +9,17 @@ import {
 } from '@csp/testing';
 import { describe, expect, it } from 'vitest';
 import {
+  ATTRIBUTION_TARGETS,
   checkAttempts,
   expectedAnswer,
   type FailingBehavior,
+  gradeAttribution,
   isFailing,
   LABELS,
   type ObservedAttempt,
+  type ObservedFailure,
   summariseTruth,
+  type TruthRow,
   TWINS,
 } from '../src/ground-truth/index.ts';
 import { type ManifestEntry, MIXED_FAULTS, planFleet, playOffline } from '../src/index.ts';
@@ -263,6 +267,87 @@ describe('checkAttempts: grading the pipeline against the manifest', () => {
   });
 });
 
+describe('gradeAttribution: who failed, against the labels', () => {
+  const row = (
+    attemptId: string | null,
+    domain: TruthRow['domain'],
+    answer: TruthRow['answer'],
+  ): TruthRow => ({
+    attemptId,
+    chargerId: 'SIM-0001',
+    evseId: 1,
+    version: '2.0.1',
+    behavior: 'powerLoss',
+    domain,
+    answer,
+    mrec: null,
+  });
+  const seen = (attemptId: string, domain: ObservedFailure['domain']): ObservedFailure => ({
+    attemptId,
+    domain,
+    rule: 'test',
+  });
+
+  it('scores precision over what was attributed and recall over every failure of the domain', () => {
+    const truth = [
+      row('a1', 'Power', 'Power'),
+      row('a2', 'Power', 'Power'),
+      row('a3', 'Charger', 'Charger'),
+      row('a4', 'Vehicle', 'Unknown'), // a twin: Unknown is the right answer, and it still costs recall
+      row('a5', 'Vehicle', 'Vehicle'),
+    ];
+    const g = gradeAttribution(truth, [
+      seen('a1', 'Power'),
+      seen('a2', 'Charger'), // the costly mistake
+      seen('a3', 'Charger'),
+      seen('a4', 'Unknown'),
+      seen('a5', 'Vehicle'),
+      seen('x9', 'Service'), // not an expected failure
+    ]);
+    expect(g).toMatchObject({
+      failed: 5,
+      rightAnswer: 4,
+      missing: 0,
+      extra: 1,
+      unknownShare: 0.2,
+      powerAsCharger: 0.5,
+    });
+    expect(g.byDomain.Charger).toEqual({ truth: 1, attributed: 2, correct: 1, precision: 0.5, recall: 1 });
+    expect(g.byDomain.Vehicle).toMatchObject({ precision: 1, recall: 0.5 });
+    expect(g.byDomain.Service).toMatchObject({ truth: 0, precision: null, recall: null });
+    expect(g.matrix.Power).toMatchObject({ Power: 1, Charger: 1 });
+    expect(g.meetsTargets).toBe(false);
+    expect(g.misses).toEqual([
+      'Vehicle recall 0.5 < 0.8',
+      'Charger precision 0.5 < 0.9',
+      'Power recall 0.5 < 0.8',
+      'Unknown share 0.2 > 0.1',
+      'power blamed on the charger 0.5 > 0.02',
+    ]);
+  });
+
+  it('counts a failure with no diagnosis, or one the pipeline missed, as missing: a target miss', () => {
+    const g = gradeAttribution(
+      [row('a1', 'Service', 'Service'), row(null, 'Service', 'Service')],
+      [seen('a1', 'Service')],
+    );
+    expect(g).toMatchObject({ rightAnswer: 1, missing: 1, meetsTargets: false });
+    expect(g.matrix.Service.Missing).toBe(1);
+    expect(g.misses).toContain('1 failed attempt(s) without a diagnosis');
+  });
+
+  it('meets the targets when every answer is right, and nothing to grade is no miss', () => {
+    expect(gradeAttribution([row('a1', 'Power', 'Power')], [seen('a1', 'Power')]).meetsTargets).toBe(true);
+    expect(gradeAttribution([], [])).toMatchObject({ failed: 0, unknownShare: null, meetsTargets: true });
+    expect(ATTRIBUTION_TARGETS).toEqual({
+      precision: 0.9,
+      recall: 0.8,
+      unknownShare: 0.1,
+      powerAsCharger: 0.02,
+    });
+  });
+});
+
 describe('mixed-faults, end to end through the real bounded contexts', () => {
   it('counts every expected attempt with the expected outcome, and every domain has failures to grade', async () => {
     const spec = { ...MIXED_FAULTS, chargers: 10, days: 4 };
@@ -282,7 +367,16 @@ describe('mixed-faults, end to end through the real bounded contexts', () => {
     const versions = new Map(planFleet(spec).map((p) => [p.chargerId, p.version]));
     expect(manifest.every((m) => m.version === versions.get(m.chargerId))).toBe(true);
     expect(new Set(manifest.map((m) => m.version))).toEqual(new Set(['1.6', '2.0.1']));
+    // Who failed: every failed attempt gets the answer a correct attribution must give, so the
+    // design doc's targets hold with the twins' Unknown floor as the only Unknowns.
+    const failures = await pipeline.queries.diagnosis.failures({ from: spec.start, to, limit: 1_000_000 });
+    const grade = gradeAttribution(truth, failures);
+    expect(grade.misses).toEqual([]);
+    expect(grade.rightAnswer).toBe(grade.failed);
+    expect(grade.extra).toBe(0);
+    expect(grade.unknownShare).toBe(summary.unknownFloor);
+    expect(failures.every((f) => f.revision === 1)).toBe(true);
     // The manifest is the same on a re-run: same seed, same intents.
     expect((await playOffline(spec)).manifest).toEqual(manifest);
-  }, 120_000);
+  }, 180_000);
 });

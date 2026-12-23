@@ -17,8 +17,8 @@ export type Label = {
   /** The true cause, in plain words. */
   readonly cause: string;
   /**
-   * The ChargeX MREC code for the true cause, where one applies. Codes as the simulator already
-   * uses them; checked against INL's published list with the MREC mapping spec (slice 4).
+   * The ChargeX MREC code for the true cause, where one applies. Checked with the MREC mapping spec
+   * (`docs/specs/mrec-mapping.md`), which lists the codes still unverified against INL's table.
    */
   readonly mrec: string | null;
 };
@@ -35,7 +35,8 @@ export const LABELS: Readonly<Record<FailingBehavior, Label>> = {
     cause: 'The authorization service refused the card tapped before plugging in.',
     mrec: null,
   },
-  authTimeout: { domain: 'Service', cause: 'The authorization service never answered.', mrec: 'CX009' },
+  // Not CX009: MREC's AuthorizationTimeout is a driver who doesn't authorize in time (mapping spec §2.1).
+  authTimeout: { domain: 'Service', cause: 'The authorization service never answered.', mrec: null },
   retryAfterRejection: {
     domain: 'Service',
     cause: 'The authorization service refused the first card; the driver retried and charged.',

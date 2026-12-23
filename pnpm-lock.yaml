@@ -681,6 +681,9 @@ importers:
       '@csp/charging-sessions':
         specifier: workspace:*
         version: link:../modules/charging-sessions
+      '@csp/diagnostics':
+        specifier: workspace:*
+        version: link:../modules/diagnostics
       '@csp/event-contracts':
         specifier: workspace:*
         version: link:../packages/event-contracts

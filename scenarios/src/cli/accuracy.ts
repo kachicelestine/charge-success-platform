@@ -1,8 +1,17 @@
 // Usage: node scenarios/src/cli/accuracy.ts [scenario=mixed-faults] [--seed=N]
-// Runs a scenario offline and grades the pipeline's attempts against the simulator's per-intent
-// manifest and the hidden fault labels. This CLI is the verifier: it may read ground-truth/, and
-// nothing it reads is ever given to the pipeline. Exits 1 if any attempt is wrong, missing or extra.
-import { checkAttempts, type FaultDomain, summariseTruth } from '../ground-truth/index.ts';
+// Runs a scenario offline and grades the pipeline against the simulator's per-intent manifest and
+// the hidden fault labels: its attempts, then who it says failed. This CLI is the verifier: it may
+// read ground-truth/, and nothing it reads is ever given to the pipeline. Exits 1 if any attempt is
+// wrong, missing or extra, if a failed attempt has no diagnosis, or, on mixed-faults, if attribution
+// misses a target of design doc 0002 §7. The targets were set for mixed-faults alone; other
+// scenarios report them without failing on them.
+import {
+  ATTRIBUTION_TARGETS,
+  checkAttempts,
+  type FaultDomain,
+  gradeAttribution,
+  summariseTruth,
+} from '../ground-truth/index.ts';
 import { playOffline, SCENARIOS } from '../index.ts';
 
 const DAY = 86_400_000;
@@ -56,6 +65,45 @@ row(
   'Unknown floor: share only Unknown answers right ',
   t.unknownFloor === null ? 'n/a' : `${(t.unknownFloor * 100).toFixed(1)}% of ${t.failedAttempts} failed`,
 );
-console.log('  Attribution accuracy: graded once diagnostics exists (design doc 0002, slices 4 and 5).');
+const targetsApply = spec.name === 'mixed-faults';
+const failures = await pipeline.queries.diagnosis.failures({ from: spec.start, to, limit: 10_000_000 });
+const g = gradeAttribution(truth, failures);
+const share = (x: number | null) => (x === null ? 'n/a' : `${(x * 100).toFixed(1)}%`);
+const answers = ['Vehicle', 'Charger', 'Power', 'Service', 'Unknown', 'Missing'] as const;
+console.log('\nWho failed: diagnostics graded against the hidden labels (rows: truth, columns: answer)');
+console.log(
+  `  ${'Truth'.padEnd(10)}${answers.map((x) => x.padStart(9)).join('')}${'Precision'.padStart(11)}${'Recall'.padStart(8)}`,
+);
+for (const d of ['Vehicle', 'Charger', 'Power', 'Service'] as FaultDomain[]) {
+  const m = g.matrix[d];
+  const dg = g.byDomain[d];
+  console.log(
+    `  ${d.padEnd(10)}${answers.map((x) => String(m[x]).padStart(9)).join('')}${share(dg.precision).padStart(11)}${share(dg.recall).padStart(8)}`,
+  );
+}
+row(
+  'Right answer (the true domain, or Unknown for twins) ',
+  `${g.rightAnswer} of ${g.failed} (${pct(g.rightAnswer, g.failed)})`,
+);
+row(`Answered Unknown (target at most ${share(ATTRIBUTION_TARGETS.unknownShare)}) `, share(g.unknownShare));
+row(
+  `Power blamed on the charger (target at most ${share(ATTRIBUTION_TARGETS.powerAsCharger)}) `,
+  share(g.powerAsCharger),
+);
+row('Diagnoses for attempts not expected to fail ', String(g.extra));
+row('Reclassified by a late fact (revision > 1) ', String(failures.filter((f) => f.revision > 1).length));
+console.log(
+  `  Targets (precision ≥ ${share(ATTRIBUTION_TARGETS.precision)}, recall ≥ ${share(ATTRIBUTION_TARGETS.recall)} per domain): ${g.meetsTargets ? 'met' : `missed: ${g.misses.join('; ')}`}`,
+);
+if (!targetsApply)
+  console.log('  Reported, not enforced: the targets are set for mixed-faults (design doc 0002 §7).');
+console.log(
+  '  The simulator and attribution/v1 share an evidence vocabulary, so this checks consistency, not',
+);
+console.log('  real-world accuracy; twins, where only Unknown is right, are the honest part of the test.');
 console.log(`\nDone in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-process.exit(a.matched === a.expected && a.unexpected === 0 ? 0 : 1);
+process.exit(
+  a.matched === a.expected && a.unexpected === 0 && g.missing === 0 && (g.meetsTargets || !targetsApply)
+    ? 0
+    : 1,
+);

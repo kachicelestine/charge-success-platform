@@ -54,8 +54,15 @@ export type AttributionGrade = {
   readonly misses: readonly string[];
 };
 
+/** For display: rounded to four places. Targets are checked on the exact counts, never on this. */
 const ratio = (n: number, d: number): number | null =>
   d === 0 ? null : Math.round((n / d) * 10_000) / 10_000;
+/** Targets in basis points, so the comparisons below are exact integer arithmetic. */
+const bp = (target: number): number => Math.round(target * 10_000);
+/** n / d < target, exactly (false when there is nothing to divide by). */
+const below = (n: number, d: number, target: number): boolean => d > 0 && n * 10_000 < bp(target) * d;
+/** n / d > target, exactly. */
+const above = (n: number, d: number, target: number): boolean => d > 0 && n * 10_000 > bp(target) * d;
 
 /**
  * Grades diagnostics against the hidden labels, by attempt ID. Recall is over every failure of a
@@ -114,14 +121,14 @@ export const gradeAttribution = (
   const misses: string[] = [];
   for (const d of DOMAINS) {
     const g = byDomain[d];
-    if (g.precision !== null && g.precision < ATTRIBUTION_TARGETS.precision)
+    if (below(g.correct, g.attributed, ATTRIBUTION_TARGETS.precision))
       misses.push(`${d} precision ${g.precision} < ${ATTRIBUTION_TARGETS.precision}`);
-    if (g.recall !== null && g.recall < ATTRIBUTION_TARGETS.recall)
+    if (below(g.correct, g.truth, ATTRIBUTION_TARGETS.recall))
       misses.push(`${d} recall ${g.recall} < ${ATTRIBUTION_TARGETS.recall}`);
   }
-  if (unknownShare !== null && unknownShare > ATTRIBUTION_TARGETS.unknownShare)
+  if (above(unknown, truth.length, ATTRIBUTION_TARGETS.unknownShare))
     misses.push(`Unknown share ${unknownShare} > ${ATTRIBUTION_TARGETS.unknownShare}`);
-  if (powerAsCharger !== null && powerAsCharger > ATTRIBUTION_TARGETS.powerAsCharger)
+  if (above(matrix.Power.Charger, powerTotal, ATTRIBUTION_TARGETS.powerAsCharger))
     misses.push(`power blamed on the charger ${powerAsCharger} > ${ATTRIBUTION_TARGETS.powerAsCharger}`);
   if (missing > 0) misses.push(`${missing} failed attempt(s) without a diagnosis`);
   return {

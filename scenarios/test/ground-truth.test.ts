@@ -299,6 +299,16 @@ describe('gradeAttribution: who failed, against the labels', () => {
     rule: 'test',
   });
 
+  it('checks targets on exact counts, not rounded ratios: 9 of 449 is over 2%, 9 of 450 is not', () => {
+    const power = (n: number, asCharger: number) => {
+      const truth = Array.from({ length: n }, (_, i) => row(`p${i}`, 'Power', 'Power'));
+      const failures = truth.map((t, i) => seen(t.attemptId ?? '', i < asCharger ? 'Charger' : 'Power'));
+      return gradeAttribution(truth, failures).misses.filter((m) => m.startsWith('power blamed'));
+    };
+    expect(power(449, 9)).toHaveLength(1);
+    expect(power(450, 9)).toEqual([]);
+  });
+
   it('scores precision over what was attributed and recall over every failure of the domain', () => {
     const truth = [
       row('a1', 'Power', 'Power'),

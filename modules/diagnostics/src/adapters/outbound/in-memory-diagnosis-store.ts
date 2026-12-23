@@ -1,0 +1,82 @@
+import { type ChargerId, err, ok, type Result } from '@csp/shared-kernel';
+import type {
+  DiagnosisReadModel,
+  FailureFilter,
+  FailureView,
+} from '../../application/ports/diagnosis-read-model.ts';
+import type {
+  ConcurrencyConflict,
+  DiagnosisTransaction,
+  DiagnosisUnitOfWork,
+} from '../../application/ports/diagnosis-store.ts';
+import type { StationDiagnosis } from '../../domain/station-diagnosis.ts';
+import {
+  failureSnapshot,
+  type OutboundMessage,
+  toFailureView,
+  toIntegrationEvents,
+} from './contract-mapper.ts';
+
+/** Compared as instants, so "…00Z" and "…00.000Z" bounds behave the same. */
+const inRange = (t: string, f: FailureFilter) => {
+  const ms = Date.parse(t);
+  return ms >= Date.parse(f.from) && ms < Date.parse(f.to);
+};
+/** Code-unit order: the same as Postgres COLLATE "C". */
+const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** In-memory unit of work + read model. Nothing is visible until the work commits. */
+export class InMemoryDiagnosisStore implements DiagnosisUnitOfWork, DiagnosisReadModel {
+  readonly diagnoses = new Map<ChargerId, StationDiagnosis>();
+  readonly outbox: OutboundMessage[] = [];
+  readonly views = new Map<string, FailureView>();
+
+  async run<T, E>(work: (tx: DiagnosisTransaction) => Promise<Result<T, E>>): Promise<Result<T, E>> {
+    const diagnoses = new Map<ChargerId, StationDiagnosis>();
+    const outbox: OutboundMessage[] = [];
+    const views = new Map<string, FailureView>();
+    const tx: DiagnosisTransaction = {
+      loadDiagnosis: async (id) => diagnoses.get(id) ?? this.diagnoses.get(id) ?? null,
+      saveDiagnosis: async (state, expectedVersion): Promise<Result<void, ConcurrencyConflict>> => {
+        const current = diagnoses.get(state.chargerId) ?? this.diagnoses.get(state.chargerId);
+        if ((current?.version ?? 0) !== expectedVersion)
+          return err({ kind: 'ConcurrencyConflict', chargerId: state.chargerId });
+        diagnoses.set(state.chargerId, { ...state, version: expectedVersion + 1 });
+        return ok(undefined);
+      },
+      appendToOutbox: async (chargerId, events) => {
+        outbox.push(...toIntegrationEvents(chargerId, events));
+      },
+      project: async (chargerId, events) => {
+        for (const e of events) {
+          const view = toFailureView(failureSnapshot(chargerId, e.failure));
+          const current = views.get(view.attemptId) ?? this.views.get(view.attemptId);
+          if (!current || current.revision < view.revision) views.set(view.attemptId, view);
+        }
+      },
+    };
+    const result = await work(tx);
+    if (result.ok) {
+      for (const [k, v] of diagnoses) this.diagnoses.set(k, v);
+      this.outbox.push(...outbox);
+      for (const [k, v] of views) this.views.set(k, v);
+    }
+    return result;
+  }
+
+  async stations(): Promise<readonly ChargerId[]> {
+    return [...this.diagnoses.keys()].sort(byCode);
+  }
+
+  async failures(f: FailureFilter): Promise<readonly FailureView[]> {
+    return [...this.views.values()]
+      .filter(
+        (v) =>
+          inRange(v.startedAt, f) &&
+          (f.chargerId === undefined || v.chargerId === f.chargerId) &&
+          (f.domain === undefined || v.domain === f.domain),
+      )
+      .sort((a, b) => byCode(b.startedAt, a.startedAt) || byCode(b.attemptId, a.attemptId))
+      .slice(0, f.limit);
+  }
+}

@@ -1,0 +1,191 @@
+import { type AttemptEventV1, type ChargerEventV1, createContractValidator } from '@csp/event-contracts';
+import { ok } from '@csp/shared-kernel';
+import { describe, expect, it } from 'vitest';
+import {
+  createDiagnosisAttemptsHandler,
+  createDiagnosisChargerEventsHandler,
+} from '../../src/adapters/inbound/batch-handlers.ts';
+import { toFact, toFailedAttempt } from '../../src/adapters/inbound/fact-mapper.ts';
+import type { Diagnose } from '../../src/application/commands/diagnose.ts';
+
+const at = '2026-03-02T08:00:00.000Z';
+const envelope = {
+  id: 'CP-1:5',
+  chargerId: 'CP-1',
+  seq: 5,
+  occurredAt: at,
+  receivedAt: at,
+  ocppVersion: '2.0.1',
+  offline: false,
+  source: { connectionId: 'c1', frameSeq: 9, messageId: 'm1', action: 'NotifyEvent' },
+} as const;
+const ev = <T extends ChargerEventV1['type']>(type: T, data: Extract<ChargerEventV1, { type: T }>['data']) =>
+  ({ ...envelope, type, data }) as ChargerEventV1;
+const problem = (over: { variable?: string; techCode?: string | null; cleared?: boolean } = {}) =>
+  ev('DeviceEventReported', {
+    evseId: 1,
+    component: 'Connector',
+    variable: over.variable ?? 'Problem',
+    actualValue: 'UnderVoltage',
+    techCode: over.techCode === undefined ? 'CX006' : over.techCode,
+    cleared: over.cleared ?? false,
+  });
+
+describe("toFact: charger-events.v1 in diagnostics' own words", () => {
+  it('maps the evidence it needs and lets everything else only move time', () => {
+    expect(
+      toFact(
+        ev('ConnectorStatusReported', {
+          evseId: 1,
+          connectorId: 1,
+          availability: 'Occupied',
+          phase: 'SuspendedEV',
+          errorCode: 'NoError',
+          vendorErrorCode: null,
+          info: null,
+        }),
+      ),
+    ).toMatchObject({ kind: 'StatusReported', suspension: 'SuspendedEV', errorCode: null, seq: 5 });
+    expect(toFact(problem())).toMatchObject({ kind: 'FaultRaised', code: 'UnderVoltage', techCode: 'CX006' });
+    // A problem that cleared, or a plain monitoring value, is not a fault.
+    expect(toFact(problem({ cleared: true }))).toMatchObject({ kind: 'TimeAdvanced' });
+    expect(toFact(problem({ variable: 'Temperature', techCode: null }))).toMatchObject({
+      kind: 'TimeAdvanced',
+    });
+    expect(toFact(problem({ variable: 'Temperature' }))).toMatchObject({ kind: 'FaultRaised' });
+    // A problem without a tech code is still a fault: the policy reads its OCPP value.
+    expect(toFact(problem({ techCode: null }))).toMatchObject({ kind: 'FaultRaised', techCode: null });
+    expect(
+      toFact(ev('ChargerBooted', { vendor: 'V', model: 'M', firmwareVersion: null, reason: 'Watchdog' })),
+    ).toMatchObject({ kind: 'Booted', reason: 'Watchdog' });
+    expect(
+      toFact(ev('ChargingStateChanged', { transactionRef: 't', evseId: null, state: 'Charging' })),
+    ).toMatchObject({ kind: 'ChargingStateChanged', suspension: null });
+    expect(
+      toFact(
+        ev('TransactionEnded', {
+          transactionRef: 't',
+          evseId: null,
+          meterStopWh: 5,
+          stopReason: 'PowerLoss',
+        }),
+      ),
+    ).toMatchObject({ kind: 'TransactionEnded', stopReason: 'PowerLoss' });
+    expect(
+      toFact(
+        ev('RemoteCommandIssued', { command: 'Reset', evseId: null, accepted: false, status: 'Rejected' }),
+      ),
+    ).toMatchObject({ kind: 'TimeAdvanced' });
+    expect(
+      toFact(
+        ev('RemoteCommandIssued', { command: 'Reset', evseId: null, accepted: true, status: 'Accepted' }),
+      ),
+    ).toMatchObject({ kind: 'OperatorCommand', command: 'Reset' });
+    expect(toFact(ev('HeartbeatObserved', {}))).toMatchObject({ kind: 'TimeAdvanced', seq: 5 });
+    expect(toFact({ ...ev('HeartbeatObserved', {}), occurredAt: 'yesterday' })).toBeNull();
+  });
+});
+
+const attemptEvent = (
+  type: AttemptEventV1['type'],
+  over: Partial<AttemptEventV1['attempt']> = {},
+): AttemptEventV1 => ({
+  id: 'CP-1:out:3',
+  chargerId: 'CP-1',
+  seq: 3,
+  occurredAt: at,
+  type,
+  attempt: {
+    attemptId: 'CP-1#a1',
+    chargerId: 'CP-1',
+    evseId: 1,
+    connectorId: 1,
+    startedAt: at,
+    trigger: 'PlugIn',
+    first: true,
+    policyVersion: 'success-policy/v1',
+    tokenHash: null,
+    sessionId: null,
+    status: type === 'AttemptFailed' ? 'Failed' : 'Open',
+    decidedAt: type === 'AttemptFailed' ? at : null,
+    failureReason: type === 'AttemptFailed' ? 'NoTransaction' : null,
+    energyWh: 0,
+    chargingDurationMs: 0,
+    evidence: { chargerEventSeqs: [4, 2, 4] },
+    ...over,
+  },
+});
+
+describe('toFailedAttempt: attempts.v1', () => {
+  it('a failure becomes a case to diagnose; any other event only says how far attempts have come', () => {
+    expect(toFailedAttempt(attemptEvent('AttemptFailed'))).toMatchObject({
+      kind: 'Attempt',
+      seq: 3,
+      failed: { attemptId: 'CP-1#a1', failureReason: 'NoTransaction', evidence: [2, 4] },
+    });
+    expect(toFailedAttempt(attemptEvent('AttemptStarted'))).toMatchObject({ kind: 'Attempt', failed: null });
+  });
+
+  it('refuses a failure with no evidence or no reason: its case could not be proved', () => {
+    expect(toFailedAttempt(attemptEvent('AttemptFailed', { evidence: { chargerEventSeqs: [] } }))).toEqual({
+      kind: 'Invalid',
+      reason: 'NoEvidence',
+    });
+    expect(toFailedAttempt(attemptEvent('AttemptFailed', { failureReason: null }))).toMatchObject({
+      kind: 'Invalid',
+    });
+  });
+});
+
+describe('the batch handlers', () => {
+  const contracts = createContractValidator();
+  const capture = () => {
+    const calls: Diagnose[] = [];
+    const apply = async (cmd: Diagnose) => {
+      calls.push(cmd);
+      return ok({ emitted: 0 });
+    };
+    return { calls, apply };
+  };
+
+  it('validate against the contract, count what they reject, and apply once per station in order', async () => {
+    const { calls, apply } = capture();
+    const invalid: string[] = [];
+    const handle = createDiagnosisChargerEventsHandler({
+      apply,
+      contracts,
+      onInvalid: (r) => invalid.push(r),
+    });
+    const second = { ...ev('HeartbeatObserved', {}), seq: 6, id: 'CP-1:6' };
+    const other = { ...ev('HeartbeatObserved', {}), chargerId: 'CP-2', id: 'CP-2:1', seq: 1 };
+    const r = await handle([
+      { key: 'CP-1', value: JSON.stringify(ev('HeartbeatObserved', {})) },
+      { key: 'CP-1', value: 'not json' },
+      { key: 'CP-1', value: JSON.stringify({ ...second, seq: -1 }) },
+      { key: 'CP-2', value: JSON.stringify(other) },
+      { key: 'CP-1', value: JSON.stringify(second) },
+    ]);
+    expect(r).toEqual({ emitted: 0, invalid: 2, chargers: 2 });
+    expect(invalid[0]).toBe('NotJson');
+    expect(
+      calls.map((c) => [c.chargerId, c.inputs.map((i) => (i.kind === 'Fact' ? i.fact.seq : null))]),
+    ).toEqual([
+      ['CP-1', [5, 6]],
+      ['CP-2', [1]],
+    ]);
+  });
+
+  it('attempts: an unprovable failure is counted, not applied', async () => {
+    const { calls, apply } = capture();
+    const handle = createDiagnosisAttemptsHandler({ apply, contracts });
+    const r = await handle([
+      { key: 'CP-1', value: JSON.stringify(attemptEvent('AttemptStarted')) },
+      {
+        key: 'CP-1',
+        value: JSON.stringify(attemptEvent('AttemptFailed', { evidence: { chargerEventSeqs: [] } })),
+      },
+    ]);
+    expect(r.invalid).toBe(1);
+    expect(calls[0]?.inputs).toMatchObject([{ kind: 'Attempt', failed: null }]);
+  });
+});

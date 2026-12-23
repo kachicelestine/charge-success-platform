@@ -1,0 +1,22 @@
+{
+  "name": "@csp/diagnostics",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Core domain: who failed. Attributes every failed attempt to the car, the charger, the power or the service, or Unknown with a reason, with evidence.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --config ../../vitest.shared.ts"
+  },
+  "dependencies": {
+    "@csp/event-contracts": "workspace:*",
+    "@csp/shared-kernel": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "catalog:",
+    "vitest": "catalog:"
+  }
+}

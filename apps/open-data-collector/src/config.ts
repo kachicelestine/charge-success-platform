@@ -9,8 +9,10 @@ const committed = (name: string): string => fileURLToPath(new URL(`../feeds/${na
 const DEFAULT_CATALOGUES = [committed('uk.json'), committed('eu.json')].join(',');
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env) =>
-  readConfig(
-    (e) => ({
+  readConfig((e) => {
+    // One catalogue file became a list when the EU catalogue arrived: an old setting must not be ignored.
+    e.retired('FEEDS_FILE', 'FEEDS_FILES (comma-separated paths)');
+    return {
       opsPort: e.int('OPS_PORT', 9467),
       dataDir: e.str('DATA_DIR', '/var/lib/csp/open-data'),
       /** Catalogue files, comma-separated; a feed ID must be unique across all of them. */
@@ -23,9 +25,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) =>
       kafkaBrokers: e.list('KAFKA_BROKERS', ''),
       kafkaPartitions: e.int('KAFKA_PARTITIONS', 6),
       kafkaReplicationFactor: e.int('KAFKA_REPLICATION_FACTOR', 1),
-    }),
-    env,
-  );
+    };
+  }, env);
 
 const MIN_INTERVAL_SECONDS = 60;
 
@@ -35,7 +36,10 @@ const FORMATS: Readonly<Record<string, FeedFormat['kind']>> = {
   'datex2-3.7-afir': 'DatexAfir',
 };
 
-/** An HTTP field name (RFC 9110 §5.6.2), and not one the collector sets or must never send. */
+/**
+ * An HTTP field name (RFC 9110 §5.6.2), and not one the collector sets, one that would change how
+ * the request is framed or answered (conditional, range, upgrade and transfer fields), or a credential.
+ */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/;
 const RESERVED_HEADERS = new Set([
   'accept',
@@ -44,9 +48,20 @@ const RESERVED_HEADERS = new Set([
   'connection',
   'content-length',
   'cookie',
+  'expect',
   'host',
+  'if-match',
+  'if-modified-since',
   'if-none-match',
+  'if-range',
+  'if-unmodified-since',
+  'keep-alive',
   'proxy-authorization',
+  'range',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
   'user-agent',
 ]);
 

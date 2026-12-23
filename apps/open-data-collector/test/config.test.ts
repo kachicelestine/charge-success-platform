@@ -104,10 +104,28 @@ describe('feed catalogue', () => {
   });
 
   it('sends a client name only in a header of its own, never a standard or credential header', () => {
-    for (const header of ['User-Agent', 'authorization', 'Cookie', 'Bad Header', '', 7]) {
+    const framing = ['Expect', 'Transfer-Encoding', 'TE', 'Trailer', 'Upgrade', 'Keep-Alive'];
+    const conditional = ['If-Modified-Since', 'If-Match', 'Range'];
+    for (const header of [
+      'User-Agent',
+      'authorization',
+      'Cookie',
+      ...framing,
+      ...conditional,
+      'Bad Header',
+      '',
+      7,
+    ]) {
       const path = write('header.json', { feeds: [entry({ clientNameHeader: header })] });
       expect(() => loadCatalogue([path], [])).toThrow(/clientNameHeader must be a header name of its own/);
     }
+  });
+
+  it('reads the catalogue files from FEEDS_FILES, and refuses the retired FEEDS_FILE rather than ignore it', () => {
+    expect(loadConfig({ FEEDS_FILES: 'a.json, b.json' }).catalogues).toEqual(['a.json', 'b.json']);
+    expect(() => loadConfig({ FEEDS_FILE: 'uk.json' })).toThrow(
+      'FEEDS_FILE is no longer read; set FEEDS_FILES (comma-separated paths) instead',
+    );
   });
 
   it('keeps feed IDs unique across catalogue files', () => {

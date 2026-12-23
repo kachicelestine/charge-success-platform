@@ -38,9 +38,14 @@ observed time + unobserved time = published time. A property test checks this.
    timestamps can't be trusted: the EU access point gives none per charging point, and one UK feed
    changed status 157 times in under a day without changing the timestamp (both recorded as
    data-quality issues). Poll time is the one clock this system controls.
-   - *Error bound:* each change is placed up to one polling interval late: 5 to 15 minutes, by feed.
-     Changes into and out of a status are delayed alike, so over many changes the totals are not
-     pushed one way.
+   - *Error bound:* a change is placed at the first successful poll after it, so it is late by up
+     to the time since the last successful poll. While polling runs normally, that is one polling
+     interval: 5 to 15 minutes, by feed. Failed polls make it longer. Say the last good poll is at
+     10:11, the status changes at 10:12, and polling recovers only at 11:11: the change is placed at
+     11:11, 59 minutes late. Coverage (rule 4) limits the effect on the totals. After 30 minutes the
+     time counts as unobserved, not as the old status, so at most 30 minutes per change goes to the
+     wrong status. Changes into and out of a status are delayed alike, so over many changes the
+     totals are not pushed one way.
 4. **Coverage.** A complete poll vouches for every EVSE the feed publishes until the next complete
    poll, for at most **30 minutes** (`carryMs`). Partial and failed polls vouch for nothing. A
    change a partial poll reveals still applies.

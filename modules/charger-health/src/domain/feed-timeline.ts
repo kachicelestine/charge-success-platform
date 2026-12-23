@@ -89,6 +89,8 @@ export const emptyFeedTimeline = (feedId: string, policy: StatusTimePolicy): Fee
 
 export type TimelineChange = {
   readonly state: FeedTimeline;
+  /** Facts applied; ones at or below `lastSeq` are redeliveries and skipped. */
+  readonly applied: number;
   readonly segments: readonly StatusSegment[];
   readonly coverage: readonly CoverageSegment[];
 };
@@ -105,6 +107,7 @@ export const applyPublishedObservations = (
   const segments: StatusSegment[] = [];
   const coverage: CoverageSegment[] = [];
   let { lastSeq, gaps, clock, coveredSince, coverageUntil } = initial;
+  let applied = 0;
 
   const close = (evseKey: string, open: OpenSegment, to: Instant): void => {
     if (open.since < to)
@@ -118,6 +121,7 @@ export const applyPublishedObservations = (
 
   for (const o of observations) {
     if (o.seq <= lastSeq) continue;
+    applied++;
     if (o.seq !== lastSeq + 1) gaps++;
     lastSeq = o.seq;
     const now = (clock === null ? o.at : Math.max(clock, o.at)) as Instant;
@@ -161,9 +165,10 @@ export const applyPublishedObservations = (
     }
   }
 
-  if (lastSeq === initial.lastSeq) return { state: initial, segments, coverage };
+  if (applied === 0) return { state: initial, applied, segments, coverage };
   return {
     state: { ...initial, lastSeq, gaps, clock, coveredSince, coverageUntil, evses },
+    applied,
     segments,
     coverage,
   };

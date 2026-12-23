@@ -32,7 +32,7 @@ export const applyStatusObservations =
       if (!saved.ok) return saved;
       await tx.project(cmd.feedId, r.segments, r.coverage);
       return ok({
-        applied: r.state.lastSeq - loaded.lastSeq,
+        applied: r.applied,
         segments: r.segments.length,
         gaps: r.state.gaps - loaded.gaps,
       });

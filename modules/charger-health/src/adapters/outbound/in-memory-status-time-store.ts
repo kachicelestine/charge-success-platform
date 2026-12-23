@@ -13,13 +13,27 @@ import type { TimeWindow } from '../../domain/status-time.ts';
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const overlaps = (s: { from: number; to: number }, w: TimeWindow) => s.from < w.to && s.to > w.from;
 
-/** In-memory unit of work and read model for status time; same semantics as the Postgres store. */
+/**
+ * In-memory unit of work and read model for status time; same semantics as the Postgres store.
+ * Units of work run one at a time: two that load the same version can't both commit and append the
+ * same segments twice. Postgres gets the same guarantee from the row lock on `saveTimeline`.
+ */
 export class InMemoryStatusTimeStore implements StatusTimeUnitOfWork, StatusTimeReadModel {
   readonly timelines = new Map<string, FeedTimeline>();
   readonly segments = new Map<string, StatusSegment[]>();
   readonly coverage = new Map<string, CoverageSegment[]>();
+  private queue: Promise<unknown> = Promise.resolve();
 
-  async run<T, E>(work: (tx: StatusTimeTransaction) => Promise<Result<T, E>>): Promise<Result<T, E>> {
+  run<T, E>(work: (tx: StatusTimeTransaction) => Promise<Result<T, E>>): Promise<Result<T, E>> {
+    const next = this.queue.then(() => this.runAlone(work));
+    // A failed unit of work releases the queue too.
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  private async runAlone<T, E>(
+    work: (tx: StatusTimeTransaction) => Promise<Result<T, E>>,
+  ): Promise<Result<T, E>> {
     const timelines = new Map<string, FeedTimeline>();
     const segments: [string, StatusSegment][] = [];
     const coverage: [string, CoverageSegment][] = [];

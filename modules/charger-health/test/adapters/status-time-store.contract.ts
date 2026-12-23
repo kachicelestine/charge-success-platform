@@ -113,6 +113,23 @@ export const statusTimeStoreContract = (name: string, harness: () => StatusTimeS
       expect(await store.load(id, { from: 0 as Instant, to: 10 as Instant })).toBeNull();
     });
 
+    it('two writers applying the same facts at once never store a segment twice', async () => {
+      const { store } = harness();
+      const id = nextFeed();
+      const messages = feedMessages(id, HISTORY);
+      const oracle = new InMemoryStatusTimeStore();
+      await feed(oracle, messages);
+      await feed(store, messages.slice(0, 4));
+      const raced = await Promise.allSettled([feed(store, messages), feed(store, messages)]);
+      // A writer that loses the race throws and its batch is redelivered.
+      if (raced.some((r) => r.status === 'rejected')) await feed(store, messages);
+      const all = { from: 0 as Instant, to: Date.parse('2100-01-01T00:00:00Z') as Instant };
+      expect((await store.load(id, all))?.segments).toEqual((await oracle.load(id, all))?.segments);
+      expect(await statusTimeQueries(store).statusTime(id, all)).toEqual(
+        await statusTimeQueries(oracle).statusTime(id, all),
+      );
+    });
+
     it('answers like the oracle for whole and partial windows; redelivery changes nothing', async () => {
       const { store } = harness();
       const id = nextFeed();

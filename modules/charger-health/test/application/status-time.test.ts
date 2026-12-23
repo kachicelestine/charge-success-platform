@@ -1,5 +1,5 @@
 import { createContractValidator } from '@csp/event-contracts';
-import type { Instant } from '@csp/shared-kernel';
+import { err, type Instant } from '@csp/shared-kernel';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createStatusObservationsBatchHandler } from '../../src/adapters/inbound/status-observations-batch-handler.ts';
@@ -137,8 +137,33 @@ describe('status time from status-observations.v1', () => {
     expect(first).toMatchObject({ invalid: 2, feeds: 1, applied: 3, gaps: [] });
     const second = await c.handle([{ key: 'uk-9', value: polled(7, 4) }]);
     expect(second.gaps).toEqual([{ feedId: 'uk-9', gaps: 1 }]);
+    // One fact applied, though the sequence moved from 3 to 7.
+    expect(second.applied).toBe(1);
     expect((await c.query.statusTime('uk-9', ALL))?.gaps).toBe(1);
     expect(await c.query.feeds()).toEqual(['uk-9']);
     expect(await c.query.statusTime('nope', ALL)).toBeNull();
+  });
+
+  it("reports a feed's gaps as it commits, even if a later feed in the batch fails", async () => {
+    const store = new InMemoryStatusTimeStore();
+    const apply = applyStatusObservations({ uow: store, policy });
+    const heard: [string, number][] = [];
+    const handle = createStatusObservationsBatchHandler({
+      apply: (cmd) =>
+        cmd.feedId === 'uk-b'
+          ? Promise.resolve(err({ kind: 'ConcurrencyConflict' as const, feedId: cmd.feedId }))
+          : apply(cmd),
+      contracts,
+      onGaps: (feedId, gaps) => heard.push([feedId, gaps]),
+    });
+    // uk-a's facts start at seq 3, so two were lost before them; uk-b can't be saved.
+    const a = feedMessages('uk-a', [{ gapMin: 5, outcome: 'Complete', seen: [] }]).map((m) => {
+      const v = JSON.parse(m.value) as { seq: number };
+      return { key: m.key, value: JSON.stringify({ ...v, seq: v.seq + 2, id: `uk-a:${v.seq + 2}` }) };
+    });
+    const b = feedMessages('uk-b', [{ gapMin: 5, outcome: 'Complete', seen: [] }]);
+    await expect(handle([...a, ...b])).rejects.toThrow(/uk-b/);
+    expect(heard).toEqual([['uk-a', 1]]);
+    expect(store.timelines.get('uk-a')?.gaps).toBe(1);
   });
 });

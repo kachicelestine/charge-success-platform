@@ -108,6 +108,14 @@ const statusHandler = createStatusObservationsBatchHandler({
     invalid.inc({ topic: 'status-observations.v1' });
     log.warn({ reason }, 'invalid status-observations.v1 record');
   },
+  // Reported as each feed commits, so a later feed's failure can't swallow it.
+  onGaps: (feedId, gaps) => {
+    statusGaps.inc({ feed: feedId }, gaps);
+    log.warn(
+      { feedId, gaps },
+      'status-observations.v1 skipped facts: status time after the gap may be wrong',
+    );
+  },
 });
 
 const handlers = {
@@ -130,14 +138,7 @@ const handlers = {
     onInvalid: () => invalid.inc({ topic: 'charger-events.v1' }),
   }),
   health: createHealthBatchHandler({ apply: applyHealthEvents({ uow: health }), contracts }),
-  statusTime: async (messages: readonly { readonly key: string | null; readonly value: string }[]) => {
-    const summary = await statusHandler(messages);
-    for (const g of summary.gaps) {
-      statusGaps.inc({ feed: g.feedId }, g.gaps);
-      log.warn(g, 'status-observations.v1 skipped facts: status time after the gap may be wrong');
-    }
-    return summary;
-  },
+  statusTime: statusHandler,
 };
 
 const lagMs = metrics.histogram(

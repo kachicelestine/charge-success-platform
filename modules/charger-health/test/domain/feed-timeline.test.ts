@@ -118,6 +118,7 @@ describe('FeedTimeline', () => {
       policy,
     );
     expect(again.state).toBe(first.state);
+    expect([first.applied, again.applied]).toEqual([2, 0]);
 
     const jump = applyPublishedObservations(
       first.state,
@@ -125,6 +126,7 @@ describe('FeedTimeline', () => {
       policy,
     );
     expect(jump.state).toMatchObject({ lastSeq: 5, gaps: 1 });
+    expect(jump.applied).toBe(1);
   });
 
   it('never runs time backwards: a fact stamped before the clock applies at the clock', () => {

@@ -23,11 +23,16 @@ export type StatusBatchSummary = {
  * Consumes `status-observations.v1` (key = feedId). Records are grouped by feed and applied in
  * `seq` order; redelivered facts are skipped by the aggregate. A batch that can't be saved throws,
  * so the consumer redelivers it.
+ *
+ * `onGaps` hears about a feed's new gaps as soon as its transaction commits, before the next feed
+ * is tried: if a later feed fails, the batch throws and the summary is lost, and on redelivery the
+ * committed feed's facts are skipped, so its gaps would never be reported again.
  */
 export const createStatusObservationsBatchHandler = (deps: {
   readonly apply: UseCase;
   readonly contracts: ContractValidator;
   readonly onInvalid?: (reason: string) => void;
+  readonly onGaps?: (feedId: string, gaps: number) => void;
 }) => {
   return async (
     messages: readonly { readonly key: string | null; readonly value: string }[],
@@ -65,7 +70,10 @@ export const createStatusObservationsBatchHandler = (deps: {
       if (!r.ok) throw new Error(`FeedTimeline ${feedId} was saved by another writer`);
       applied += r.value.applied;
       segments += r.value.segments;
-      if (r.value.gaps > 0) gaps.push({ feedId, gaps: r.value.gaps });
+      if (r.value.gaps > 0) {
+        gaps.push({ feedId, gaps: r.value.gaps });
+        deps.onGaps?.(feedId, r.value.gaps);
+      }
     }
     return { invalid, feeds: byFeed.size, applied, segments, gaps };
   };

@@ -95,35 +95,43 @@ export class PostgresStatusTimeStore implements StatusTimeUnitOfWork, StatusTime
     return rows.map((r) => r.feedId);
   }
 
-  async load(feedId: string, window: TimeWindow): Promise<StoredTimeline | null> {
-    const timeline = await transaction(this.db).loadTimeline(feedId);
-    if (timeline === null) return null;
-    const range = [feedId, iso(window.from), iso(window.to)];
-    const [segments, coverage] = await Promise.all([
-      this.db.query<SegmentRow>(
+  /**
+   * The timeline and its closed segments are read from one snapshot (REPEATABLE READ). Under READ
+   * COMMITTED a writer committing between the reads could add a closed segment that the older
+   * timeline still holds open, and the query would count that time twice.
+   */
+  load(feedId: string, window: TimeWindow): Promise<StoredTimeline | null> {
+    return this.db.transaction(async (sql) => {
+      await sql.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const timeline = await transaction(sql).loadTimeline(feedId);
+      if (timeline === null) return null;
+      const range = [feedId, iso(window.from), iso(window.to)];
+      const segments = await sql.query<SegmentRow>(
         `SELECT evse_key AS "evseKey", from_at AS "fromAt", to_at AS "toAt", status, description
          FROM health.status_segment WHERE feed_id = $1 AND from_at < $3 AND to_at > $2
          ORDER BY evse_key COLLATE "C", from_at`,
         range,
-      ),
-      this.db.query<CoverageRow>(
+      );
+      const coverage = await sql.query<CoverageRow>(
         `SELECT from_at AS "fromAt", to_at AS "toAt" FROM health.coverage_segment
          WHERE feed_id = $1 AND from_at < $3 AND to_at > $2 ORDER BY from_at`,
         range,
-      ),
-    ]);
-    return {
-      timeline,
-      segments: segments.rows.map(
-        (r): StatusSegment => ({
-          evseKey: r.evseKey,
-          from: instant(r.fromAt),
-          to: instant(r.toAt),
-          status: r.status,
-          description: r.description,
-        }),
-      ),
-      coverage: coverage.rows.map((r): CoverageSegment => ({ from: instant(r.fromAt), to: instant(r.toAt) })),
-    };
+      );
+      return {
+        timeline,
+        segments: segments.rows.map(
+          (r): StatusSegment => ({
+            evseKey: r.evseKey,
+            from: instant(r.fromAt),
+            to: instant(r.toAt),
+            status: r.status,
+            description: r.description,
+          }),
+        ),
+        coverage: coverage.rows.map(
+          (r): CoverageSegment => ({ from: instant(r.fromAt), to: instant(r.toAt) }),
+        ),
+      };
+    });
   }
 }

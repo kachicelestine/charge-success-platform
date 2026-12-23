@@ -35,6 +35,40 @@ export type V201Reason =
   | 'StoppedByEV'
   | 'TimeLimitReached'
   | 'Timeout';
+/** TriggerReasonEnumType: why the station sent a TransactionEvent. */
+export type V201TriggerReason =
+  | 'Authorized'
+  | 'CablePluggedIn'
+  | 'ChargingRateChanged'
+  | 'ChargingStateChanged'
+  | 'Deauthorized'
+  | 'EnergyLimitReached'
+  | 'EVCommunicationLost'
+  | 'EVConnectTimeout'
+  | 'MeterValueClock'
+  | 'MeterValuePeriodic'
+  | 'TimeLimitReached'
+  | 'Trigger'
+  | 'UnlockCommand'
+  | 'StopAuthorized'
+  | 'EVDeparted'
+  | 'EVDetected'
+  | 'RemoteStop'
+  | 'RemoteStart'
+  | 'AbnormalCondition'
+  | 'SignedDataReceived'
+  | 'ResetCommand';
+/** BootReasonEnumType: why the station sent a BootNotification. */
+export type V201BootReason =
+  | 'ApplicationReset'
+  | 'FirmwareUpdate'
+  | 'LocalReset'
+  | 'PowerUp'
+  | 'RemoteReset'
+  | 'ScheduledReset'
+  | 'Triggered'
+  | 'Unknown'
+  | 'Watchdog';
 
 export type V201SampledValue = {
   readonly value: number;

@@ -58,7 +58,7 @@ Source dependencies point inward only:
 | [charging-sessions](modules/charging-sessions/README.md) | **Core** | M1 ✔ | `StationActivity` (attempts and sessions per station, ADR 0008) | `charger-events.v1` → `attempts.v1`, `sessions.v1` |
 | [charger-health](modules/charger-health/README.md) | **Core** | M1 ✔ (uptime); M2: status time ✔, status truth, power quality | `StationHealth` (ports per station), `FeedTimeline` (per open-data feed) | `charger-events.v1` → uptime projection; `status-observations.v1` → status time ([spec](docs/specs/status-time.md)); `signals.v1` planned |
 | diagnostics | **Core** | M2 | `FailureCase` | attempts, charger events, `signals.v1` → `failures.v1` (who failed: car, charger, power or service) |
-| compliance | Supporting | M2 | `OutageRecord` | sessions, failures, status time, uptime → region rule packs: UK regulation 7, US NEVI, EU AFIR data |
+| [compliance](modules/compliance/README.md) | Supporting | M2: UK regulation 7 ✔, EU AFIR data ✔, US NEVI | none yet: pure rule packs (`OutageRecord` arrives with NEVI) | status time → UK reliability, by the regulation and by the guidance ([spec](docs/specs/uk-reliability.md)), and AFIR dynamic-data completeness ([spec](docs/specs/eu-afir-data.md)); sessions, failures, uptime → NEVI later |
 | [open-data-ingestion](modules/open-data-ingestion/README.md) | Anti-corruption layer | M2: UK collection ✔, `status-observations.v1` ✔, EU DATEX II ✔ | `FeedSnapshot` (per feed) | UK OCPI 2.2.1 and EU DATEX II 3.7 (AFIR, ADR 0017) open status data → raw archive and poll log (ADR 0014) → `status-observations.v1`, relayed from the log (ADR 0016) |
 | payment-assurance | **Core** | M2 | `PaymentCase` (per attempt) | attempts, sessions, payment provider events → `payment-findings.v1` (who pays) |
 | recovery | Supporting | Later (M3) | `WorkOrder` (Temporal process manager) | failures, signals → `work-orders.v1` |
@@ -139,6 +139,7 @@ A breaking change is a new `.v2` topic.
 | What counts as a successful attempt? | `modules/charging-sessions/src/domain/policies.ts` (SuccessPolicy v1, FirstAttemptPolicy v1) and [docs/specs/metric-ftcsr.md](docs/specs/metric-ftcsr.md) |
 | How is an attempt opened, bound and decided? | `modules/charging-sessions/src/domain/station-activity.ts`, `attempt.ts` |
 | How is uptime computed? | `modules/charger-health/src/domain/uptime.ts` and [docs/specs/nevi-uptime.md](docs/specs/nevi-uptime.md) |
+| How is UK regulation 7 reliability computed? | `modules/compliance/src/domain/uk-reliability.ts` and [docs/specs/uk-reliability.md](docs/specs/uk-reliability.md) |
 | How do OCPP 1.6 and 2.0.1 map to charger events? | `modules/ocpp-ingestion/src/domain/translate-v16.ts`, `translate-v201.ts` |
 | Dedupe, clock skew, time-outs, gaps? | `modules/ocpp-ingestion/src/domain/frame-stream.ts` (invariants listed in the file header) |
 | What is "acknowledged" at the gateway? | `apps/gateway/src/wal/wal.ts` and ADR 0007 |

@@ -28,6 +28,11 @@ in code. Terms that mean different things in different places are named apart.
 | Feed timeline | charger-health | The aggregate for one feed: each published EVSE's open segment and the feed's coverage |
 | Observed availability | charger-health (M2) | What sessions show about a connector. A mismatch with reported status is a **status discrepancy** |
 | Outage / excluded outage | compliance (M2) | A downtime interval; excluded only with a permitted category **and** evidence |
+| Rule pack | compliance | A versioned, pure policy for one regulation (`uk-pcpr-2023-reg7@v1`, `eu-afir-art20-data@v1`), with its own spec and hand-computed fixtures; every report names it |
+| Rapid charge point | compliance | 50 kW or above (UK regulation 2), assessed per EVSE |
+| Ineligible for measurement | compliance | UK regulation 7(3)(b): time in unknown or blocked. The regulation counts it as reliable; the guidance's formula exempts it. Reports give both figures |
+| Access hours | compliance | When a site is open; UK reliability is assessed only then (regulation 7(5)). Weekly hours are UK local time; unpublished hours read as always open |
+| Completeness (AFIR) | compliance | Time with a status that says whether the point works and, if it does, whether it is free, over observed time (`eu-afir-art20-data@v1`) |
 | Evidence | all | The charger-event `seq`s (and, behind them, the raw frames) that justify a decision |
 | Acknowledged frame | gateway | A mirrored record written and fsynced to the WAL (ADR 0007) |
 | Feed | open-data-ingestion | One public open-data source under a neutral ID: a UK operator's OCPI endpoint (`uk-1`…) or an EU national access point's DATEX II publications (`fi-1`). Reports never name or rank operators (ADR 0014, ADR 0017) |

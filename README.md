@@ -66,9 +66,11 @@ log, so a broker outage delays publishing but never collection ([ADR 0016](docs/
 The pipeline turns those facts into status time: how long each charging point spent in each
 published status. Time the collector didn't see a feed (the laptop asleep, the internet down) is
 kept apart as unobserved, never counted as any status ([spec](docs/specs/status-time.md)).
-Milestone M2 turns that into reliability and
-data-quality reports ([plan](docs/design/0002-m2-why-charging-fails.md)); no results from it are
-claimed yet.
+Rule packs read it: UK regulation 7 reliability, by the regulation and by the guidance's formula,
+which disagree on unknown and blocked time ([spec](docs/specs/uk-reliability.md)), and how much of
+AFIR's dynamic data a feed gives ([spec](docs/specs/eu-afir-data.md)). Milestone M2 turns that into
+anonymised reliability and data-quality reports ([plan](docs/design/0002-m2-why-charging-fails.md));
+no results from it are claimed yet.
 
 ## Quickstart
 
@@ -134,7 +136,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 13 dependency-cruiser rules, module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: five topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 350 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 367 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:
@@ -172,6 +174,7 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, modules, deployables, enforced rules, where each rule lives |
 | [ADRs](docs/adr/README.md) | 11 decisions, from the in-path gateway to the supply chain |
 | [FTCSR spec](docs/specs/metric-ftcsr.md) · [NEVI uptime spec](docs/specs/nevi-uptime.md) | Versioned metric definitions, worked examples, known biases |
+| [Status time](docs/specs/status-time.md) · [UK reliability](docs/specs/uk-reliability.md) · [EU AFIR data](docs/specs/eu-afir-data.md) | Real open data: what the feeds published, and the rule packs that read it |
 | [Threat model](docs/threat-model.md) | STRIDE review of the gateway and data plane as built, with what's open |
 | [Domain](docs/domain/) | [Event Storming](docs/domain/event-storming.md), [context map](docs/domain/context-map.md), [glossary](docs/domain/glossary.md), [aggregate canvases](docs/domain/aggregates/README.md) |
 | [SLOs](docs/slo.md) · [capacity](docs/capacity.md) · [runbooks](docs/runbooks/README.md) | Operability |

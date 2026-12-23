@@ -93,7 +93,8 @@ UK formula.
   inoperative or out of order count against; only access hours are assessed
   ([Part 3](https://legislation.gov.uk/uksi/2023/1168/part/3/made)). *Slice 2:* status time is
   implemented ([spec](../specs/status-time.md)); which statuses count, and access hours, are the
-  rule packs' to apply.
+  rule packs' to apply, and the UK and AFIR packs are implemented in `compliance`
+  ([UK](../specs/uk-reliability.md), [AFIR](../specs/eu-afir-data.md)).
 - **Data quality is a first-class output**: feeds that stop updating, status older than the feed
   claims, EVSEs that vanish, and the share of time counted as reliable only because the status was
   unknown. A poller can't verify the 30-second rule below its own polling interval, and the report
@@ -247,9 +248,9 @@ definition as a **versioned, pure policy** with its own spec and hand-computed f
 
 | Pack | Measures | Spec |
 |---|---|---|
-| `uk-pcpr-2023-reg7@v1` | Rapid-network reliability from EVSE status time; unknown and blocked count as reliable (regulation 7(3)), with the guidance's formula, which excludes them, shown alongside; access hours only | `docs/specs/uk-reliability.md` (new) |
+| `uk-pcpr-2023-reg7@v1` | Rapid-network reliability from EVSE status time; unknown and blocked count as reliable (regulation 7(3)), with the guidance's formula, which excludes them, shown alongside; access hours only | [`docs/specs/uk-reliability.md`](../specs/uk-reliability.md) |
 | `us-nevi-680.116@v1` | Port uptime above 97%; exclusions only in a permitted category and with evidence | [`docs/specs/nevi-uptime.md`](../specs/nevi-uptime.md) |
-| `eu-afir-art20-data@v1` | Completeness and freshness of the dynamic data operators must publish | `docs/specs/eu-afir-data.md` (new) |
+| `eu-afir-art20-data@v1` | Completeness and freshness of the dynamic data operators must publish | [`docs/specs/eu-afir-data.md`](../specs/eu-afir-data.md) |
 
 Each report shows its regulation's number next to attempt success, so the gap is visible. NEVI
 exclusions follow the spec's permitted categories: utility interruption, vehicle fault, scheduled

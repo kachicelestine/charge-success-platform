@@ -45,7 +45,7 @@ power-quality signals arrive later in M2.
 | `StatusTimeUnitOfWork` / `StatusTimeTransaction` | outbound | `InMemoryStatusTimeStore`, `PostgresStatusTimeStore` (schema `health`) |
 | `StatusTimeReadModel` | outbound (query) | the same two stores |
 | `applyStatusObservations` | command | `createStatusObservationsBatchHandler` |
-| `statusTimeQueries` | query | the compliance rule packs (next in M2) |
+| `statusTimeQueries` | query | `compliance`'s rule packs (as its `StatusTimeSource`) |
 
 ## Invariants (StationHealth)
 

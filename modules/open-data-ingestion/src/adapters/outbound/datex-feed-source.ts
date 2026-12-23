@@ -115,13 +115,8 @@ export const createDatexFeedSource = (options: Partial<HttpFeedSourceOptions> = 
       }
       if (inUse !== undefined && !readNow) pages.push({ ...inUse.page, reused: true });
 
-      const stoppedEarly: FetchProblem | null = statuses.value.incomplete
-        ? {
-            kind: 'Incomplete',
-            detail: 'status publication marked incomplete (completedPaylod false)',
-            retryAfterMs: null,
-          }
-        : tableProblem === null
+      const tableFailure: FetchProblem | null =
+        tableProblem === null
           ? null
           : {
               ...tableProblem,
@@ -131,6 +126,17 @@ export const createDatexFeedSource = (options: Partial<HttpFeedSourceOptions> = 
                   : `descriptions from the table read at ${isoOf(inUse.readAt)}`
               }`,
             };
+      // An incomplete status publication decides the kind; a failed table still adds its reason, and
+      // its Retry-After, so the next poll waits as long as the server asked.
+      const stoppedEarly: FetchProblem | null = statuses.value.incomplete
+        ? {
+            kind: 'Incomplete',
+            detail: `status publication marked incomplete (completedPaylod false)${
+              tableFailure === null ? '' : `; ${tableFailure.detail}`
+            }`,
+            retryAfterMs: tableFailure?.retryAfterMs ?? null,
+          }
+        : tableFailure;
       return ok({ pages, content: joinAfir(statuses.value, inUse?.table ?? null), stoppedEarly });
     },
   };

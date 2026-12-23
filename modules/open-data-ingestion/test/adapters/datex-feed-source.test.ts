@@ -7,7 +7,15 @@ import { createDatexFeedSource } from '../../src/adapters/outbound/datex-feed-so
 import { routeByFormat } from '../../src/adapters/outbound/feed-source-router.ts';
 import type { FeedDefinition, FeedSource } from '../../src/application/ports/feed-source.ts';
 import { FeedId } from '../../src/domain/feed-snapshot.ts';
-import { ALL_HOURS, chargingPoint, site, siteStatus, statusDoc, tableDoc } from '../datex-builders.ts';
+import {
+  ALL_HOURS,
+  chargingPoint,
+  container,
+  site,
+  siteStatus,
+  statusDoc,
+  tableDoc,
+} from '../datex-builders.ts';
 
 type Reply = { status?: number; body: unknown; headers?: Record<string, string> };
 
@@ -204,6 +212,39 @@ describe('HTTP DATEX II AFIR feed source', () => {
     const got = unwrap(await s.fetch(feed()));
     expect(got.stoppedEarly?.kind).toBe('Incomplete');
     expect(got.content.reports.map((r) => r.description.maxPowerKw)).toEqual([150, 150]);
+  });
+
+  it('never takes up a table publication without its list of tables, so descriptions are not wiped', async () => {
+    const s = source();
+    const noTables = container('aegiEnergyInfrastructureTablePublication', {
+      lang: 'en',
+      energyInfrastructureTable: {},
+    });
+    queue(STATUSES, { body: statuses() }, { body: statuses() });
+    queue(TABLE, { body: table(150) }, { body: noTables });
+    await s.fetch(feed());
+    const readAt = now;
+    now += 3_600_000;
+    const got = unwrap(await s.fetch(feed()));
+    expect(got.stoppedEarly).toEqual({
+      kind: 'NotDatex',
+      detail: `table publication: energyInfrastructureTable does not list at least one table; descriptions from the table read at ${new Date(readAt).toISOString()}`,
+      retryAfterMs: null,
+    });
+    expect(got.content.reports.map((r) => r.description.maxPowerKw)).toEqual([150, 150]);
+    expect(s.tableReadAt('eu-test')).toBe(readAt);
+  });
+
+  it('an incomplete status publication still carries a failed table, with its Retry-After', async () => {
+    queue(STATUSES, { body: statusDoc([siteStatus('S1', [{ id: 'E1', value: 'available' }])], {}, false) });
+    queue(TABLE, { status: 503, body: 'busy', headers: { 'retry-after': '600' } });
+    const got = unwrap(await source().fetch(feed()));
+    expect(got.stoppedEarly).toEqual({
+      kind: 'Incomplete',
+      detail:
+        'status publication marked incomplete (completedPaylod false); table publication: HTTP 503; no table yet, so charging points are undescribed',
+      retryAfterMs: 600_000,
+    });
   });
 
   it('a status publication marked incomplete is a partial poll, so nothing is taken to have vanished', async () => {

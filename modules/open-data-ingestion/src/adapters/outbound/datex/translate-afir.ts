@@ -146,6 +146,21 @@ const readEnvelope = (body: unknown, publicationKey: string, name: string): Resu
   });
 };
 
+/**
+ * A publication's top-level list, which the whole document hangs off. A malformed one makes the body
+ * not the publication expected, never an empty one: an empty table would replace a good table.
+ * DATEX II 3.7 requires a table publication to list at least one table; the status list is optional.
+ */
+const topList = (
+  publication: Record<string, unknown>,
+  key: string,
+  required: boolean,
+): readonly unknown[] | null => {
+  const v = publication[key];
+  if (v === undefined || v === null) return required ? null : [];
+  return Array.isArray(v) && (!required || v.length > 0) ? v : null;
+};
+
 /** A list field: absent reads as empty; anything else that isn't a list is a rejected record. */
 const listAt = (
   owner: Record<string, unknown>,
@@ -179,12 +194,9 @@ export const readStatusPublication = (body: unknown): Result<AfirStatuses, NotAf
     rejected.push({ ref, reason });
   };
   for (const publication of envelope.value.publications) {
-    for (const [si, site] of listAt(
-      publication,
-      'energyInfrastructureSiteStatus',
-      'statuses',
-      reject,
-    ).entries()) {
+    const sites = topList(publication, 'energyInfrastructureSiteStatus', false);
+    if (sites === null) return err({ detail: 'energyInfrastructureSiteStatus is not a list' });
+    for (const [si, site] of sites.entries()) {
       if (!isRecord(site)) {
         reject(`#${si}`, 'site status is not an object');
         continue;
@@ -275,7 +287,9 @@ export const readTablePublication = (body: unknown): Result<AfirTable, NotAfir> 
     rejected.push({ ref: `table:${ref}`, reason });
   };
   for (const publication of envelope.value.publications) {
-    for (const [ti, table] of listAt(publication, 'energyInfrastructureTable', 'tables', reject).entries()) {
+    const tables = topList(publication, 'energyInfrastructureTable', true);
+    if (tables === null) return err({ detail: 'energyInfrastructureTable does not list at least one table' });
+    for (const [ti, table] of tables.entries()) {
       if (!isRecord(table)) {
         reject(`#${ti}`, 'table is not an object');
         continue;

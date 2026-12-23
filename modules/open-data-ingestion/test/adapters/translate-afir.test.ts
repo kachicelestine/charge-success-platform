@@ -8,7 +8,15 @@ import {
   readStatusPublication,
   readTablePublication,
 } from '../../src/adapters/outbound/datex/translate-afir.ts';
-import { ALL_HOURS, chargingPoint, site, siteStatus, statusDoc, tableDoc } from '../datex-builders.ts';
+import {
+  ALL_HOURS,
+  chargingPoint,
+  container,
+  site,
+  siteStatus,
+  statusDoc,
+  tableDoc,
+} from '../datex-builders.ts';
 
 const read = (statuses: unknown, table: unknown | null = null) =>
   joinAfir(
@@ -205,6 +213,37 @@ describe('DATEX II AFIR translation', () => {
       ok: false,
       error: { detail: 'no EnergyInfrastructureTablePublication in the DATEX II payload' },
     });
+  });
+
+  it('refuses a publication whose top-level list is malformed, rather than read it as empty', () => {
+    const tables = (list: unknown) =>
+      readTablePublication(
+        container('aegiEnergyInfrastructureTablePublication', {
+          lang: 'en',
+          energyInfrastructureTable: list,
+        }),
+      );
+    // DATEX II 3.7 requires at least one table: an empty table would replace a good one.
+    for (const list of [undefined, null, [], {}, 'tables'])
+      expect(tables(list)).toEqual({
+        ok: false,
+        error: { detail: 'energyInfrastructureTable does not list at least one table' },
+      });
+    const sites = (list: unknown) =>
+      readStatusPublication(
+        container('aegiEnergyInfrastructureStatusPublication', {
+          lang: 'en',
+          energyInfrastructureSiteStatus: list,
+        }),
+      );
+    for (const list of [{}, 'sites'])
+      expect(sites(list)).toEqual({
+        ok: false,
+        error: { detail: 'energyInfrastructureSiteStatus is not a list' },
+      });
+    // The status list is optional: absent or empty is a publication with no statuses.
+    expect(unwrap(sites(undefined)).points).toEqual([]);
+    expect(unwrap(sites([])).points).toEqual([]);
   });
 
   it('reads another version or profile but says so, and notices a payload the publisher marked incomplete', () => {

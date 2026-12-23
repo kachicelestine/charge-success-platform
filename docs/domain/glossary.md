@@ -33,9 +33,15 @@ in code. Terms that mean different things in different places are named apart.
 | Ineligible for measurement | compliance | UK regulation 7(3)(b): time in unknown or blocked. The regulation counts it as reliable; the guidance's formula exempts it. Reports give both figures |
 | Access hours | compliance | When a site is open; UK reliability is assessed only then (regulation 7(5)). Weekly hours are UK local time; unpublished hours read as always open |
 | Completeness (AFIR) | compliance | Time with a status that says whether the point works and, if it does, whether it is free, over observed time (`eu-afir-art20-data@v1`) |
+| Unobserved cause | compliance | Whose doing an unobserved moment was, from the polls that could have observed it: ours (not polled, not reached), the feed's (refused), or unclear (backing off, or anything else). Never the feed's without a refusal (`unobserved-cause@v1`) |
+| Feed label | compliance | How a published report names a feed: `feed-` and 8 hex digits of a keyed HMAC of its ID, with a key that is never committed (ADR 0014, decision 5) |
+| Size band | compliance | A network's EVSE count as a report shows it: none, under 100, 100–999, 1,000–4,999, 5,000 or more |
 | Evidence | all | The charger-event `seq`s (and, behind them, the raw frames) that justify a decision |
 | Acknowledged frame | gateway | A mirrored record written and fsynced to the WAL (ADR 0007) |
 | Feed | open-data-ingestion | One public open-data source under a neutral ID: a UK operator's OCPI endpoint (`uk-1`…) or an EU national access point's DATEX II publications (`fi-1`). Reports never name or rank operators (ADR 0014, ADR 0017) |
+| Poll cause | open-data-ingestion | What a poll's outcome proves: Ok; NotReached (it never left our network: ours); Refused (the feed answered with an error or an unusable body); Uncertain (a timeout or a dropped connection) |
+| Backing off | open-data-ingestion | The collector waiting longer after failed polls, doubling up to 6 h (ADR 0014); each poll states until when (`backoffUntil`). Unobserved time spent waiting after a refusal is unclear, not the feed's |
+| Issue onset | open-data-ingestion | A data-quality issue the first time it appears; the feed's state raises each issue once |
 | Feed format | open-data-ingestion | How a feed publishes, and so which anti-corruption layer reads it: OCPI 2.2.1 Locations, or DATEX II 3.7 with the AFIR profile (a status publication and a table publication, joined on site and charging point) |
 | Reused document | open-data-ingestion | A slow-changing document a poll didn't request but used, read by an earlier poll (the DATEX II table, read hourly). The log lists it, marked reused, so every fact can be traced to the bodies it came from |
 | Poll | open-data-ingestion | One read of every page of a feed: complete, partial (stopped early) or failed. A failed poll whose request never left this machine (no DNS answer, no route) is *unreached* and does not back off (ADR 0018) |

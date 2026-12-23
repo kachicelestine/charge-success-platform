@@ -14,7 +14,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
  charger-health ── signals.v1 (M2) ──▶ diagnostics (core, M2) ◀───────────────────────────────────┤
  payment events ──[ACL]──▶ payment-assurance (core, M2) ◀─────────────────────────────────────────┘
  diagnostics ── failures.v1 ──▶ compliance, dashboards   payment-assurance ── payment-findings.v1 ──▶ dashboards
- sessions · failures · status time · uptime ──(Conformist)──▶ compliance: UK, AFIR packs (NEVI, M2) ── OHS + PL ──▶ reports
+ sessions · failures · status time · data quality · uptime ──(Conformist)──▶ compliance: UK, AFIR packs, open-data report (NEVI, M2) ── OHS + PL ──▶ reports
  Later: recovery (M3, dispatch; consumes failures.v1) · charger-identity (M4, OCPP security profiles)
  Shared Kernel: packages/shared-kernel        Any CSMS: transparent behind the gateway (no model shared)
 ```
@@ -36,6 +36,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | diagnostics → compliance, dashboards; later recovery | Customer/Supplier | `failures.v1` | planned (M2; recovery M3) |
 | charger-health → diagnostics, compliance | Customer/Supplier | `signals.v1`, `uptime.v1` | planned (M2) |
 | charger-health → compliance | Conformist | status time, through `statusTimeQueries` (public API, in process) | implemented: `uk-pcpr-2023-reg7@v1` and `eu-afir-art20-data@v1` (`docs/specs/uk-reliability.md`, `docs/specs/eu-afir-data.md`) |
+| open-data-ingestion → compliance | Conformist | data quality and what each poll did, through `summariseDataQuality` (public API, in process; wired by `apps/open-data-report`) | implemented: `unobserved-cause@v1` and the anonymised open-data report (`docs/specs/open-data-quality.md`) |
 | other upstream contexts → compliance | Conformist | the topics above, as they are | planned (M2) |
 | recovery → field-service tools | Anti-corruption layer | their APIs | later (M3) |
 | gateway → any CSMS | Transparent proxy; nothing of the CSMS model enters ours | OCPP-J | implemented |

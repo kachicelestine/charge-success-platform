@@ -58,7 +58,7 @@ Source dependencies point inward only:
 | [charging-sessions](modules/charging-sessions/README.md) | **Core** | M1 ✔ | `StationActivity` (attempts and sessions per station, ADR 0008) | `charger-events.v1` → `attempts.v1`, `sessions.v1` |
 | [charger-health](modules/charger-health/README.md) | **Core** | M1 ✔ (uptime); M2: status time ✔, status truth, power quality | `StationHealth` (ports per station), `FeedTimeline` (per open-data feed) | `charger-events.v1` → uptime projection; `status-observations.v1` → status time ([spec](docs/specs/status-time.md)); `signals.v1` planned |
 | diagnostics | **Core** | M2 | `FailureCase` | attempts, charger events, `signals.v1` → `failures.v1` (who failed: car, charger, power or service) |
-| [compliance](modules/compliance/README.md) | Supporting | M2: UK regulation 7 ✔, EU AFIR data ✔, US NEVI | none yet: pure rule packs (`OutageRecord` arrives with NEVI) | status time → UK reliability, by the regulation and by the guidance ([spec](docs/specs/uk-reliability.md)), and AFIR dynamic-data completeness ([spec](docs/specs/eu-afir-data.md)); sessions, failures, uptime → NEVI later |
+| [compliance](modules/compliance/README.md) | Supporting | M2: UK regulation 7 ✔, EU AFIR data ✔, open-data report ✔, US NEVI | none yet: pure rule packs (`OutageRecord` arrives with NEVI) | status time → UK reliability, by the regulation and by the guidance ([spec](docs/specs/uk-reliability.md)), and AFIR dynamic-data completeness ([spec](docs/specs/eu-afir-data.md)); poll history → whose doing unobserved time was, in an anonymised report ([spec](docs/specs/open-data-quality.md)); sessions, failures, uptime → NEVI later |
 | [open-data-ingestion](modules/open-data-ingestion/README.md) | Anti-corruption layer | M2: UK collection ✔, `status-observations.v1` ✔, EU DATEX II ✔ | `FeedSnapshot` (per feed) | UK OCPI 2.2.1 and EU DATEX II 3.7 (AFIR, ADR 0017) open status data → raw archive and poll log (ADR 0014) → `status-observations.v1`, relayed from the log (ADR 0016) |
 | payment-assurance | **Core** | M2 | `PaymentCase` (per attempt) | attempts, sessions, payment provider events → `payment-findings.v1` (who pays) |
 | recovery | Supporting | Later (M3) | `WorkOrder` (Temporal process manager) | failures, signals → `work-orders.v1` |
@@ -93,6 +93,7 @@ operation.
 | `apps/web` | the dashboard | UI release cadence |
 | `apps/stub-csms` | an accept-all CSMS | A test double only; never in production |
 | `apps/open-data-collector` | open-data-ingestion's poller, raw archive, poll log and relay | Its own schedule and internet egress; it must keep collecting while the core stack is down (ADR 0014), so it publishes from its log afterwards (ADR 0016) |
+| `apps/open-data-report` | a job: replays the collector's log through status time, data quality and the rule packs, and writes the anonymised report | Run by hand over a finished window; it only reads the log, and it alone holds the label key |
 
 `src/main.ts` in each app is the composition root: typed config, adapters built by hand, and plain
 constructor injection. No DI container.
@@ -140,6 +141,7 @@ A breaking change is a new `.v2` topic.
 | How is an attempt opened, bound and decided? | `modules/charging-sessions/src/domain/station-activity.ts`, `attempt.ts` |
 | How is uptime computed? | `modules/charger-health/src/domain/uptime.ts` and [docs/specs/nevi-uptime.md](docs/specs/nevi-uptime.md) |
 | How is UK regulation 7 reliability computed? | `modules/compliance/src/domain/uk-reliability.ts` and [docs/specs/uk-reliability.md](docs/specs/uk-reliability.md) |
+| Whose doing was a feed's unobserved time? | `modules/compliance/src/domain/unobserved-cause.ts` and [docs/specs/open-data-quality.md](docs/specs/open-data-quality.md) |
 | How do OCPP 1.6 and 2.0.1 map to charger events? | `modules/ocpp-ingestion/src/domain/translate-v16.ts`, `translate-v201.ts` |
 | Dedupe, clock skew, time-outs, gaps? | `modules/ocpp-ingestion/src/domain/frame-stream.ts` (invariants listed in the file header) |
 | What is "acknowledged" at the gateway? | `apps/gateway/src/wal/wal.ts` and ADR 0007 |

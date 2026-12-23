@@ -77,12 +77,18 @@ collector off or offline), the feed's (it refused), or unclear. A feed is never 
 refusal ([spec](docs/specs/open-data-quality.md)). Results are published once the collector has run
 for a week; none are claimed yet.
 
-Who failed is next, and its answer key is in place. Every simulated fault carries a label saying who
-really failed (the car, the charger, the power or the service), where no part of the pipeline can
-import it ([spec](docs/specs/ground-truth.md)). Some faults look identical on the wire: a car that
-drops the charging link and a charger whose modem drops it send the same messages, so the only
-correct answer there is Unknown. In the mixed-faults scenario, 5.2% of 1,475 failed attempts are
-like that. Attribution comes in the next slice, graded against these labels.
+Every failed attempt now gets an answer to who failed: the car, the charger, the power or the
+service, or Unknown with the reason the evidence can't place it. Each answer comes with a ChargeX
+MREC code where one applies, a recommended next action, and the charger events that decided it
+([spec](docs/specs/fault-attribution.md)). The rules are written and versioned, not learned
+([ADR 0012](docs/adr/0012-attribution-by-rules-not-a-model.md)). They're graded against labels
+saying who really failed in each simulated fault, which no part of the pipeline can import
+([spec](docs/specs/ground-truth.md)). Some faults look identical on the wire: a car that drops the
+charging link and a charger whose modem drops it send the same messages, so the only correct answer
+there is Unknown. In the mixed-faults scenario, all 1,475 failed attempts get the right answer: 100%
+precision in every domain, 5.2% Unknown (exactly those look-alikes), and no power failure blamed on
+the charger (`make accuracy`). The simulator and the rules share an author, so this shows the rules
+are consistent with the evidence, not that they're right about real chargers.
 
 ## Quickstart
 
@@ -147,10 +153,11 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | No acknowledged frame lost | WAL tests (torn tails, fsync-only reads); one `MirrorGap` per refusal; live completeness |
 | Live equals domain | Every `docker compose up` that loads data runs `verify` (also the CI e2e job) |
 | Each attempt matches what the driver did | `make accuracy`: attempts graded against the simulator's per-intent record (3,656 of 3,656 baseline, 3,598 of 3,598 mixed-faults), with 16 mutations killed |
+| Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline); property tests for one answer per failure whatever the message order; 39 hand mutations of the rules, 36 killed and 3 equivalent |
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
-| Contracts don't break | `pnpm contracts:check`: five topics, FULL_TRANSITIVE compatibility |
+| Contracts don't break | `pnpm contracts:check`: six topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 465 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 534 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:
@@ -167,8 +174,12 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
 - **No TLS at the gateway yet.** It accepts `ws://` and passes charger credentials through to the
   CSMS. That's fine for a local, simulated stack, not for real chargers. See the
   [threat model](docs/threat-model.md); OCPP security profiles are M4.
-- **Failures are counted, not yet explained.** Attributing each one to the car, the charger, the
-  power or the service is M2. The labels to grade it against exist; the attribution doesn't yet.
+- **Attribution is graded on simulated faults only.** The simulator emits the stop reasons and
+  codes the rules read, so the score checks consistency, not real-world accuracy. The rule most
+  likely to be wrong on real chargers blames the charger when it holds energy back, which a site
+  power cap would also cause. Three MREC codes are still unverified against INL's table
+  ([mapping spec](docs/specs/mrec-mapping.md)). Attribution runs in the offline pipeline; the
+  Kafka and Postgres wiring comes next.
 - **A single-node Compose stack**, for development and demos, not a production deployment.
 
 ## Status

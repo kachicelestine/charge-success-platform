@@ -36,7 +36,16 @@ in code. Terms that mean different things in different places are named apart.
 | Unobserved cause | compliance | Whose doing an unobserved moment was, from the polls that could have observed it: ours (not polled, not reached), the feed's (refused), or unclear (backing off, or anything else). Never the feed's without a refusal (`unobserved-cause@v1`) |
 | Feed label | compliance | How a published report names a feed: `feed-` and 8 hex digits of a keyed HMAC of its ID, with a key that is never committed (ADR 0014, decision 5) |
 | Size band | compliance | A network's EVSE count as a report shows it: none, under 100, 100–999, 1,000–4,999, 5,000 or more |
-| Fault domain | diagnostics (M2), verifier | Who a failure belongs to: Vehicle, Charger, Power or Service, or Unknown with a reason. Never guessed |
+| Fault domain | diagnostics, verifier | Who a failure belongs to: Vehicle, Charger, Power or Service, or Unknown with a reason. Never guessed |
+| Failure case | diagnostics | One failed attempt's diagnosis: its attribution, the policy version that decided it, its revision and its evidence bundle. One per failed attempt, inside `StationDiagnosis` (ADR 0020) |
+| Attribution policy | diagnostics | The versioned rules that decide a failure case (`attribution/v1`, `docs/specs/fault-attribution.md`). The first rule that matches decides; rules, not a model (ADR 0012) |
+| Unknown reason | diagnostics | Why the evidence names no single side: `EitherSideCanStop`, `ConflictingEvidence`, `EvidenceExpired`… Set exactly when the domain is Unknown |
+| Confidence | diagnostics | `direct` (the attempt's own evidence names the cause), `pattern` (inferred across attempts; reserved, not in v1) or `none` (Unknown) |
+| Next action | diagnostics | What an operator should do about a failure: `CheckSiteSupply`, `RemoteResetThenTechnician`, `CheckAuthorization`, `NoChargerAction`… |
+| MREC code | diagnostics | A ChargeX Minimum Required Error Code (`CX001`…), or none with the reason: no code for the cause, a code not in MREC, or no fault reported (`docs/specs/mrec-mapping.md`) |
+| Evidence bundle | diagnostics | A failure case's evidence: the attempt's own charger-event `seq`s plus the facts the rule used. Never empty |
+| Attempt window | diagnostics | The facts that belong to a failed attempt: from its start until its EVSE is available again, and its own transactions' facts until two minutes after the decision |
+| Reclassification | diagnostics | A late fact that changes a case's answer: a new revision and a `FailureReclassified` event. Never an overwrite |
 | Ground truth | verifier (`scenarios`) | Who really failed in a simulated fault: one label per failing behaviour (true domain, cause, MREC code). Only the verifier may import it (`no-peeking-at-ground-truth`; `docs/specs/ground-truth.md`) |
 | Run manifest | verifier (`scenarios`) | One entry per behaviour the simulator played: charger, protocol version, EVSE, behaviour, start and end. Returned to the caller, never given to the pipeline |
 | Evidence twins | verifier (`scenarios`) | Behaviours that put identical frames on the wire in a protocol version, card tokens aside. When their domains differ, the only correct answer is Unknown |

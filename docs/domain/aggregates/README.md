@@ -11,6 +11,7 @@ handles, the events it emits, and its measured size and throughput. Sizes come f
 | `StationActivity` | charging-sessions | [station-activity.md](station-activity.md) |
 | `StationHealth` | charger-health | [station-health.md](station-health.md) |
 | `FeedTimeline` | charger-health | [feed-timeline.md](feed-timeline.md) (real open data, not the simulated baseline) |
+| `StationDiagnosis` | diagnostics | [station-diagnosis.md](station-diagnosis.md) (measured offline; live sizes come with the Postgres store) |
 
-Planned aggregates (`FailureCase`, `OutageRecord`, `WorkOrder`, `ChargerCredential`) get a canvas in
-the PR that introduces them.
+Planned aggregates (`OutageRecord`, `WorkOrder`, `ChargerCredential`) get a canvas in the PR that
+introduces them. `FailureCase` became an entity inside `StationDiagnosis` (ADR 0020).

@@ -94,10 +94,21 @@ the connector (ADR 0008).
 | status, connection, boot, heartbeat events | `ApplyHealthEvent` | [aggregate] `StationHealth` (ports inside) | port state changed (`Up`, `Down`, `Offline`, `Unknown`) | [policy] NEVI port uptime: minutes up ÷ minutes in the period; EVSE 0 faults take every port down |
 | — | — | — | — | [read model] per-port, per-UTC-day uptime → fleet uptime |
 
+### diagnostics: who failed (process level, M2 slice 4)
+
+| Trigger | Command | Aggregate | Events | Policy |
+|---|---|---|---|---|
+| charger events (statuses, problems, boots, transactions, charging states, accepted commands) | `Diagnose` (fact) | [aggregate] `StationDiagnosis` (failure cases inside, ADR 0020) | `FailureReclassified` when a late fact changes an answer | [policy] the attempt window: its EVSE until it is available again, its transactions until two minutes after the decision |
+| `AttemptFailed` on `attempts.v1` | `Diagnose` (attempt) | `StationDiagnosis` | `FailureClassified` once charger time passes the decision plus two minutes | [policy] `attribution/v1`: first matching rule; Unknown with a reason when nothing names one side (ADR 0012) |
+| the end of an offline run | `FlushAll` | every `StationDiagnosis` | `FailureClassified` for whatever is pending | — |
+| — | — | — | — | [read model] latest revision per failure → counts by domain, rule and Unknown share |
+
+Hot spot, resolved in the design: the attempt and its evidence arrive on two topics with no order
+between them. Facts are kept behind the slower topic, so either may come first.
+
 ### Not yet stormed in detail (M2–M4)
 
 These have big-picture events only. Each gets a process-level session before its code:
-- **diagnostics:** `FailureClassified`, `FailureReclassified`, mapped to MREC codes with evidence.
 - **charger-health (M2):** `StatusDiscrepancyDetected`, `PowerQualityClusterDetected`.
 - **compliance:** `OutageRecorded`, `OutageExcluded`, needing a permitted category **and** evidence.
 - **recovery:** `WorkOrderOpened`, `RemoteResetAttempted`, `TechnicianDispatched`,

@@ -34,7 +34,7 @@ who failed in the simulation, not who a driver would blame.
 |---|---|---|---|---|---|
 | `authRejected` | The card was refused | Service | — | `Authorize` answered `Blocked` | Service · Service |
 | `tapRejectedThenPlug` | The card tapped before plugging in was refused | Service | — | `Authorize` answered `Invalid` | Service · Service |
-| `authTimeout` | Authorization never answered | Service | CX009 | `Authorize` without a reply | Service · Service |
+| `authTimeout` | Authorization never answered | Service | — | `Authorize` without a reply | Service · Service |
 | `retryAfterRejection` (first attempt) | The first card was refused; a retry charged | Service | — | `Authorize` answered `Blocked` | Service · Service |
 | `connectorFault` | The connector lock failed | Charger | CX001 | `Faulted`, `ConnectorLockFailure`, `CX001` · `NotifyEvent` `techCode` `CX001`, `Faulted` | Charger · Charger |
 | `overheat` | The charger overheated | Charger | CX003 | `Faulted`, `HighTemperature`, `CX003` · `techCode` `CX003`, `Faulted` | Charger · Charger |
@@ -58,7 +58,9 @@ Choices in v1:
   answer Unknown either way (§3), so the label matters only for the confusion matrix.
 - **MREC codes are unverified here.** They are the codes the simulator already sends. INL's MREC
   page rendered with an empty body over the DevTools Protocol on 2026-12-23, twice, so the codes
-  weren't checked against it. The MREC mapping spec in slice 4 checks them against INL's list.
+  weren't checked against it. Slice 4's [MREC mapping spec](mrec-mapping.md) checked them as far as
+  it could and lists what is still unverified. One label changed: `authTimeout` cited CX009, which
+  MREC describes as a driver who doesn't authorize in time, not a backend that never answers.
 
 ## 3. Evidence twins and the expected answer
 
@@ -90,8 +92,8 @@ doesn't depend on whether the twin occurs in a given scenario: the evidence alon
 
 **The limit.** Twins are defined by exact equality. Two behaviours that differ only in incidental
 detail would count as decidable, and a rule could learn that detail. That's why incidental amounts
-are shared. A rule that keys on them is a defect to catch in review (slice 4). The outside check is
-the EVerest job (slice 6).
+are shared. A rule that keys on them is a defect; `attribution/v1` keys on none
+([fault-attribution spec](fault-attribution.md) §8). The outside check is the EVerest job (slice 6).
 
 ## 4. The run manifest and how attempts are graded
 
@@ -156,8 +158,9 @@ Run with `make accuracy` (mixed-faults) or `make accuracy SCENARIO=baseline`:
 
 **What the match measures.** M1's attempt inference, graded per intent at fleet scale: reported
 outages, two EVSEs per charger, both protocol versions and reboots mid-session. It's a
-measurement, not the configured mix played back. It doesn't measure attribution, which needs
-`diagnostics` (slices 4 and 5).
+measurement, not the configured mix played back. Attribution is graded in the
+[fault-attribution spec](fault-attribution.md) §9: every failed attempt in both scenarios gets the
+answer this spec expects.
 
 The baseline wasn't built for attribution. Its M1 failure mix leans on plug-and-leave and early
 stops, so no rule could place 28% of its failures. That's reported as it is.
@@ -184,7 +187,8 @@ listed values. Ingestion still accepts any string for 2.0.1 reasons, as before.
 
 The trigger reasons the simulator gives its faults are plausible choices, not taken from a certified
 charger: `AbnormalCondition` for faults and reboots, `ChargingStateChanged` for the car's stop.
-`charger-events.v1` doesn't carry `triggerReason` yet; adding it is slice 4's contract change.
+`charger-events.v1` doesn't carry `triggerReason`. `attribution/v1` doesn't need it
+([fault-attribution spec](fault-attribution.md) §7), so it stays out until a rule does.
 
 ## 8. How this was checked
 

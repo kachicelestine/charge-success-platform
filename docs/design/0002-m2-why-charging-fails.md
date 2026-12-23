@@ -166,7 +166,7 @@ evidence decides when it is not; otherwise the answer is Unknown.**
   - `stoppedReason = PowerLoss`, or MREC CX015 → Power, `direct`;
   - every EVSE at the station stops within the same minute with no hardware fault → Power, `pattern`;
   - MREC CX001 ConnectorLockFailure → Charger, `direct`;
-  - authorization never answered (CX009, or no `Authorize` response) → Service, `direct`;
+  - authorization never answered (no `Authorize` response) → Service, `direct`;
   - `StoppedByEV` within 60 s of start with no charger fault → Vehicle, `direct`;
   - `EVCommunicationLost` and nothing else → Unknown ("either side can lose communication").
 - **Errors are not symmetric.** v1 prefers Unknown to any attribution below its evidence
@@ -176,6 +176,25 @@ evidence decides when it is not; otherwise the answer is Unknown.**
   derating that tracks back-to-back sessions (a depleting on-site battery), site-wide simultaneity.
   A session at a fraction of the promised power still succeeds under `success-policy/v1`, so M2
   reports a **delivered-power ratio** next to FTCSR, never folded into it.
+
+*Slice 4 (2026-12-23), [spec](../specs/fault-attribution.md):*
+- **What v1 does.** Ordered rules over stop reasons, boot reasons, fault codes and suspension
+  states; the first match wins. Each failure case gets a domain or Unknown with one of 11 reasons,
+  an MREC code or the reason none applies, a next action and its evidence. Rules, not a model
+  (ADR 0012).
+- **Where it differs from the examples above.**
+  - No pattern rules yet: site-wide simultaneity and power signals need `signals.v1` (slice 4b).
+  - `StoppedByEV` decides Vehicle whenever it comes, with no 60-second condition: v1 keys on no
+    amounts or durations.
+  - An unanswered authorization cites no MREC code. The example first cited CX009, which MREC
+    describes as a driver who doesn't authorize in time ([mapping spec](../specs/mrec-mapping.md)
+    §2.1).
+- **`FailureCase` sits inside a per-station aggregate** (ADR 0020): the attempt and its evidence
+  arrive on two topics keyed by station, in no particular order.
+- **Measured.** All 1,475 failed attempts in mixed-faults get the expected answer: 100% precision in
+  every domain, Unknown 5.2% (the twins' floor), no power failure blamed on the charger.
+- **Deferred to slice 4b.** The Postgres store and Kafka wiring, live equals replay for
+  `failures.v1`, power signals and on-site battery depletion.
 
 ### 4.3 Stretch: car × charger incompatibilities
 If slices 2–4 finish early: a read model counting first-attempt outcomes per vehicle cohort ×

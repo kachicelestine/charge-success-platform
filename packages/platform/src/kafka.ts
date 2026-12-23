@@ -53,10 +53,17 @@ export interface KafkaClient {
     readonly topics: readonly string[];
     readonly maxBatch?: number;
     readonly partitionsConcurrently?: number;
+    /**
+     * The topics are keyed alike and partition N of each must go to the same consumer, so one
+     * consumer owns a key on every topic (the range assignor). Needs equal partition counts.
+     */
+    readonly copartitioned?: boolean;
     readonly handle: (messages: readonly IncomingMessage[]) => Promise<void>;
     readonly onError?: (e: unknown) => void;
   }): Promise<BatchConsumer>;
   ensureTopics(specs: readonly TopicSpec[]): Promise<string[]>;
+  /** The topic's partition count, or null if the topic doesn't exist. */
+  partitionCount(topic: string): Promise<number | null>;
   /**
    * The topic's id (KIP-516), which changes when the topic is deleted and created again; null if
    * the topic doesn't exist, '' if the broker reports no id.
@@ -85,7 +92,7 @@ export const connectKafka = async (opts: {
   readonly log: Logger;
 }): Promise<KafkaClient> => {
   const mod = await import('@confluentinc/kafka-javascript');
-  const { Kafka, CompressionTypes, logLevel } = mod.default.KafkaJS;
+  const { Kafka, CompressionTypes, logLevel, PartitionAssigners } = mod.default.KafkaJS;
   // librdkafka's own log lines go through pino too, so every line a container prints is JSON.
   const kafkaLog = opts.log.child({ component: 'kafka' });
   const logger = {
@@ -139,7 +146,12 @@ export const connectKafka = async (opts: {
     async consume(c) {
       let connected = false;
       const consumer = kafka.consumer({
-        kafkaJS: { groupId: c.groupId, fromBeginning: true, autoCommit: false },
+        kafkaJS: {
+          groupId: c.groupId,
+          fromBeginning: true,
+          autoCommit: false,
+          ...(c.copartitioned ? { partitionAssigners: [PartitionAssigners.range] } : {}),
+        },
         'js.consumer.max.batch.size': c.maxBatch ?? 500,
       });
       await consumer.connect();
@@ -206,6 +218,18 @@ export const connectKafka = async (opts: {
           opts.log.info({ topics: missing.map((s) => s.topic) }, 'topics created');
         }
         return missing.map((s) => s.topic);
+      } finally {
+        await admin.disconnect();
+      }
+    },
+
+    async partitionCount(topic) {
+      const admin = kafka.admin();
+      await admin.connect();
+      try {
+        if (!(await admin.listTopics()).includes(topic)) return null;
+        const [meta] = await admin.fetchTopicMetadata({ topics: [topic] });
+        return meta?.partitions.length ?? null;
       } finally {
         await admin.disconnect();
       }

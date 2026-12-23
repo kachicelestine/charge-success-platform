@@ -36,6 +36,12 @@ in code. Terms that mean different things in different places are named apart.
 | Unobserved cause | compliance | Whose doing an unobserved moment was, from the polls that could have observed it: ours (not polled, not reached), the feed's (refused), or unclear (backing off, or anything else). Never the feed's without a refusal (`unobserved-cause@v1`) |
 | Feed label | compliance | How a published report names a feed: `feed-` and 8 hex digits of a keyed HMAC of its ID, with a key that is never committed (ADR 0014, decision 5) |
 | Size band | compliance | A network's EVSE count as a report shows it: none, under 100, 100–999, 1,000–4,999, 5,000 or more |
+| Fault domain | diagnostics (M2), verifier | Who a failure belongs to: Vehicle, Charger, Power or Service, or Unknown with a reason. Never guessed |
+| Ground truth | verifier (`scenarios`) | Who really failed in a simulated fault: one label per failing behaviour (true domain, cause, MREC code). Only the verifier may import it (`no-peeking-at-ground-truth`; `docs/specs/ground-truth.md`) |
+| Run manifest | verifier (`scenarios`) | One entry per behaviour the simulator played: charger, protocol version, EVSE, behaviour, start and end. Returned to the caller, never given to the pipeline |
+| Evidence twins | verifier (`scenarios`) | Behaviours that put identical frames on the wire in a protocol version, card tokens aside. When their domains differ, the only correct answer is Unknown |
+| Expected answer | verifier (`scenarios`) | What a correct attribution says for a failed attempt: its true domain, or Unknown when it has an evidence twin in another domain |
+| Unknown floor | verifier (`scenarios`) | The share of failed attempts whose expected answer is Unknown; a correct attribution can't answer Unknown less often |
 | Evidence | all | The charger-event `seq`s (and, behind them, the raw frames) that justify a decision |
 | Acknowledged frame | gateway | A mirrored record written and fsynced to the WAL (ADR 0007) |
 | Feed | open-data-ingestion | One public open-data source under a neutral ID: a UK operator's OCPI endpoint (`uk-1`…) or an EU national access point's DATEX II publications (`fi-1`). Reports never name or rank operators (ADR 0014, ADR 0017) |

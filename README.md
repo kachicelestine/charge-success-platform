@@ -47,6 +47,9 @@ What it does prove:
 - **Every attempt is counted exactly once.** Each of the 3,656 simulated driver intents becomes
   exactly one attempt, none lost and none doubled. Property tests show the same holds under
   duplicated, reordered and replayed messages and reconnects.
+- **Each attempt matches what the driver did.** The simulator records every intent it plays, and a
+  verifier grades the pipeline against that record: all 3,656 attempts have the expected status,
+  failure reason and first-attempt flag (`make accuracy SCENARIO=baseline`).
 - **The live system matches its evidence.** The same fleet played through the real stack
   (gateway → WAL → Kafka → pipeline → Postgres → API): all 58,267 charger calls stored, 116,484
   records, gap-free. Replaying the stored evidence through the domain gives exactly what the live
@@ -74,6 +77,13 @@ collector off or offline), the feed's (it refused), or unclear. A feed is never 
 refusal ([spec](docs/specs/open-data-quality.md)). Results are published once the collector has run
 for a week; none are claimed yet.
 
+Who failed is next, and its answer key is in place. Every simulated fault carries a label saying who
+really failed (the car, the charger, the power or the service), where no part of the pipeline can
+import it ([spec](docs/specs/ground-truth.md)). Some faults look identical on the wire: a car that
+drops the charging link and a charger whose modem drops it send the same messages, so the only
+correct answer there is Unknown. In the mixed-faults scenario, 5.2% of 1,475 failed attempts are
+like that. Attribution comes in the next slice, graded against these labels.
+
 ## Quickstart
 
 Docker is the only requirement: Docker Desktop, or Docker Engine with Compose 2.30 or later, with
@@ -97,7 +107,8 @@ dashboard open on all 14 days; without it, it shows the quickstart's 2-day range
 
 To develop: `make bootstrap` installs the pinned Node 26 and pnpm, `make verify` runs the quality
 gate, and `make demo SCENARIO=baseline SEED=42` reloads the stack from empty with that scenario.
-No Docker? `make demo-offline SCENARIO=baseline` runs the same bounded contexts in memory.
+No Docker? `make demo-offline SCENARIO=baseline` runs the same bounded contexts in memory, and
+`make accuracy` grades them against the simulator's hidden fault labels.
 Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 
 ## How it works
@@ -135,10 +146,11 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | No attempt counted twice | Property tests over generated traces with duplicates, reordering, reconnects and offline replays; live equivalence |
 | No acknowledged frame lost | WAL tests (torn tails, fsync-only reads); one `MirrorGap` per refusal; live completeness |
 | Live equals domain | Every `docker compose up` that loads data runs `verify` (also the CI e2e job) |
-| Boundaries hold | `pnpm arch`: 13 dependency-cruiser rules, module README checks, context-map check |
+| Each attempt matches what the driver did | `make accuracy`: attempts graded against the simulator's per-intent record (3,656 of 3,656 baseline, 3,598 of 3,598 mixed-faults), with 16 mutations killed |
+| Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: five topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 418 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 465 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:
@@ -156,7 +168,7 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
   CSMS. That's fine for a local, simulated stack, not for real chargers. See the
   [threat model](docs/threat-model.md); OCPP security profiles are M4.
 - **Failures are counted, not yet explained.** Attributing each one to the car, the charger, the
-  power or the service is M2.
+  power or the service is M2. The labels to grade it against exist; the attribution doesn't yet.
 - **A single-node Compose stack**, for development and demos, not a production deployment.
 
 ## Status
@@ -177,6 +189,7 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
 | [ADRs](docs/adr/README.md) | 11 decisions, from the in-path gateway to the supply chain |
 | [FTCSR spec](docs/specs/metric-ftcsr.md) · [NEVI uptime spec](docs/specs/nevi-uptime.md) | Versioned metric definitions, worked examples, known biases |
 | [Status time](docs/specs/status-time.md) · [UK reliability](docs/specs/uk-reliability.md) · [EU AFIR data](docs/specs/eu-afir-data.md) · [Open-data quality](docs/specs/open-data-quality.md) | Real open data: what the feeds published, the rule packs that read it, and whose doing the gaps were |
+| [Ground truth](docs/specs/ground-truth.md) | Who really failed in each simulated fault, the faults only Unknown answers rightly, and how attribution is graded without grading our own exam |
 | [Threat model](docs/threat-model.md) | STRIDE review of the gateway and data plane as built, with what's open |
 | [Domain](docs/domain/) | [Event Storming](docs/domain/event-storming.md), [context map](docs/domain/context-map.md), [glossary](docs/domain/glossary.md), [aggregate canvases](docs/domain/aggregates/README.md) |
 | [SLOs](docs/slo.md) · [capacity](docs/capacity.md) · [runbooks](docs/runbooks/README.md) | Operability |

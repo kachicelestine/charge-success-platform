@@ -1,0 +1,213 @@
+# Verification spec: ground truth for "who failed"
+
+- Status: **v1, in force** · 2026-12-23
+- Code: [`behaviors.ts`](../../packages/testing/src/behaviors.ts) (what each fault puts on the wire),
+  [`fleet.ts`](../../scenarios/src/fleet.ts) (the run manifest),
+  [`labels.ts`](../../scenarios/src/ground-truth/labels.ts) (who really failed),
+  [`verify.ts`](../../scenarios/src/ground-truth/verify.ts) (grading),
+  [`accuracy.ts`](../../scenarios/src/cli/accuracy.ts) (`make accuracy`)
+- Owner: the scenario verifier. It is test infrastructure, not a bounded context.
+- Design: [design doc 0002](../design/0002-m2-why-charging-fails.md) §4.4
+
+The simulator and the attribution rules have the same author, so accuracy measured on the
+simulator could flatter the rules. This spec defines what attribution is graded against, and the
+guards that keep that grading honest:
+- labels the pipeline can't import;
+- faults whose only correct answer is Unknown;
+- per-intent expectations, recorded as the simulator plays them.
+
+## 1. Three pieces, kept apart
+
+| Piece | What it holds | Where | Who may read it |
+|---|---|---|---|
+| Behaviours | The frames one driver intent puts on the wire, and the attempts M1 should count | `packages/testing` | Anyone |
+| Run manifest | Which behaviour was played on which charger and EVSE, from when to when | Returned by `playCharger` and `playOffline` | The verifier. It is never given to the pipeline |
+| Labels | Who really failed, and the answer a correct attribution gives | `scenarios/src/ground-truth/` | The verifier only (§5) |
+
+## 2. The labels (v1)
+
+Each behaviour that fails an attempt has one label: the true domain (Vehicle, Charger, Power or
+Service), the true cause, and the ChargeX MREC code for that cause where one applies. The domain is
+who failed in the simulation, not who a driver would blame.
+
+| Behaviour | True cause | Domain | MREC | Evidence on the wire, 1.6 · 2.0.1 | Expected answer, 1.6 · 2.0.1 |
+|---|---|---|---|---|---|
+| `authRejected` | The card was refused | Service | — | `Authorize` answered `Blocked` | Service · Service |
+| `tapRejectedThenPlug` | The card tapped before plugging in was refused | Service | — | `Authorize` answered `Invalid` | Service · Service |
+| `authTimeout` | Authorization never answered | Service | CX009 | `Authorize` without a reply | Service · Service |
+| `retryAfterRejection` (first attempt) | The first card was refused; a retry charged | Service | — | `Authorize` answered `Blocked` | Service · Service |
+| `connectorFault` | The connector lock failed | Charger | CX001 | `Faulted`, `ConnectorLockFailure`, `CX001` · `NotifyEvent` `techCode` `CX001`, `Faulted` | Charger · Charger |
+| `overheat` | The charger overheated | Charger | CX003 | `Faulted`, `HighTemperature`, `CX003` · `techCode` `CX003`, `Faulted` | Charger · Charger |
+| `firmwareCrash` | A watchdog restarted crashed firmware | Charger | — | Link dies; stop reason `Reboot` · boot reason `Watchdog`, `stoppedReason` `Reboot` | Charger · Charger |
+| `powerModuleFailure` | A power module failed, so no energy was offered | Charger | — | Zero energy, no suspended status · `chargingState` `SuspendedEVSE` | **Unknown** · Charger |
+| `chargerScreenFrozen` | The screen froze, so the driver left | Charger | — | Twin of `plugAndLeave` | **Unknown** · **Unknown** |
+| `chargerCommLost` | The charger's power-line modem dropped the link | Charger | — | Twin of `earlyStop` | **Unknown** · **Unknown** |
+| `powerLoss` | The site's supply was cut mid-session | Power | CX015 | Link dies; after the reboot, stop reason `PowerLoss` · `stoppedReason` `PowerLoss` | Power · Power |
+| `undervoltage` | The supply sagged below the charger's limit | Power | CX006 | Voltage 196 V, `UnderVoltage`, `CX006` · voltage 196 V, `techCode` `CX006`, `stoppedReason` `PowerQuality` | Power · Power |
+| `evRefusal` | The car's battery management stopped charging | Vehicle | — | `SuspendedEV` status · `chargingState` `SuspendedEV`, `stoppedReason` `StoppedByEV` | Vehicle · Vehicle |
+| `noEnergy` | The car drew no energy | Vehicle | — | Zero energy, no suspended status · `chargingState` `SuspendedEV` | **Unknown** · Vehicle |
+| `plugAndLeave` | The car never started its charging handshake | Vehicle | — | Plug-in, two quiet minutes, unplug | **Unknown** · **Unknown** |
+| `earlyStop` | The car dropped the charging link a minute in | Vehicle | — | 150 Wh, then "EV disconnected" with no fault (2.0.1 trigger `EVCommunicationLost`) | **Unknown** · **Unknown** |
+
+A test pins the evidence column: each decidable fault must send the values listed for its version.
+
+Choices in v1:
+- **A refused card is Service.** The authorization service decided. Whether it decided rightly
+  isn't on the wire.
+- **The car side gets `plugAndLeave` and `earlyStop`.** Their charger-side twins make the expected
+  answer Unknown either way (§3), so the label matters only for the confusion matrix.
+- **MREC codes are unverified here.** They are the codes the simulator already sends. INL's MREC
+  page rendered with an empty body over the DevTools Protocol on 2026-12-23, twice, so the codes
+  weren't checked against it. The MREC mapping spec in slice 4 checks them against INL's list.
+
+## 3. Evidence twins and the expected answer
+
+**Definition.** Two behaviours are evidence twins in a protocol version when they put identical
+frames on the wire in that version. Card tokens are set aside: the pipeline sees them only hashed,
+and the hash is unique per intent, so a token's text is no evidence.
+
+**Rule.** A behaviour's expected answer is its true domain, unless it has a twin in that version
+with a different domain. Then the expected answer is **Unknown**.
+
+**Why.** A rule sees only the frames. Given identical frames it must give one answer, and whichever
+domain it picks is wrong for the other twin. Unknown is the only answer right for both. Picking the
+twin that is more common in a scenario would fit the scenario's mix, not the evidence. The answer
+doesn't depend on whether the twin occurs in a given scenario: the evidence alone decides.
+
+| Twins | Versions | Why the wire can't tell them apart |
+|---|---|---|
+| `plugAndLeave` = `chargerScreenFrozen` | 1.6, 2.0.1 | Neither the car's handshake nor the screen is reported over OCPP |
+| `earlyStop` = `chargerCommLost` | 1.6, 2.0.1 | "Communication lost" can be either side's link |
+| `noEnergy` = `powerModuleFailure` | 1.6 | 2.0.1 says who held energy back (`SuspendedEV` or `SuspendedEVSE`); this 1.6 charger sends no suspended status |
+
+**Keeping twins honest:**
+- Each group shares one code branch in `perform`, and a test proves the frames identical in each
+  listed version.
+- A test proves that no other pair with different domains is identical in either version: there
+  are no undeclared twins.
+- Mid-session faults share their incidental amounts: 30 s and 100 Wh at 12 kW before the fault,
+  and a two-minute outage for both reboots. Only the fault's own evidence differs.
+
+**The limit.** Twins are defined by exact equality. Two behaviours that differ only in incidental
+detail would count as decidable, and a rule could learn that detail. That's why incidental amounts
+are shared. A rule that keys on them is a defect to catch in review (slice 4). The outside check is
+the EVerest job (slice 6).
+
+## 4. The run manifest and how attempts are graded
+
+`playCharger` records one entry per behaviour it plays:
+
+| Field | Meaning |
+|---|---|
+| `chargerId`, `version` | The charger, and the OCPP version it speaks |
+| `evseId` | The EVSE the driver used |
+| `behavior` | Which behaviour was played |
+| `from`, `to` | When it began and ended, in simulation time (ISO 8601, UTC) |
+
+**The join.** An attempt belongs to an entry when:
+- it is on the same charger;
+- it starts inside [`from`, `to`];
+- it is on the same EVSE, or on EVSE 0. A card refused before any plug-in never binds to a
+  connector, so `charging-sessions` counts it for the station.
+
+A charger plays one behaviour at a time, so spans on one charger never overlap. Attempts and the
+behaviour's expected attempts pair up in time order. Each expected attempt is then one of:
+- **matched**: same status, failure reason and first-attempt flag;
+- **wrong**: observed, but something differs;
+- **missing**: nothing observed for it.
+
+An observed attempt with no expectation is **unexpected**.
+
+**Truth rows.** Each expected failed attempt becomes a row with the pipeline's `attemptId` (null if
+missing), the true domain, the expected answer and the MREC code. Slice 5 grades `failures.v1`
+against these rows by `attemptId`.
+
+## 5. The no-peeking rule
+
+`.dependency-cruiser.cjs`, rule `no-peeking-at-ground-truth`: nothing may import
+`scenarios/src/ground-truth/` except the verifier's own files, `scenarios/src/cli/accuracy.ts` and
+`scenarios/test/`. That covers every module, app and package, and the rest of `scenarios`,
+including the offline pipeline. Checked by planting three forbidden imports (in a module's domain,
+in the offline pipeline and in the API app): `pnpm arch` failed on all three.
+
+Two more guards:
+- `playOffline` returns the manifest to its caller and never pushes it into the pipeline.
+- The tokens that steer the reference CSMS (`BLOCKED-…`, `NORESP-…`) reach other contexts only
+  hashed by ingestion.
+
+## 6. Scenarios and measured results
+
+**`mixed-faults`** ([catalogue](../../scenarios/src/catalog.ts), seed 20) is the scenario attribution
+is graded on (design doc 0002 §7, criterion 4). Its mix was fixed before any attribution existed:
+- every labelled fault;
+- 40 chargers over 14 days, half on each protocol version;
+- twins rare enough that about 5% of failed attempts must be Unknown.
+
+The **Unknown floor** is the share of failed attempts whose only correct answer is Unknown. A correct
+attribution can't answer Unknown less often than that. The 10% target leaves 4.8 points for evidence
+the rules can't use.
+
+Run with `make accuracy` (mixed-faults) or `make accuracy SCENARIO=baseline`:
+
+| Simulated, offline | Behaviours | Attempts expected · counted | Matched | Failed: Vehicle · Charger · Power · Service | Unknown floor |
+|---|---|---|---|---|---|
+| `baseline`, seed 42 | 3,598 | 3,656 · 3,656 | 3,656 (100%) | 331 · 114 · 0 · 533 | 28.2% of 978 |
+| `mixed-faults`, seed 20 | 3,542 | 3,598 · 3,598 | 3,598 (100%) | 248 · 492 · 334 · 401 | 5.2% of 1,475 |
+
+**What the match measures.** M1's attempt inference, graded per intent at fleet scale: reported
+outages, two EVSEs per charger, both protocol versions and reboots mid-session. It's a
+measurement, not the configured mix played back. It doesn't measure attribution, which needs
+`diagnostics` (slices 4 and 5).
+
+The baseline wasn't built for attribution. Its M1 failure mix leans on plug-and-leave and early
+stops, so no rule could place 28% of its failures. That's reported as it is.
+
+## 7. OCPP values checked
+
+The 2.0.1 enums were checked on 2026-12-23 against the OCA 2.0.1 JSON schemas, as published in an
+open-source OCPP library's repository:
+[TransactionEventRequest](https://raw.githubusercontent.com/mobilityhouse/ocpp/master/ocpp/v201/schemas/TransactionEventRequest.json),
+[BootNotificationRequest](https://raw.githubusercontent.com/mobilityhouse/ocpp/master/ocpp/v201/schemas/BootNotificationRequest.json).
+The OCA's own download is behind a form.
+- `ReasonEnumType` (19 values) matched `V201Reason` exactly.
+- `TriggerReasonEnumType` (21 values) and `BootReasonEnumType` (9 values) were added as
+  `V201TriggerReason` and `V201BootReason`.
+
+The 1.6 values were checked against the same repository's
+[StopTransaction](https://raw.githubusercontent.com/mobilityhouse/ocpp/master/ocpp/v16/schemas/StopTransaction.json)
+and [StatusNotification](https://raw.githubusercontent.com/mobilityhouse/ocpp/master/ocpp/v16/schemas/StatusNotification.json)
+schemas. The stop reasons (11 values) and `ChargePointErrorCode` (16 values) match `V16StopReason`,
+`V16ChargePointErrorCode` and the payload validator.
+
+The simulator types its stop, trigger and boot reasons with these lists, so it can send only
+listed values. Ingestion still accepts any string for 2.0.1 reasons, as before.
+
+The trigger reasons the simulator gives its faults are plausible choices, not taken from a certified
+charger: `AbnormalCondition` for faults and reboots, `ChargingStateChanged` for the car's stop.
+`charger-events.v1` doesn't carry `triggerReason` yet; adding it is slice 4's contract change.
+
+## 8. How this was checked
+
+- **Tests:** the labels, the twins, the evidence table, the join cases, and a mixed-faults run end
+  to end through the real bounded contexts. The `charging-sessions` example and property tests play
+  every behaviour, new ones included, on both versions, under replay chaos.
+- **Mutation check:** 16 mutations, all killed. Examples:
+  - a twin drifts by one second;
+  - overheat reports undervoltage (an undeclared twin);
+  - power loss and crash boot alike;
+  - a twin group forgotten; twins ignoring the version; power loss labelled Charger;
+  - refused taps for the station not matched; the first-attempt flag not graded;
+  - truth rows for succeeded attempts; extra attempts not counted;
+  - the Unknown floor over decidable attempts only;
+  - the manifest span starting late, or every charger recorded as 1.6;
+  - in the pipeline: a reboot read as a fault, station faults ignored (the verifier catches both);
+  - in the simulator: power loss without a reboot.
+- **Existing scenarios are unchanged.** The baseline's 116,444 mirror records hash the same before
+  and after this change.
+
+## 9. Changing it
+
+- **A new fault:** add its behaviour (frames only), its expected attempts, its label and its
+  evidence row. The twin tests then say whether it has a twin.
+- **Changing a label or a twin group** is v2 of this spec, recorded with the reason. Results graded
+  under v1 stay v1.

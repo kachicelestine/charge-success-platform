@@ -152,8 +152,8 @@ between car and charger. Everything about the car arrives second-hand:
 | Station-wide pattern | Every EVSE at a site failing or derating together | Inferred: points at power or the site |
 | Which car | An Autocharge `idToken` of type `MacAddress`, or a device-model component the charger maker chose to publish | Often missing (§4.5) |
 
-The enum values above come from generated typings; slice 3 checks them against the OCA's OCPP
-2.0.1 specification. The design rule: **per-attempt evidence decides when it is direct; population
+The enum values above come from generated typings. Slice 3 checked them against the OCA's OCPP
+2.0.1 JSON schemas on 2026-12-23; they match ([ground-truth spec](../specs/ground-truth.md) §7). The design rule: **per-attempt evidence decides when it is direct; population
 evidence decides when it is not; otherwise the answer is Unknown.**
 
 ### 4.2 Attribution
@@ -200,6 +200,17 @@ faults, firmware crashes, site undervoltage and power loss, on-site battery depl
 queues, and authorization and payment timeouts. Existing behaviours such as `earlyStop` and
 `noEnergy` get a true domain. The simulator also starts recording the expected outcome of every
 driver intent, so the README can report measured accuracy instead of a configured rate.
+
+*Slice 3 (2026-12-23), [spec](../specs/ground-truth.md):*
+- **Labels sit apart from the manifest.** They live in the verifier's own module, joined to the
+  manifest by behaviour, rather than in the manifest itself. The pipeline sees neither, and one label
+  per behaviour can't drift between runs.
+- **Twins.** Three groups of evidence twins make the "deliberately ambiguous" cases exact: identical
+  frames, proven by test.
+- **Measured.** Attempt inference matched every expected attempt on `baseline` (3,656) and
+  `mixed-faults` (3,598). 5.2% of mixed-faults' 1,475 failed attempts can only be answered Unknown.
+- **Deferred.** On-site battery depletion moves to slice 4, with the power signals that could detect
+  it: one derated session looks like a car that draws slowly. Payment timeouts belong to slice 7.
 
 ### 4.5 Vehicle identification and privacy
 A **vehicle cohort** is the best available signature, with its provenance: the vendor prefix (OUI)

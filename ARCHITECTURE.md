@@ -106,6 +106,7 @@ constructor injection. No DI container.
 | Exactly-once effect end to end | Gap-free `seq` per stream; high-water mark saved with the state; transactional outbox; deterministic event IDs (ADR 0006) | Property tests: one attempt per driver intent under replay chaos; replaying the same input gives identical output |
 | One timeline per charger | Ingestion holds events until the charger clock is known, then dates everything on it (FrameStream invariant 6) | Property test: output doesn't depend on the charger-to-receive clock offset (±10 years) |
 | No attempt counted twice | One open attempt per connector, decided once, inside `StationActivity` | Property tests over generated traces (duplicates, reorders, reconnects, offline replays) |
+| Each attempt matches what the driver did | The simulator records a run manifest; the verifier pairs the pipeline's attempts with it by charger, EVSE and time ([spec](docs/specs/ground-truth.md)) | `make accuracy`: every expected attempt matched on baseline and mixed-faults; 16 mutations killed |
 | Concurrent writers can't corrupt state | One JSON row per aggregate, optimistic `version` (ADR 0009) | Integration tests against real Postgres |
 | Live equals replay | `verify`: stored evidence replayed in memory must equal the live API, attempt by attempt | The stack's `seed` service on every load (CI e2e job) |
 
@@ -123,6 +124,7 @@ constructor injection. No DI container.
 | `apps-do-not-import-apps` | Composition roots coupling to each other |
 | `production-code-uses-no-dev-dependencies` · `no-undeclared-dependencies` · `no-unresolvable` | Phantom or test-only dependencies in shipped code |
 | `no-cycles` | Any circular dependency |
+| `no-peeking-at-ground-truth` | Anything but the scenario verifier importing the simulator's fault labels, so attribution is graded against labels it can't see (design doc 0002 §4.4) |
 
 Two more checks run alongside:
 - `scripts/fitness/check-modules.mjs`: every implemented module exposes exactly `./src/index.ts`,
@@ -142,6 +144,7 @@ A breaking change is a new `.v2` topic.
 | How is uptime computed? | `modules/charger-health/src/domain/uptime.ts` and [docs/specs/nevi-uptime.md](docs/specs/nevi-uptime.md) |
 | How is UK regulation 7 reliability computed? | `modules/compliance/src/domain/uk-reliability.ts` and [docs/specs/uk-reliability.md](docs/specs/uk-reliability.md) |
 | Whose doing was a feed's unobserved time? | `modules/compliance/src/domain/unobserved-cause.ts` and [docs/specs/open-data-quality.md](docs/specs/open-data-quality.md) |
+| Who really failed in a simulated fault? | `scenarios/src/ground-truth/labels.ts` and [docs/specs/ground-truth.md](docs/specs/ground-truth.md); only the verifier may import it |
 | How do OCPP 1.6 and 2.0.1 map to charger events? | `modules/ocpp-ingestion/src/domain/translate-v16.ts`, `translate-v201.ts` |
 | Dedupe, clock skew, time-outs, gaps? | `modules/ocpp-ingestion/src/domain/frame-stream.ts` (invariants listed in the file header) |
 | What is "acknowledged" at the gateway? | `apps/gateway/src/wal/wal.ts` and ADR 0007 |

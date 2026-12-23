@@ -1,4 +1,9 @@
-import { type AttemptEventV1, type ChargerEventV1, createContractValidator } from '@csp/event-contracts';
+import {
+  type AttemptEventV1,
+  type ChargerEventV1,
+  createContractValidator,
+  TOPIC_RETENTION_MS,
+} from '@csp/event-contracts';
 import { ok } from '@csp/shared-kernel';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,6 +12,7 @@ import {
 } from '../../src/adapters/inbound/batch-handlers.ts';
 import { toFact, toFailedAttempt } from '../../src/adapters/inbound/fact-mapper.ts';
 import type { Diagnose } from '../../src/application/commands/diagnose.ts';
+import { ATTRIBUTION_POLICY_V1 } from '../../src/domain/attribution-policy.ts';
 
 const at = '2026-03-02T08:00:00.000Z';
 const envelope = {
@@ -187,5 +193,14 @@ describe('the batch handlers', () => {
     ]);
     expect(r.invalid).toBe(1);
     expect(calls[0]?.inputs).toMatchObject([{ kind: 'Attempt', failed: null }]);
+  });
+});
+
+describe('retention against the input topics', () => {
+  it('keeps evidence as long as Kafka keeps both inputs, so a consumer catching up still finds it', () => {
+    expect(ATTRIBUTION_POLICY_V1.maxRetentionMs).toBeGreaterThanOrEqual(
+      TOPIC_RETENTION_MS['charger-events.v1'],
+    );
+    expect(ATTRIBUTION_POLICY_V1.maxRetentionMs).toBeGreaterThanOrEqual(TOPIC_RETENTION_MS['attempts.v1']);
   });
 });

@@ -110,10 +110,17 @@ several faults match, the first the charger reported (lowest seq) names the code
 
 **Retention.** Facts and classified cases are kept for 6 hours (`retentionMs`) behind the slower
 of the two topics, so a consumer catching up on one topic never prunes what the other still needs.
-A hard cap of 7 days (`maxRetentionMs`) behind the charger's own events applies when attempts stop
-arriving. An attempt that arrives after its window was pruned is Unknown with `EvidenceExpired`
-(rule 3), never guessed. The 7-day cap was set after a quiet charger's 500-event batch was found to
-span 3.2 days.
+A hard cap of 30 days (`maxRetentionMs`) behind the charger's own events applies when attempts stop
+arriving or fall far behind. An attempt that arrives after its window was pruned is Unknown with
+`EvidenceExpired` (rule 3), never guessed.
+
+The cap is the input topics' retention, and a test holds it there. A consumer catching up (a fresh
+deploy, a reset consumer group) can read charger events up to that far ahead of the attempts that
+need them, because charging-sessions has to process the same events before it publishes the
+attempts. The cap was first 7 days. Replaying a 14-day run with every attempt delivered after every
+charger event showed what that costs: 227 of 978 baseline failures answered `EvidenceExpired`, for
+evidence Kafka still held. With the cap at 30 days the answers match the normal run exactly, in both
+scenarios, and a 10-day version of that replay is now a test.
 
 ## 5. Unknown reasons
 
@@ -207,6 +214,8 @@ over 14 days each, half on each protocol version:
   - a transaction's stop reason after the window;
   - an attempt repeated under a new seq after it was classified;
   - an attempt that started before the prune horizon but was decided after it.
+
+  A seventh gap was found after the mutation run: the 7-day hard cap, by the lagged replay in §4.
 
   All six are now killed. The other three are equivalent: they change only performance or a tie
   that can't occur. One more gap, a 2.0.1 problem without a tech code, was found by reading the

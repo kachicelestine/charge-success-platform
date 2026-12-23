@@ -45,7 +45,7 @@ written to the outbox in the same unit of work. Event IDs are `${chargerId}:f:${
 
 | Part | Kept |
 |---|---|
-| Evidence facts (not heartbeats, meter values or other events no rule reads) | 6 hours behind the slower of the two topics; at most 7 days behind the charger's own events |
+| Evidence facts (not heartbeats, meter values or other events no rule reads) | 6 hours behind the slower of the two topics; at most 30 days (the input topics' retention) behind the charger's own events |
 | Pending failed attempts | Until their window is complete |
 | Classified cases | While a late fact could still fall in their window (the same retention) |
 
@@ -64,6 +64,7 @@ charger events):
 | Classified cases held, p95 · max | 3 · 4 | 2 · 3 |
 | Pending attempts, max | 1 | 1 |
 | `failures.v1` events | 1,475 | 978 |
+| **Attempts 14 days behind** (every charger event first): size max · facts max | 97.4 KB · 725 | 92.6 KB · 682 |
 
 Live sizes and write rates come with the Postgres store and Kafka consumers (slice 4b). A busier
 station holds more facts: the bound is the retention, not a count.

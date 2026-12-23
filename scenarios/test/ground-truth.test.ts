@@ -1,4 +1,15 @@
 import {
+  ATTRIBUTION_POLICY_V1,
+  createDiagnosisAttemptsHandler,
+  createDiagnosisChargerEventsHandler,
+  diagnose,
+  diagnosisQueries,
+  flushAll,
+  InMemoryDiagnosisStore,
+} from '@csp/diagnostics';
+import { createContractValidator } from '@csp/event-contracts';
+import { toChargerEventV1 } from '@csp/ocpp-ingestion';
+import {
   BEHAVIORS,
   type Behavior,
   EXPECTED,
@@ -378,5 +389,46 @@ describe('mixed-faults, end to end through the real bounded contexts', () => {
     expect(failures.every((f) => f.revision === 1)).toBe(true);
     // The manifest is the same on a re-run: same seed, same intents.
     expect((await playOffline(spec)).manifest).toEqual(manifest);
+  }, 180_000);
+
+  it('gives the same answers when every attempt arrives after every charger event (a consumer catching up)', async () => {
+    // A fresh diagnostics consumer reads charger-events.v1 while charging-sessions is still working
+    // through the same events, so the attempts can arrive days of charger time behind. Ten days is
+    // longer than the hard cap once was (7 days), which answered EvidenceExpired here.
+    const spec = { ...MIXED_FAULTS, chargers: 4, days: 10 };
+    const { pipeline } = await playOffline(spec);
+    const contracts = createContractValidator();
+    const store = new InMemoryDiagnosisStore();
+    const apply = diagnose({ uow: store, policy: ATTRIBUTION_POLICY_V1 });
+    const evidence = createDiagnosisChargerEventsHandler({ apply, contracts });
+    const attempts = createDiagnosisAttemptsHandler({ apply, contracts });
+    const events = pipeline.stores.ingestion.outbox;
+    for (let i = 0; i < events.length; i += 500)
+      await evidence(
+        events
+          .slice(i, i + 500)
+          .map((e) => ({ key: e.chargerId, value: JSON.stringify(toChargerEventV1(e)) })),
+      );
+    const decided = pipeline.stores.sessions.outbox.filter((m) => m.topic === 'attempts.v1');
+    for (let i = 0; i < decided.length; i += 500)
+      await attempts(decided.slice(i, i + 500).map((m) => ({ key: m.key, value: JSON.stringify(m.value) })));
+    expect((await flushAll({ uow: store, policy: ATTRIBUTION_POLICY_V1 })()).ok).toBe(true);
+
+    const window = {
+      from: spec.start,
+      to: new Date(Date.parse(spec.start) + 30 * 86_400_000).toISOString(),
+      limit: 1e6,
+    };
+    const answer = (f: Awaited<ReturnType<typeof pipeline.queries.diagnosis.failures>>[number]) =>
+      [f.attemptId, f.domain, f.unknownReason, f.confidence, f.mrecCode, f.rule, f.nextAction].join('|');
+    const normal = (await pipeline.queries.diagnosis.failures(window)).map(answer).sort();
+    const lagged = (await diagnosisQueries(store).failures(window)).map(answer).sort();
+    expect(lagged).toEqual(normal);
+    // The run has failures older than the old 7-day cap, so the test can tell the caps apart.
+    const lastEvent = Math.max(...events.map((e) => e.occurredAt));
+    const old = (await pipeline.queries.diagnosis.failures(window)).filter(
+      (f) => Date.parse(f.startedAt) < lastEvent - 7 * 86_400_000,
+    );
+    expect(old.length).toBeGreaterThan(0);
   }, 180_000);
 });

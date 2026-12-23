@@ -32,7 +32,11 @@ export type AttributionPolicy = {
    * late facts can still reclassify and a lagging attempts topic still finds its evidence.
    */
   readonly retentionMs: number;
-  /** Hard cap behind the charger's own events, for when attempts stop arriving altogether. */
+  /**
+   * Hard cap behind the charger's own events, for when attempts stop arriving or fall far behind.
+   * At least the input topics' retention: a consumer catching up (a fresh deploy, a reset group) can
+   * read that far ahead on charger events before the attempts that need them arrive.
+   */
   readonly maxRetentionMs: number;
 };
 
@@ -40,7 +44,7 @@ export const ATTRIBUTION_POLICY_V1: AttributionPolicy = {
   version: 'attribution/v1',
   postDecisionMs: Duration.minutes(2),
   retentionMs: Duration.hours(6),
-  maxRetentionMs: Duration.days(7),
+  maxRetentionMs: Duration.days(30),
 };
 
 const AUTH_REFUSED = new Set(['AuthorizationRejected', 'RemoteStartRejected']);

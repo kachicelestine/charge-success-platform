@@ -57,7 +57,8 @@ ADR 0020 (failure cases inside a per-station aggregate).
 5. The evidence bundle is never empty, and the case records the policy version that decided it.
 6. Reclassification appends a revision. An unchanged answer emits nothing.
 7. The answer depends on which facts are in the window, not on how the two topics interleave.
-   Evidence is kept for 6 hours behind the slower topic, with a 7-day hard cap behind the charger's.
+   Evidence is kept for 6 hours behind the slower topic, with a hard cap behind the charger's equal
+   to the input topics' 30-day retention, so a consumer catching up never prunes what Kafka still holds.
 
 ## Tests
 

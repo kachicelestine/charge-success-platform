@@ -28,8 +28,8 @@ are entities inside it, referenced elsewhere by attempt ID.
 - Each topic has its own `seq` high-water mark, so each event is applied once.
 - A case is classified when the station's charger-event time passes its decision plus two minutes,
   or on a flush.
-- Facts and cases are kept for 6 hours behind the slower of the two topics, with a 7-day cap behind
-  the charger's own events. An attempt whose facts were pruned is Unknown with `EvidenceExpired`.
+- Facts and cases are kept for 6 hours behind the slower of the two topics, with a cap behind the
+  charger's own events equal to the input topics' 30-day retention. An attempt whose facts were pruned is Unknown with `EvidenceExpired`.
 - The aggregate is stored as a JSON document with optimistic concurrency (ADR 0009). Its outbox
   publishes `failures.v1`.
 
@@ -41,8 +41,10 @@ are entities inside it, referenced elsewhere by attempt ID.
   concurrency catches it if they don't.
 - Answers don't depend on how the two topics interleave, which a property test checks with random
   interleavings and late facts.
-- Size is bounded by the retention, not by policy limits: a station's facts for 6 hours behind the
-  slower topic. A quiet charger's batches can span days, which is why the cap is 7 days, not less.
-  The size at fleet scale is measured with the Postgres store in slice 4b.
+- Size is bounded by the retention, not by policy limits: normally a station's facts for 6 hours
+  behind the slower topic. While attempts lag, a station holds every fact since the oldest attempt
+  still to come, up to the 30-day cap. A cap shorter than the topics' retention would turn a
+  consumer catching up into `EvidenceExpired` answers, which a replay with attempts 14 days behind
+  showed. That replay's largest station was 97 KB of JSON.
 - One transaction changes one aggregate. Supersedes the per-attempt `FailureCase` aggregate of the
   domain sketch.

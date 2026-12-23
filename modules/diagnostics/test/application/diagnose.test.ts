@@ -5,7 +5,11 @@ import { InMemoryDiagnosisStore } from '../../src/adapters/outbound/in-memory-di
 import { diagnose, flushAll } from '../../src/application/commands/diagnose.ts';
 import { diagnosisQueries } from '../../src/application/queries/attribution-summary.ts';
 import { ATTRIBUTION_POLICY_V1 } from '../../src/domain/attribution-policy.ts';
-import type { DiagnosisInput } from '../../src/domain/station-diagnosis.ts';
+import {
+  applyInput,
+  type DiagnosisInput,
+  emptyStationDiagnosis,
+} from '../../src/domain/station-diagnosis.ts';
 import { attempt, ended, MIN, resetSeq, SEC, started, status, T0, tick } from '../support.ts';
 
 const CP = 'CP-1' as ChargerId;
@@ -96,16 +100,32 @@ describe('diagnose: the use case', () => {
     expect(uow.diagnoses.get(CP)?.version).toBe(2);
   });
 
-  it('a save against a stale version is a conflict, and nothing is published', async () => {
-    const { uow, run } = setup();
+  it('a save against a stale version is a conflict: nothing staged is published, projected or saved', async () => {
+    const { uow, run, queries } = setup();
     await run({ chargerId: CP, inputs: [{ kind: 'Fact', fact: tick(0) }] });
+    const before = uow.diagnoses.get(CP);
+    // A real failure event to stage, so a store that committed after a conflict would show it.
+    const a = attempt('NoTransaction');
+    const staged = applyInput(
+      applyInput(
+        emptyStationDiagnosis(CP),
+        { kind: 'Attempt', seq: 1, at: a.decidedAt, failed: a },
+        ATTRIBUTION_POLICY_V1,
+      ).state,
+      { kind: 'Flush' },
+      ATTRIBUTION_POLICY_V1,
+    ).events;
+    expect(staged).toHaveLength(1);
     const r = await uow.run(async (tx) => {
       const s = await tx.loadDiagnosis(CP);
       if (!s) throw new Error('missing');
-      await tx.appendToOutbox(CP, []);
-      return tx.saveDiagnosis(s, 0);
+      await tx.appendToOutbox(CP, staged);
+      await tx.project(CP, staged);
+      return tx.saveDiagnosis({ ...s, eventCount: 99 }, 0);
     });
     expect(r).toMatchObject({ ok: false, error: { kind: 'ConcurrencyConflict' } });
     expect(uow.outbox).toEqual([]);
+    expect(await queries.failures({ ...range, limit: 10 })).toEqual([]);
+    expect(uow.diagnoses.get(CP)).toEqual(before);
   });
 });

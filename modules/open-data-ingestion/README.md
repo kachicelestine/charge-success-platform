@@ -6,19 +6,25 @@ Bounded context · **anti-corruption layer** · owner: platform team (CODEOWNERS
 
 Reads real, public charge-point status data and turns it into facts the rest of the platform can
 trust. UK operators must publish each EVSE's status as open data (The Public Charge Point
-Regulations 2023, regulation 10; OCPI 2.2.1 Locations per the GOV.UK guidance). This context polls
-those feeds, keeps every response body it reads as evidence, and records what changed. It makes no business
-decisions: it translates, compares with what the feed said before, and flags data-quality problems.
-No OCPI type leaves this context. Decisions and the gate result: [ADR 0014](../../docs/adr/0014-open-data-collection.md);
-publishing: [ADR 0016](../../docs/adr/0016-poll-log-as-outbox.md).
+Regulations 2023, regulation 10; OCPI 2.2.1 Locations per the GOV.UK guidance). In the EU, AFIR
+(Regulation (EU) 2023/1804, Article 20) makes member states publish operators' static and dynamic
+data through national access points, in DATEX II since 14 April 2026. This context polls those
+sources, keeps every response body it reads as evidence, and records what changed. It makes no
+business decisions: it translates, compares with what the feed said before, and flags data-quality
+problems. No OCPI or DATEX II type leaves this context. Decisions and the gate result:
+[ADR 0014](../../docs/adr/0014-open-data-collection.md); publishing:
+[ADR 0016](../../docs/adr/0016-poll-log-as-outbox.md); the EU source:
+[ADR 0017](../../docs/adr/0017-eu-afir-datex2-source.md).
 
 ## Ubiquitous language
 
 | Term | Meaning here |
 |---|---|
-| Feed | One operator's open-data endpoint, under a neutral ID (`uk-1`…). Reports never name or rank operators |
-| Poll | One read of every page of a feed. **Complete**, **Partial** (stopped early, e.g. a 403 on page 71) or **Failed** |
-| Published status | The status a feed gives an EVSE. OCPI 2.2.1 values are read exactly; anything else is kept as **unrecognised** with its raw text, never guessed |
+| Feed | One open-data source under a neutral ID: a UK operator's OCPI endpoint (`uk-1`…) or an EU national access point (`fi-1`). Reports never name or rank operators |
+| Feed format | `OcpiLocations` (paginated OCPI 2.2.1 Locations) or `DatexAfir` (DATEX II 3.7, AFIR profile: a status publication joined to a table publication on site and charging point) |
+| Poll | One read of a feed. **Complete**, **Partial** (stopped early, e.g. a 403 on page 71, or a DATEX II table that failed) or **Failed** |
+| Published status | The status a feed gives an EVSE, in OCPI's nine words. OCPI values are read exactly and DATEX II's camel-case nine map one to one; anything else, DATEX II's other five values included, is kept as **unrecognised** with its raw text, never guessed |
+| Reused document | A DATEX II table a poll used but didn't request, read by an earlier poll; listed in the log, marked `reused` |
 | Status observation | `EvseStatusObserved`: the published status changed (or was seen for the first time), with the feed's own timestamp |
 | Data-quality issue | A way the feed breaks its own rules: a non-OCPI status or envelope, a missing, unreadable or future timestamp, a status that changed without a new timestamp, a duplicate EVSE, an unreadable record |
 | Freshness | How old the feed's own EVSE timestamps were when it was read (median, and the count older than a day) |
@@ -32,7 +38,8 @@ poll log: `EvseStatusObserved`, `EvseDescribed`, `EvseVanished`, `DataQualityIss
 `FeedPolled`.
 
 - **Consumes** OCPI 2.2.1 Locations over HTTPS (an external Published Language), through
-  `createHttpFeedSource`.
+  `createHttpFeedSource`, and DATEX II 3.7 AFIR publications over HTTPS, through
+  `createDatexFeedSource`. `routeByFormat` sends each feed to the source for its format.
 - **Publishes** `status-observations.v1` (key `feedId`, id `<feedId>:<seq>`), one integration event
   per fact, mapped from the domain facts in `adapters/outbound/status-observations.ts`. The relay
   (`createObservationRelay`) reads the poll log after each poll and publishes what the checkpoint
@@ -43,7 +50,7 @@ poll log: `EvseStatusObserved`, `EvseDescribed`, `EvseVanished`, `DataQualityIss
 
 | Port | Kind | Adapters |
 |---|---|---|
-| `FeedSource` | outbound | `createHttpFeedSource` (OCPI over HTTP: pagination, ETag, caps, Retry-After) |
+| `FeedSource` | outbound | `createHttpFeedSource` (OCPI over HTTP: pagination, ETag, caps, Retry-After), `createDatexFeedSource` (DATEX II over HTTP: statuses every poll, the table when due, gzip, caps, Retry-After), `routeByFormat` |
 | `RawArchive` | outbound | `createFileRawArchive` (gzip, content-addressed by SHA-256), `InMemoryRawArchive` |
 | `FeedLog` | outbound | `createFileFeedLog` (NDJSON per feed per UTC day, fsync per poll; reading never writes), `InMemoryFeedLog` |
 | `ObservationPublisher` | outbound | `createKafkaObservationPublisher` (`status-observations.v1`; destination = topic + topic id), `InMemoryObservationPublisher` |
@@ -77,7 +84,8 @@ the core stack is down.
   unchanged page is stored once. A body over the page or poll cap is abandoned unread and isn't
   here; the poll's `TooLarge` failure is.
 - `log/<feed>/<YYYY-MM-DD>.ndjson`: one line per poll (format `v: 1`) with its pages (URL, HTTP
-  status, bytes, SHA-256) and its facts. Readers skip a half-written last line and never change the
+  status, bytes, SHA-256, and `reused: true` for a DATEX II table an earlier poll read) and its
+  facts. Readers skip a half-written last line and never change the
   file, so the relay can read while the poller appends; the poller's start-up (`repair`) cuts it
   off, and an append refuses a file that still ends mid-record. Any other unreadable line, or a gap
   or repeat in the fact numbers, stops the collector rather than being skipped. A record never goes into a day file older than the newest one, so the files read in name
@@ -91,8 +99,9 @@ the core stack is down.
   collector, delete the file, start it again. A running relay keeps its position in memory, so
   deleting the file alone changes nothing until the next start.
 
-Opening hours are read from `opening_times` (24/7 or weekly periods); exceptional openings and
-closings are not modelled yet.
+Opening hours are read from OCPI `opening_times` (24/7 or weekly periods) and from DATEX II
+`operatingHours` (`afacOpenAllHours` only; the charging point's own, else its station's, else its
+site's). Exceptional openings and closings, and DATEX II hour specifications, are not modelled yet.
 
 ## Tests
 
@@ -102,7 +111,11 @@ poll schedule (the cap holds after jitter) · `test/application`: the poller wit
 (archive or log failure leaves state unchanged, restart rebuilds state and keeps the backoff and
 Retry-After, a gap inside a record is refused, backoff), the relay (catch-up, forward, broker down,
 crash before the checkpoint, batches, unacknowledged facts held back, a recreated topic republished,
-a checkpoint past the log refused) · `test/adapters`: OCPI translation table,
+a checkpoint past the log refused) · `test/adapters`: OCPI translation table, DATEX II
+translation (the status table, a property that no other spelling reads as standard, the join on
+site and charging point, power and opening hours, envelope checks, rejected records), the DATEX II
+source against a local gzip server (table reuse and refresh, a failed or incomplete table kept out,
+an incomplete status publication, the client-name header), routing by format,
 the HTTP source against a local server (pagination, 304, 429 on the first page and mid-feed, 403
 mid-feed, caps including cached pages, a bounded ETag cache, timeouts, other-origin and invalid next
 links), one archive contract run against both the in-memory fakes and the file adapters (torn-line

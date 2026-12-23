@@ -59,7 +59,7 @@ Source dependencies point inward only:
 | [charger-health](modules/charger-health/README.md) | **Core** | M1 ✔ (uptime); M2 (status truth, power quality) | `StationHealth` (ports per station) | `charger-events.v1` → uptime projection; `signals.v1` planned |
 | diagnostics | **Core** | M2 | `FailureCase` | attempts, charger events, `signals.v1` → `failures.v1` (who failed: car, charger, power or service) |
 | compliance | Supporting | M2 | `OutageRecord` | sessions, failures, status time, uptime → region rule packs: UK regulation 7, US NEVI, EU AFIR data |
-| [open-data-ingestion](modules/open-data-ingestion/README.md) | Anti-corruption layer | M2: UK collection ✔, `status-observations.v1` ✔; DATEX II next | `FeedSnapshot` (per feed) | UK OCPI 2.2.1 open status data → raw archive and poll log (ADR 0014) → `status-observations.v1`, relayed from the log (ADR 0016) |
+| [open-data-ingestion](modules/open-data-ingestion/README.md) | Anti-corruption layer | M2: UK collection ✔, `status-observations.v1` ✔, EU DATEX II ✔ | `FeedSnapshot` (per feed) | UK OCPI 2.2.1 and EU DATEX II 3.7 (AFIR, ADR 0017) open status data → raw archive and poll log (ADR 0014) → `status-observations.v1`, relayed from the log (ADR 0016) |
 | payment-assurance | **Core** | M2 | `PaymentCase` (per attempt) | attempts, sessions, payment provider events → `payment-findings.v1` (who pays) |
 | recovery | Supporting | Later (M3) | `WorkOrder` (Temporal process manager) | failures, signals → `work-orders.v1` |
 | charger-identity | Supporting | Later (M4) | `ChargerCredential` | connection metadata → `security-events.v1` |

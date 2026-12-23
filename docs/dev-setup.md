@@ -96,7 +96,7 @@ it detected. Measured resource use is in [capacity.md](capacity.md).
 | `make verify` | Lint, architecture rules, contract compatibility, typecheck, unit and property tests (what CI runs first) |
 | `make test-int` | Integration tests against real Postgres (Testcontainers) |
 | `make top` | `docker stats` for this project's containers |
-| `docker volume create csp-open-data && docker compose --profile open-data up -d open-data-collector` | Start collecting real UK open data (ADR 0014). While the core stack runs, it also publishes the facts to Kafka as `status-observations.v1`, catching up from its log whenever Kafka returns (ADR 0016). Metrics at http://localhost:10040/metrics; logs with `docker compose logs -f open-data-collector`. Stop: `docker compose stop open-data-collector`. The data lives in the external volume `csp-open-data`, which no compose or make command removes |
+| `docker volume create csp-open-data && docker compose --profile open-data up -d open-data-collector` | Start collecting real UK and EU open data (ADR 0014, ADR 0017). While the core stack runs, it also publishes the facts to Kafka as `status-observations.v1`, catching up from its log whenever Kafka returns (ADR 0016). Metrics at http://localhost:10040/metrics; logs with `docker compose logs -f open-data-collector`. Stop: `docker compose stop open-data-collector`. The data lives in the external volume `csp-open-data`, which no compose or make command removes |
 | `make reset` | **Destructive:** removes containers **and** volumes (Postgres, Kafka, the gateway WAL). Not `csp-open-data`: the collector notices the new topic and publishes its whole log to it again |
 
 Ports, all in this project's block (10000–10999). Every port is published on `127.0.0.1` only, so

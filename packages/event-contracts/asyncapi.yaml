@@ -51,7 +51,9 @@ channels:
     description: |
       Facts the open-data collector derived from real public charge-point status feeds
       (open-data-ingestion): status changes, EVSE descriptions, vanished EVSEs, data-quality issues
-      and one FeedPolled per poll. Relayed from the poll log at least once (ADR 0016): the event id
+      and one FeedPolled per poll. UK feeds publish OCPI 2.2.1; EU feeds publish DATEX II 3.7, whose
+      nine OCPI-equivalent statuses arrive as kind Ocpi and whose other values as Unrecognised
+      (ADR 0017). Relayed from the poll log at least once (ADR 0016): the event id
       <feedId>:<seq> is unique, and seq has no gaps, so consumers drop repeats and notice gaps.
     messages:
       statusObservation:

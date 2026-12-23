@@ -76,7 +76,11 @@ Slice 1 checked the UK points against the regulation text and the guidance on 20
 ([ADR 0014](../adr/0014-open-data-collection.md)). One difference matters: regulation 7(3) counts
 unknown and blocked time as reliable, while the guidance's formula removes unknown, blocked,
 planned and removed time from the denominator. Slice 2 computes both, each labelled with its
-source. The EU points are not yet checked against the texts; that comes with the DATEX II adapter.
+source. The EU points were checked against the texts on 2026-12-22, with the DATEX II adapter
+([ADR 0017](../adr/0017-eu-afir-datex2-source.md)): Article 20 sets data duties (free and
+unrestricted access, national access points, DATEX II from 14 April 2026, dynamic data updated
+within a minute) but no reliability target, so EU feeds get the data-quality measures, not the
+UK formula.
 
 ### 3.2 Design
 - **New bounded context `open-data-ingestion`**, an anti-corruption layer like `ocpp-ingestion`.

@@ -25,9 +25,11 @@ in code. Terms that mean different things in different places are named apart.
 | Outage / excluded outage | compliance (M2) | A downtime interval; excluded only with a permitted category **and** evidence |
 | Evidence | all | The charger-event `seq`s (and, behind them, the raw frames) that justify a decision |
 | Acknowledged frame | gateway | A mirrored record written and fsynced to the WAL (ADR 0007) |
-| Feed | open-data-ingestion | One operator's public open-data endpoint, under a neutral ID (`uk-1`…). Reports never name or rank operators (ADR 0014) |
+| Feed | open-data-ingestion | One public open-data source under a neutral ID: a UK operator's OCPI endpoint (`uk-1`…) or an EU national access point's DATEX II publications (`fi-1`). Reports never name or rank operators (ADR 0014, ADR 0017) |
+| Feed format | open-data-ingestion | How a feed publishes, and so which anti-corruption layer reads it: OCPI 2.2.1 Locations, or DATEX II 3.7 with the AFIR profile (a status publication and a table publication, joined on site and charging point) |
+| Reused document | open-data-ingestion | A slow-changing document a poll didn't request but used, read by an earlier poll (the DATEX II table, read hourly). The log lists it, marked reused, so every fact can be traced to the bodies it came from |
 | Poll | open-data-ingestion | One read of every page of a feed: complete, partial (stopped early) or failed |
-| Published status | open-data-ingestion | The status a feed gives an EVSE. OCPI 2.2.1 values are read exactly; anything else is kept as *unrecognised* with its raw text |
+| Published status | open-data-ingestion | The status a feed gives an EVSE, in OCPI's nine words. OCPI values are read exactly, and DATEX II's camel-case nine map one to one; anything else, including DATEX II's other five values, is kept as *unrecognised* with its raw text |
 | Status observation | open-data-ingestion | A published status that changed, or was seen for the first time, with the feed's own timestamp |
 | Data-quality issue | open-data-ingestion | A way a feed breaks its own rules: a non-OCPI status or envelope; a missing, unreadable or future timestamp; a status change without a new timestamp; a duplicate EVSE; an unreadable record |
 | Freshness | open-data-ingestion | How old a feed's own EVSE timestamps were when it was read |

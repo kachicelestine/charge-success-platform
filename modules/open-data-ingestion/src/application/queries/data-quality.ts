@@ -83,7 +83,11 @@ export type FeedDataQuality = {
     readonly withoutTimestamp: number | null;
     readonly olderThanADay: number | null;
   };
-  /** Every poll from `attemptsFrom` (default: the window's start) to its end, oldest first. */
+  /**
+   * Every poll from `attemptsFrom` (default: the window's start) to its end, oldest first. The last
+   * poll before `attemptsFrom` comes first when the collector was still backing off from it then:
+   * a Retry-After can be longer than any lookback, and that wait is not the collector's downtime.
+   */
   readonly attempts: readonly PollAttempt[];
 };
 
@@ -100,7 +104,7 @@ const mean = (xs: readonly number[]): number | null =>
  * Pure: one feed's data quality over a window, from its facts in `seq` order. Facts outside the
  * window are skipped, so the whole log can be passed in. `attemptsFrom` reaches back before the
  * window for attempts only: whether the window's first minutes were observed depends on polls made
- * just before it.
+ * just before it, and on a backoff still running from an earlier one.
  */
 export const summariseDataQuality = (
   feedId: string,
@@ -125,6 +129,8 @@ export const summariseDataQuality = (
   const issues: Partial<Record<DataQualityIssue['kind'], number>> = {};
   const withIssues = new Set<string>();
   const attempts: PollAttempt[] = [];
+  /** The latest poll before `attemptsFrom`: only its wait can reach past it, the next poll ends any other. */
+  let lastBefore: PollAttempt | null = null;
   const ages: number[] = [];
   const without: number[] = [];
   const older: number[] = [];
@@ -141,16 +147,16 @@ export const summariseDataQuality = (
       failuresInARow =
         e.outcome === 'Complete' ? 0 : e.unreached === true ? failuresInARow : failuresInARow + 1;
       rowNotOnlyOurs = failuresInARow > 0 && (rowNotOnlyOurs || cause === 'Refused' || cause === 'Uncertain');
-      if (e.polledAt >= attemptsFrom) {
-        const backoffUntil =
-          failuresInARow > 0 && rowNotOnlyOurs && options.intervalMs !== undefined
-            ? ((e.polledAt +
-                e.durationMs +
-                // The largest delay jitter can give: the schedule's random draw is below 1.
-                nextPollDelayMs(options.intervalMs, failuresInARow, e.retryAfterMs, 1, schedule)) as Instant)
-            : null;
-        attempts.push({ at: e.polledAt, outcome: e.outcome, cause, backoffUntil });
-      }
+      const backoffUntil =
+        failuresInARow > 0 && rowNotOnlyOurs && options.intervalMs !== undefined
+          ? ((e.polledAt +
+              e.durationMs +
+              // The largest delay jitter can give: the schedule's random draw is below 1.
+              nextPollDelayMs(options.intervalMs, failuresInARow, e.retryAfterMs, 1, schedule)) as Instant)
+          : null;
+      const attempt: PollAttempt = { at: e.polledAt, outcome: e.outcome, cause, backoffUntil };
+      if (e.polledAt >= attemptsFrom) attempts.push(attempt);
+      else lastBefore = attempt;
     }
     if (e.polledAt < window.from) continue;
     switch (e.type) {
@@ -184,6 +190,8 @@ export const summariseDataQuality = (
         break;
     }
   }
+  if (lastBefore?.backoffUntil != null && lastBefore.backoffUntil > attemptsFrom)
+    attempts.unshift(lastBefore);
   return {
     feedId,
     window,

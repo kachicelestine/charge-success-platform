@@ -154,6 +154,45 @@ describe('summariseDataQuality', () => {
     ).toBeNull();
   });
 
+  it('carries in a backoff still running at the lookback cutoff, however long the Retry-After', () => {
+    // Refused at 00:00 with a six-hour Retry-After; the report looks back to 01:30 for a 02:00 window.
+    const facts = factsOf([
+      poll(T0 - 120 * MIN, complete([report('A', 'AVAILABLE')])),
+      { ...poll(T0 - 120 * MIN + 5 * MIN, failed('RateLimited: HTTP 429')), retryAfterMs: 6 * 60 * MIN },
+      poll(T0 + 241 * MIN, complete([report('A', 'AVAILABLE')])),
+    ]);
+    const window = { from: at(T0), to: at(T0 + 300 * MIN) };
+    const s = summariseDataQuality(FEED, facts, window, {
+      attemptsFrom: at(T0 - 30 * MIN),
+      intervalMs: 5 * MIN,
+    });
+    expect(
+      s.attempts.map((a) => [
+        (a.at - T0) / MIN,
+        a.cause,
+        a.backoffUntil === null ? null : (a.backoffUntil - T0) / MIN,
+      ]),
+    ).toEqual([
+      [-115, 'Refused', -115 + 360 + 1 / 60],
+      [241, 'Ok', null],
+    ]);
+    // Counts stay inside the window: the refusal is before it.
+    expect(s.polls.failed).toBe(0);
+    // A wait that ended before the cutoff, or a poll that wasn't backing off, is not carried in.
+    const short = factsOf([
+      poll(T0 - 120 * MIN, complete([report('A', 'AVAILABLE')])),
+      poll(T0 - 115 * MIN, failed('Http: HTTP 503')),
+      poll(T0 + 241 * MIN, complete([report('A', 'AVAILABLE')])),
+    ]);
+    expect(
+      summariseDataQuality(FEED, short, window, { attemptsFrom: at(T0 - 30 * MIN), intervalMs: 5 * MIN })
+        .attempts,
+    ).toHaveLength(1);
+    expect(
+      summariseDataQuality(FEED, facts, window, { attemptsFrom: at(T0 - 30 * MIN) }).attempts,
+    ).toHaveLength(1);
+  });
+
   it('a backoff after only our own network failures is ours: no backoff is stated', () => {
     // A collector from before ADR 0018 counted DNS failures and backed off on them.
     const facts = factsOf([

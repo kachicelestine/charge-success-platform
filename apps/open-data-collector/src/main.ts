@@ -6,6 +6,7 @@
  * With KAFKA_BROKERS set, the facts are then published as status-observations.v1, relayed from the
  * log: a broker that is down delays publishing, never collection.
  */
+import { TOPIC_RETENTION_MS } from '@csp/event-contracts';
 import {
   createDatexFeedSource,
   createFeedPoller,
@@ -107,8 +108,11 @@ const topicSpec = {
   topic: STATUS_OBSERVATIONS_TOPIC,
   partitions: cfg.kafkaPartitions,
   replicationFactor: cfg.kafkaReplicationFactor,
-  // The same settings the pipeline uses for every topic, whichever of the two creates it.
-  config: { 'retention.ms': String(30 * 24 * 3_600_000), 'min.insync.replicas': '1' },
+  // The same settings the pipeline uses, whichever of the two creates it.
+  config: {
+    'retention.ms': String(TOPIC_RETENTION_MS[STATUS_OBSERVATIONS_TOPIC]),
+    'min.insync.replicas': '1',
+  },
 };
 const publisher = createKafkaObservationPublisher({
   producer: producerOnce,

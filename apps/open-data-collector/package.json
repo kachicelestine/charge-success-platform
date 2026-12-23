@@ -10,6 +10,7 @@
     "test": "vitest run --config ../../vitest.shared.ts"
   },
   "dependencies": {
+    "@csp/event-contracts": "workspace:*",
     "@csp/open-data-ingestion": "workspace:*",
     "@csp/platform": "workspace:*",
     "@csp/shared-kernel": "workspace:*"

@@ -1,6 +1,6 @@
 # 0016 · Publishing open-data facts: the poll log is the outbox
 
-- Status: Accepted · 2026-12-22
+- Status: Accepted · 2026-12-22 · decision 6 (retention) amended by [ADR 0019](0019-status-observations-kept-forever.md)
 - Context: [ADR 0014](0014-open-data-collection.md) decision 7; [ADR 0006](0006-exactly-once-effect.md) (the outbox for the charger topics); [design doc 0002](../design/0002-m2-why-charging-fails.md) §3
 
 ## Context

@@ -15,6 +15,22 @@ export const TOPICS = {
 } as const satisfies Record<string, JsonSchema>;
 
 export type Topic = keyof typeof TOPICS;
+
+const DAY_MS = 24 * 3_600_000;
+
+/**
+ * How long each topic keeps its records, in ms (-1: forever). Whichever deployable creates a topic
+ * uses this, so the setting doesn't depend on who starts first. `status-observations.v1` is kept
+ * forever (ADR 0019): its consumer only hears about changes, so one that starts late needs every
+ * fact from seq 1, and the topic grows by about 10 MB a day.
+ */
+export const TOPIC_RETENTION_MS = {
+  'ocpp.frames.v1': 30 * DAY_MS,
+  'charger-events.v1': 30 * DAY_MS,
+  'attempts.v1': 30 * DAY_MS,
+  'sessions.v1': 30 * DAY_MS,
+  'status-observations.v1': -1,
+} as const satisfies Record<Topic, number>;
 export type { JsonSchema } from './builders.ts';
 export { CHARGER_EVENT_TYPES } from './charger-events.v1.ts';
 export { DATA_QUALITY_ISSUE_KINDS, OCPI_EVSE_STATUSES } from './status-observations.v1.ts';

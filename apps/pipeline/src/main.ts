@@ -26,7 +26,7 @@ import {
   DEFAULT_POLICIES,
   PostgresChargingStore,
 } from '@csp/charging-sessions';
-import { createContractValidator, TOPICS, type Topic } from '@csp/event-contracts';
+import { createContractValidator, TOPIC_RETENTION_MS, TOPICS, type Topic } from '@csp/event-contracts';
 import {
   createFramesBatchHandler,
   DEFAULT_INGESTION_POLICY,
@@ -80,7 +80,7 @@ await kafka.ensureTopics(
     topic,
     partitions: cfg.partitions,
     replicationFactor: cfg.replicationFactor,
-    config: { 'retention.ms': String(30 * 24 * 3_600_000), 'min.insync.replicas': '1' },
+    config: { 'retention.ms': String(TOPIC_RETENTION_MS[topic]), 'min.insync.replicas': '1' },
   })),
 );
 const producer = await kafka.producer();

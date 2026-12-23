@@ -4,6 +4,7 @@ export {
   DATA_QUALITY_ISSUE_KINDS,
   type JsonSchema,
   OCPI_EVSE_STATUSES,
+  TOPIC_RETENTION_MS,
   TOPICS,
   type Topic,
 } from './schemas/index.ts';

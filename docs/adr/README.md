@@ -19,3 +19,4 @@ Numbers 0012, 0013 and 0015 are reserved for M2 decisions not yet taken (design 
 | [0014](0014-open-data-collection.md) | Open-data collection: real UK feeds, archive first (the M2 open-data gate passed) | Accepted |
 | [0016](0016-poll-log-as-outbox.md) | Publishing open-data facts: the poll log is the outbox | Accepted |
 | [0017](0017-eu-afir-datex2-source.md) | EU AFIR data: DATEX II from a national access point | Accepted |
+| [0019](0019-status-observations-kept-forever.md) | `status-observations.v1` is kept forever (amends 0016) | Accepted |

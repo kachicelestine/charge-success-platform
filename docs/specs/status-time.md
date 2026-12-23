@@ -30,7 +30,8 @@ observed time + unobserved time = published time. A property test checks this.
 1. **Facts in order, each once.** Facts are applied in the feed's `seq` order. One already applied
    changes nothing, so redelivery is harmless. A jump in `seq` means facts were lost upstream: it is
    counted (`gaps`), shown with every result, and counted in the pipeline's
-   `status_observation_gaps_total` metric. It is never silently bridged.
+   `status_observation_gaps_total` metric. It is never silently bridged. The topic keeps every fact
+   (ADR 0019), so a consumer that starts late still begins at seq 1.
 2. **Published from first sight until withdrawn.** An EVSE is published from the poll that first
    shows it until a complete poll leaves it out (`EvseVanished`). It can come back later; its time
    restarts then.
@@ -100,5 +101,6 @@ checks this case.
 ## 5. Changing the rules
 
 A new rule means a new version (`status-time@v2`) and a rebuild: a timeline built with one version
-refuses facts under another, so two versions never mix. Rebuild from the collector's poll log, which
-keeps every fact; `status-observations.v1` keeps 30 days.
+refuses facts under another, so two versions never mix. To rebuild, read `status-observations.v1`
+from the beginning under a new consumer group. The topic keeps every fact (ADR 0019), and the
+collector's poll log, from which the topic itself can be refilled, stays the record (ADR 0016).

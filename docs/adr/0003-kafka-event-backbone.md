@@ -1,6 +1,6 @@
 # 0003 · Kafka (KRaft) as the event backbone, keyed by charger
 
-- Status: Accepted · 2026-12-22
+- Status: Accepted · 2026-12-22 · retention of `status-observations.v1` amended by [ADR 0019](0019-status-observations-kept-forever.md)
 
 ## Context
 

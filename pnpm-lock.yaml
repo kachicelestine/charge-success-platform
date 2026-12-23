@@ -343,6 +343,9 @@ importers:
 
   apps/open-data-collector:
     dependencies:
+      '@csp/event-contracts':
+        specifier: workspace:*
+        version: link:../../packages/event-contracts
       '@csp/open-data-ingestion':
         specifier: workspace:*
         version: link:../../modules/open-data-ingestion

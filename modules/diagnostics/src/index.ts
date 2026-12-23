@@ -12,6 +12,8 @@ export {
   toIntegrationEvents,
 } from './adapters/outbound/contract-mapper.ts';
 export { InMemoryDiagnosisStore } from './adapters/outbound/in-memory-diagnosis-store.ts';
+export { DIAGNOSTICS_MIGRATIONS, DIAGNOSTICS_SCHEMA } from './adapters/outbound/postgres/migrations.ts';
+export { PostgresDiagnosisStore } from './adapters/outbound/postgres/postgres-diagnosis-store.ts';
 export { type Diagnose, diagnose, flushAll } from './application/commands/diagnose.ts';
 export type {
   DiagnosisReadModel,

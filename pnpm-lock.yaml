@@ -530,10 +530,16 @@ importers:
       '@csp/event-contracts':
         specifier: workspace:*
         version: link:../../packages/event-contracts
+      '@csp/platform':
+        specifier: workspace:*
+        version: link:../../packages/platform
       '@csp/shared-kernel':
         specifier: workspace:*
         version: link:../../packages/shared-kernel
     devDependencies:
+      '@csp/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
       fast-check:
         specifier: 'catalog:'
         version: 5.0.1

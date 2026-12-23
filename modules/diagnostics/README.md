@@ -42,10 +42,24 @@ ADR 0020 (failure cases inside a per-station aggregate).
 
 | Port | Kind | Adapters |
 |---|---|---|
-| `DiagnosisUnitOfWork` / `DiagnosisTransaction` | outbound | `InMemoryDiagnosisStore` (Postgres: slice 4b) |
+| `DiagnosisUnitOfWork` / `DiagnosisTransaction` | outbound | `PostgresDiagnosisStore` (the pipeline); `InMemoryDiagnosisStore` (the offline pipeline, tests). One contract suite runs against both |
 | `DiagnosisReadModel` | outbound (query) | the same store; the latest revision of each failure |
-| `diagnose`, `flushAll` | command | `createDiagnosisChargerEventsHandler`, `createDiagnosisAttemptsHandler` (offline pipeline; Kafka in 4b) |
+| `diagnose`, `flushAll` | command | `createDiagnosisChargerEventsHandler`, `createDiagnosisAttemptsHandler`: Kafka batches in the pipeline, the same handlers offline. `flushAll` is offline only |
 | `diagnosisQueries` | query | the accuracy CLI; the API later |
+
+## Storage (schema `diagnostics`)
+
+| Table | Holds |
+|---|---|
+| `station_diagnosis` | One row per station: the aggregate as JSON, with an optimistic `version` (ADR 0009) |
+| `failures` | The read model: the latest revision of each failure. A projection only replaces a lower revision, so a redelivered batch can't roll an answer back. Checks: Unknown if and only if a reason; an MREC code or the reason none applies, never both; evidence never empty |
+| `outbox` | `failures.v1` events, written in the same transaction as the aggregate |
+
+**Kafka.** One consumer group, `csp-diagnostics`, reads both input topics with the range assignor,
+so a station's partition on `charger-events.v1` and on `attempts.v1` goes to the same consumer
+(ADR 0020). The pipeline refuses to start if the two topics' partition counts differ, because range
+assignment only lines partitions up when the counts match. If they ever drift, optimistic
+concurrency turns the second writer into a retry, not a lost update.
 
 ## Invariants (StationDiagnosis, ADR 0020)
 
@@ -67,6 +81,10 @@ ADR 0020 (failure cases inside a per-station aggregate).
 43 policy examples, one per rule and precedence edge · 19 aggregate specs and properties: the final
 answers don't depend on how the topics interleave (late facts included, some past the retention), and each failed attempt
 gets one case with gapless revisions · use-case tests (outbox validated against `failures.v1`,
-replay, flush, concurrency conflict) · inbound adapter tests · a mixed-faults run end to end, graded
+replay, flush, concurrency conflict) · inbound adapter tests · one store contract suite, run against
+the in-memory store and real Postgres (Testcontainers): stale saves, two overlapping saves at
+one version (exactly one wins), rollback of aggregate, outbox and
+projection together, a projection replaced only by a later revision, and answers equal to the
+in-memory oracle under reclassification and redelivery · a mixed-faults run end to end, graded
 against the hidden labels · 39 hand mutations: 37 killed, 2 equivalent, and 8 reverts of review fixes,
 all killed (fault-attribution spec §10).

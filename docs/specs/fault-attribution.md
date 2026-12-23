@@ -1,0 +1,213 @@
+# Attribution spec: who failed
+
+- Status: **v1, in force** · 2026-12-23
+- Policy: `attribution/v1`
+- Code: [`attribution-policy.ts`](../../modules/diagnostics/src/domain/attribution-policy.ts) (the
+  rules), [`station-diagnosis.ts`](../../modules/diagnostics/src/domain/station-diagnosis.ts) (the
+  window, classification timing, reclassification, retention),
+  [`mrec.ts`](../../modules/diagnostics/src/domain/mrec.ts) (fault codes)
+- Owner: `diagnostics` (core domain)
+- Design: [design doc 0002](../design/0002-m2-why-charging-fails.md) §4.2 · decisions: ADR 0012
+  (rules, not a model), ADR 0020 (the per-station aggregate) · codes:
+  [MREC mapping spec](mrec-mapping.md)
+
+This document is the contract for what "who failed" means in `failures.v1`, the API and the case
+study. Code that disagrees with it is a bug. Changing a rule means a new policy version and a new
+revision of this document: every failure case records the `policyVersion` that decided it.
+
+## 1. The answer
+
+Each failed attempt (an `AttemptFailed` on `attempts.v1`) gets one **failure case**:
+
+| Field | Meaning |
+|---|---|
+| `domain` | `Vehicle`, `Charger`, `Power` or `Service`: who the failure belongs to. Or `Unknown` |
+| `unknownReason` | Set exactly when `domain` is Unknown: why the evidence names no single side (§5) |
+| `confidence` | `direct`: the attempt's own evidence names the cause. `none`: Unknown. `pattern` (inferred across attempts) is reserved; v1 never gives it |
+| `mrec` | A ChargeX MREC code, or none with the reason: `NoCodeForCause`, `CodeNotInMrec` or `NoFaultReported` |
+| `rule` | The rule that decided, for example `power.stop-reason` |
+| `nextAction` | What an operator should do next (§6) |
+| `evidence` | The attempt's own charger-event seqs plus the facts the rule used. Never empty |
+| `policyVersion`, `revision` | `attribution/v1`; 1, then one more per reclassification (§4) |
+
+**Errors are not symmetric.** Blaming the car hides a broken charger, and blaming the charger sends
+a wasted truck. v1 answers Unknown whenever the attempt's direct evidence doesn't name one side.
+It never picks the more likely side.
+
+## 2. The evidence an attempt sees (its window)
+
+Facts are canonical charger events, in `diagnostics`' own words (`fact.ts`): statuses with their
+fault and suspension detail, problems the charger reported, boots, transaction starts, charging
+states, transaction ends and accepted operator commands.
+
+An attempt's window starts at the attempt's start and holds:
+
+| Facts | Until |
+|---|---|
+| Its own transactions' (a transaction started on its EVSE inside the attempt) | Two minutes after the decision (`postDecisionMs`). A charger that loses power sends the stop reason after it restarts |
+| Its EVSE's and the whole station's other facts | The first `Available` status on its EVSE at or after the decision, so the next driver's facts never leak in. At the latest, two minutes after the decision |
+
+An attempt on EVSE 0 (a card refused before any plug-in) sees only the station's facts.
+
+## 3. The rules, in order
+
+The first rule that matches decides.
+
+| # | When | Domain | `rule` | MREC | Next action |
+|---|---|---|---|---|---|
+| 1 | The card or remote start was refused (`AuthorizationRejected`, `RemoteStartRejected`) | Service | `service.authorization-refused` | none: `NoCodeForCause` | `CheckAuthorization` |
+| 2 | Authorization went unanswered or errored (`AuthorizationTimeout`, `AuthorizationError`) | Service | `service.authorization-unanswered` | none: `NoCodeForCause` | `CheckAuthorization` |
+| 3 | The window's facts were pruned before the attempt arrived | Unknown: `EvidenceExpired` | `unknown.evidence-expired` | none | `WatchForRepeats` |
+| 4 | A transaction stopped with `PowerLoss` | Power | `power.stop-reason` | CX015 | `CheckSiteSupply` |
+| 5 | A fault code that blames the power (`UnderVoltage`, `OverVoltage`, CX005, CX006, CX015) | Power | `power.fault-code` | the first such code | `CheckSiteSupply` |
+| 6 | A transaction stopped with `PowerQuality` | Power | `power.stop-reason` | none: `NoCodeForCause` | `CheckSiteSupply` |
+| 7 | The operator restarted or disabled the station: stop reason `HardReset`, `SoftReset` or `ImmediateReset`; boot reason `RemoteReset`, `ScheduledReset` or `FirmwareUpdate`; an accepted `Reset` or `ChangeAvailability` | Service | `service.operator-command` | none: `NoCodeForCause` | `ReviewOperatorCommand` |
+| 8 | A fault code that blames the charger (for example `ConnectorLockFailure`, `HighTemperature`, `PowerSwitchFailure`) | Charger | `charger.fault-code` | the first such code, or `CodeNotInMrec` | `RemoteResetThenTechnician` |
+| 9 | A restart the charger caused (stop reason `Reboot`, boot reason `Watchdog`) | Charger | `charger.restart` | none: `NoCodeForCause` | `WatchForRepeats` |
+| 9a | … but the station also booted with `PowerUp` | Unknown: `ConflictingEvidence` | `unknown.conflicting-evidence` | none | `WatchForRepeats` |
+| 10 | A fault code the policy doesn't know | Unknown: `UnrecognisedFaultCode` | `unknown.fault-code` | none: `CodeNotInMrec` | `WatchForRepeats` |
+| 10a | A known fault code that blames no single side (`GroundFailure`, `EmergencyStop`, `WeakSignal`…) | Unknown: `FaultCodeEitherSide` | `unknown.fault-code` | its code | `WatchForRepeats` |
+| 11 | The charger held energy back (`SuspendedEVSE`) and the car also did (`SuspendedEV` or stop reason `StoppedByEV`) | Unknown: `ConflictingEvidence` | `unknown.conflicting-evidence` | none | `WatchForRepeats` |
+| 11a | The charger held energy back (`SuspendedEVSE`), nothing else | Charger | `charger.suspended-evse` | none: `NoFaultReported` | `RemoteReset` |
+| 11b | The car stopped the transaction (`StoppedByEV`) | Vehicle | `vehicle.stopped-by-ev` | none: `NoCodeForCause` | `NoChargerAction` |
+| 11c | The car held energy back (`SuspendedEV`) | Vehicle | `vehicle.suspended-ev` | none: `NoCodeForCause` | `NoChargerAction` |
+| 12 | Nothing names a side | Unknown, with the reason the failure suggests (§5) | `unknown.no-cause` | none: `NoFaultReported` | `WatchForRepeats` |
+
+A fault code is a 2.0.1 problem the charger reported (not cleared, and either the `Problem`
+variable or a tech code), or a 1.6 status `errorCode` other than `NoError`. An MREC code in the
+vendor or tech code wins over the OCPP code, because it is the more specific of the two. When
+several faults match, the first the charger reported (lowest seq) names the code.
+
+### Why this order
+
+- **Authorization first.** Rules 1 and 2 come from the attempt's own failure reason, which
+  `charging-sessions` decided from the CSMS's answer (or its silence). No charger fact can overturn
+  it.
+- **Evidence too old before any evidence rule.** An answer from a partial window would look
+  certain and be wrong.
+- **Power before everything else that reads facts.** A supply problem makes chargers and cars
+  misbehave too. A charger that browns out may also report an internal error, but the cause is
+  upstream.
+- **Operator commands before charger faults.** A commanded reset stops the transaction with a
+  reason that looks like a crash. The operator decided, so the failure is Service.
+- **A restart with a `PowerUp` boot is a conflict.** `Reboot` blames the charger and `PowerUp`
+  hints at a supply cut; v1 doesn't choose.
+- **Fault codes before suspension.** A code is the charger's own diagnosis. Suspension says only
+  who held energy back.
+
+## 4. When a case is classified, and reclassification
+
+- A case is classified once its window is complete: when the station's charger-event time passes
+  its decision plus two minutes. A flush (the end of an offline run) classifies whatever is pending
+  with the facts at hand.
+- A late fact (for example an offline-queued stop reason) inside a classified case's window
+  re-runs the rules. If the answer changes, the case gets a new revision and a
+  `FailureReclassified` event with the previous domain, rule and revision. If the answer is the
+  same, nothing is emitted. History is never overwritten.
+- The answer depends on which facts are in the window, not on the order the two topics arrived
+  in. A property test plays the same station through random interleavings of `charger-events.v1`
+  and `attempts.v1`, with late facts, and checks that the final answers agree.
+
+**Retention.** Facts and classified cases are kept for 6 hours (`retentionMs`) behind the slower
+of the two topics, so a consumer catching up on one topic never prunes what the other still needs.
+A hard cap of 7 days (`maxRetentionMs`) behind the charger's own events applies when attempts stop
+arriving. An attempt that arrives after its window was pruned is Unknown with `EvidenceExpired`
+(rule 3), never guessed. The 7-day cap was set after a quiet charger's 500-event batch was found to
+span 3.2 days.
+
+## 5. Unknown reasons
+
+| Reason | When |
+|---|---|
+| `EitherSideCanStop` | The session stopped early (`StoppedBeforeThreshold`) and nothing says who stopped it: an unplug or a dropped link can be either side |
+| `NoTransactionNoCause` | Plugged in, no transaction, nothing says why: a stalled car and a frozen screen look alike |
+| `NoSuspensionDetail` | No energy flowed (`NoEnergyDelivered`) and nothing says who held it back: no suspended status or charging state |
+| `FaultWithoutCode` | The connector faulted without a code |
+| `RebootWithoutReason` | The station restarted and nothing says why |
+| `UnrecognisedFaultCode` | A fault code the policy doesn't know |
+| `FaultCodeEitherSide` | A known code that blames no single side |
+| `ConflictingEvidence` | The evidence names two sides (rules 9a and 11) |
+| `DecisionWindowExpired` | The attempt stayed open past the success policy's decision window |
+| `EvidenceExpired` | The window's facts were pruned before the attempt arrived |
+| `NoRuleMatched` | A failure reason v1 doesn't know |
+
+## 6. Next actions
+
+| Action | Meaning |
+|---|---|
+| `CheckAuthorization` | Check the authorization service, roaming partner or token list. Not the charger |
+| `CheckSiteSupply` | Check the site's supply or power design. Not a truck roll to the charger |
+| `RemoteReset` | Try a remote reset first |
+| `RemoteResetThenTechnician` | Remote reset; if the fault repeats, send a technician with the fault code |
+| `ReviewOperatorCommand` | An operator command caused it: review whether it was planned |
+| `NoChargerAction` | The car's side. Nothing to fix on the charger; it may count towards an excluded outage |
+| `WatchForRepeats` | No single cause. Act if it repeats (pattern rules come later) |
+
+`failures.v1` consumers must treat an action they don't know as `WatchForRepeats`. The list is
+extensible.
+
+## 7. What v1 doesn't do
+
+- **No pattern rules.** Every EVSE at a site failing in the same minute, or derating that tracks
+  back-to-back sessions (a depleting on-site battery), needs `charger-health`'s power signals on
+  `signals.v1`. That's slice 4b; `confidence: pattern` is reserved for it.
+- **No meter values.** Voltage and power readings aren't read. The simulator's undervoltage is
+  decided by its fault code, not by its 196 V reading.
+- **No trigger reasons.** `charger-events.v1` doesn't carry 2.0.1 `triggerReason`. No v1 rule
+  needs it: `EVCommunicationLost` can be either side, so it would answer Unknown anyway.
+- **A `SuspendedEVSE` may not be the charger's fault.** A site power cap or a smart-charging limit
+  from the CSMS also suspends at the charger. v1 can't see charging profiles, so it blames the
+  charger (rule 11a) and recommends a remote reset. This is the rule most likely to be wrong on
+  real chargers. Reading `SetChargingProfile` and site limits is future work; until then the rule
+  stays `direct` only because the charger said it held energy back.
+- **The CX001 domain is unverified.** The [MREC mapping spec](mrec-mapping.md) records the codes
+  still to check against INL's published table.
+
+## 8. Honesty: the simulator and the rules share an author
+
+The simulator emits the stop reasons, states and codes these rules read, so accuracy on the
+simulator checks consistency, not real-world accuracy. The guards
+([ground-truth spec](ground-truth.md)):
+- Labels live where the pipeline can't import them (`no-peeking-at-ground-truth`).
+- Evidence twins make Unknown the only right answer for some faults, and a test proves the twins
+  are identical on the wire.
+- **No rule keys on incidental amounts.** v1 reads reasons, codes and states only: no energy, power,
+  duration or time-of-day threshold. Twins share their amounts anyway, and a rule that used them
+  would be a defect.
+- The outside check is a real charger stack: EVerest behind the gateway (slice 6).
+
+## 9. Measured (simulated data, offline)
+
+`make accuracy` (mixed-faults, seed 20) and `make accuracy SCENARIO=baseline` (seed 42), 40 chargers
+over 14 days each, half on each protocol version:
+
+| | Failed attempts | Right answer | Precision, every domain | Recall: Vehicle · Charger · Power · Service | Unknown | Power blamed on the charger |
+|---|---|---|---|---|---|---|
+| `mixed-faults` | 1,475 | 1,475 (100%) | 100% | 84.3% · 92.3% · 100% · 100% | 5.2% (the twins' floor) | 0% |
+| `baseline` | 978 | 978 (100%) | 100% | 16.6% · 100% · n/a · 100% | 28.2% (the twins' floor) | n/a |
+
+- **Targets** (design doc 0002 §7, criterion 4, set before measuring) are met on mixed-faults.
+  Baseline's 28% Unknown is its evidence floor: its failure mix leans on plug-and-leave and early
+  stops, whose twins no rule can place. The CLI reports targets there without enforcing them.
+- **Recall below 100% is the twins.** Every Vehicle and Charger failure answered Unknown is a twin.
+- **No reclassifications** in either run: the offline relay delivers each batch's facts before the
+  attempts it decided, and the two-minute post-decision window covers the stop reason sent after a
+  power-cut reboot.
+
+## 10. How this was checked
+
+- 41 policy examples (each rule, each precedence edge, the order of facts not mattering), 15
+  aggregate specs and properties, use-case and adapter tests, and the mixed-faults run end to end
+  through the real bounded contexts, graded against the hidden labels.
+- **Mutation check by hand** (Stryker comes in slice 5): 39 mutations of the policy, the aggregate
+  and the MREC table. The first pass killed 30. Six survivors were real gaps and got a test each:
+  - a commanded `HardReset` stop;
+  - which of several faults names the code;
+  - an `Available` before the decision closing the window early;
+  - a transaction's stop reason after the window;
+  - an attempt repeated under a new seq after it was classified;
+  - an attempt that started before the prune horizon but was decided after it.
+
+  All six are now killed. The other three are equivalent: they change only performance or a tie
+  that can't occur. One more gap, a 2.0.1 problem without a tech code, was found by reading the
+  inbound mapper and got a test.

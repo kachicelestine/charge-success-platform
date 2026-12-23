@@ -99,6 +99,11 @@ jobs:
       - run: docker compose up --detach --build --wait
       - name: The dashboard serves the seeded fleet
         run: curl --fail --silent --show-error http://localhost:10030/ | grep -q 'SIM-001'
+      # The seed service's output is the verification report: completeness, live equals replay attempt
+      # by attempt and failure by failure, and fidelity. Printed on every run, not only on failure.
+      - name: The verification report
+        if: always()
+        run: docker compose logs --no-color --no-log-prefix seed
       - name: Service logs on failure
         if: failure()
         run: make logs-once

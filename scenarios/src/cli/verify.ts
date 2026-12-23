@@ -3,11 +3,12 @@
 // Verifies a live run (cli/live.ts) in three steps; see src/evidence-replay.ts for why:
 //   1. completeness   every CALL each charger sent reached the evidence store, exactly once, gap-free
 //   2. equivalence    the evidence replayed through the in-memory domain = what the live API serves,
-//                     attempt by attempt
+//                     attempt by attempt, and = who failed in diagnostics' store, failure by failure
 //   3. fidelity       live vs the faithful (uncompressed) simulation: reported and explained, not gated
 // Exit code 1 when 1 or 2 fails. SIMULATED DATA.
 import { readFileSync } from 'node:fs';
 import type { AttemptView } from '@csp/charging-sessions';
+import type { FailureView } from '@csp/diagnostics';
 import { createDatabase } from '@csp/platform';
 import {
   checkCompleteness,
@@ -58,13 +59,25 @@ type Summary = {
   counts: Record<string, number>;
 };
 
+const db = createDatabase({ url: dbUrl, applicationName: 'csp-verify', max: 2 });
+const ids = manifest.chargers.map((c) => c.chargerId);
+// Diagnostics trails charging-sessions by one topic: wait for its answers to stop changing too.
+const failuresNow = async () => {
+  const { rows } = await db.query<{ n: number; r: number }>(
+    `SELECT count(*)::int AS n, coalesce(sum(revision), 0)::int AS r FROM diagnostics.failures
+     WHERE charger_id = ANY($1::text[])`,
+    [ids],
+  );
+  return `${rows[0]?.n ?? 0}:${rows[0]?.r ?? 0}`;
+};
+
 // ── wait until the stack has settled: the same answer twice, nothing open ──────
 let previous = '';
 let live: Summary | null = null;
 for (let i = 0; i < 60; i++) {
   try {
     live = await get<Summary>(`/v1/fleet/summary?from=${from}&to=${to}`);
-    const now = JSON.stringify(live);
+    const now = JSON.stringify(live) + (await failuresNow());
     if (now === previous && live.counts['open'] === 0) break;
     previous = now;
   } catch (e) {
@@ -82,14 +95,11 @@ console.log(
 );
 
 // ── 1. completeness ────────────────────────────────────────────────────────────
-const db = createDatabase({ url: dbUrl, applicationName: 'csp-verify', max: 2 });
-const ids = manifest.chargers.map((c) => c.chargerId);
 const { rows } = await db.query<EvidenceRow>(
   `SELECT charger_id, connection_id, seq, received_at, kind, direction, raw, detail
      FROM ingestion.frames WHERE charger_id = ANY($1::text[])`,
   [ids],
 );
-await db.close();
 const problems = checkCompleteness(rows, manifest);
 const sent = manifest.chargers.reduce((n, c) => n + c.callsSent, 0);
 console.log(`\n1. Completeness (driver → gateway → WAL → Kafka → evidence store)`);
@@ -150,7 +160,112 @@ console.log(
   `   attempt-by-attempt: ${mismatches.length === 0 ? `${expected.attempts} identical` : `${mismatches.length} differ`}`,
 );
 for (const m of mismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
-const equivalent = mismatches.length === 0 && rowsEq.every(([, e, l]) => e === l);
+
+// Who failed: the answer a consumer acts on must match. Neither side is flushed, so both hold back
+// the attempts whose window the last charger event didn't close. Revision and evidence can
+// legitimately differ when a late fact arrives on a different side of an attempt in the two runs:
+// they are reported, not gated (docs/specs/fault-attribution.md §4).
+type FailureRow = {
+  attempt_id: string;
+  evse_id: number;
+  failure_reason: string;
+  started_at: string;
+  decided_at: string;
+  domain: string;
+  unknown_reason: string | null;
+  confidence: string;
+  mrec_code: string | null;
+  mrec_unmapped_reason: string | null;
+  rule: string;
+  next_action: string;
+  policy_version: string;
+  revision: number;
+  evidence: number[];
+};
+const DAY_MS = 86_400_000;
+const [wideFrom, wideTo] = [
+  new Date(Date.parse(fromIso) - DAY_MS).toISOString(),
+  new Date(Date.parse(toIso) + DAY_MS).toISOString(),
+];
+const { rows: liveFailures } = await db.query<FailureRow>(
+  `SELECT * FROM diagnostics.failures WHERE charger_id = ANY($1::text[])
+     AND started_at >= $2::timestamptz AND started_at < $3::timestamptz`,
+  [ids, wideFrom, wideTo],
+);
+await db.close();
+const idSet = new Set(ids);
+const replayFailures = (
+  await replay.queries.diagnosis.failures({ from: wideFrom, to: wideTo, limit: 10_000_000 })
+).filter((f) => idSet.has(f.chargerId));
+const answerOf = (f: FailureView) =>
+  JSON.stringify([
+    f.attemptId,
+    f.evseId,
+    f.failureReason,
+    f.startedAt,
+    f.decidedAt,
+    f.domain,
+    f.unknownReason,
+    f.confidence,
+    f.mrecCode,
+    f.mrecUnmappedReason,
+    f.rule,
+    f.nextAction,
+    f.policyVersion,
+  ]);
+const liveViews = liveFailures.map(
+  (r): FailureView => ({
+    attemptId: r.attempt_id,
+    chargerId: '',
+    evseId: r.evse_id,
+    failureReason: r.failure_reason,
+    startedAt: r.started_at,
+    decidedAt: r.decided_at,
+    domain: r.domain as FailureView['domain'],
+    unknownReason: r.unknown_reason,
+    confidence: r.confidence as FailureView['confidence'],
+    mrecCode: r.mrec_code,
+    mrecUnmappedReason: r.mrec_unmapped_reason,
+    rule: r.rule,
+    nextAction: r.next_action,
+    policyVersion: r.policy_version,
+    revision: r.revision,
+    evidence: r.evidence,
+  }),
+);
+// Paired by attempt, so each difference reads as one line: what the replay answered, what live did.
+const brief = (f: FailureView | undefined) =>
+  f === undefined ? 'no failure' : [f.domain, f.unknownReason ?? f.mrecCode ?? '-', f.rule].join(' · ');
+const liveById = new Map(liveViews.map((f) => [f.attemptId, f]));
+const replayById = new Map(replayFailures.map((f) => [f.attemptId, f]));
+const failureMismatches: string[] = [];
+for (const id of new Set([...replayById.keys(), ...liveById.keys()])) {
+  const r = replayById.get(id);
+  const l = liveById.get(id);
+  if (r === undefined || l === undefined || answerOf(r) !== answerOf(l))
+    failureMismatches.push(`${id}: replay ${brief(r)} | live ${brief(l)}`);
+}
+failureMismatches.sort();
+const byLive = new Map<string, number>();
+for (const m of failureMismatches) {
+  const live = m.slice(m.indexOf('| live ') + 7);
+  byLive.set(live, (byLive.get(live) ?? 0) + 1);
+}
+const history = (f: FailureView) => JSON.stringify([f.revision, f.evidence]);
+const replayHistory = new Map(replayFailures.map((f) => [f.attemptId, history(f)]));
+const historyDiffers = liveViews.filter((f) => {
+  const h = replayHistory.get(f.attemptId);
+  return h !== undefined && h !== history(f);
+}).length;
+console.log(
+  `   failure-by-failure (who failed): ${failureMismatches.length === 0 ? `${replayFailures.length} identical` : `${failureMismatches.length} differ`}${historyDiffers > 0 ? `; ${historyDiffers} with a different revision or evidence (reported, not gated)` : ''}`,
+);
+for (const m of failureMismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
+if (failureMismatches.length > 10)
+  for (const [live, n] of [...byLive].sort((a, b) => b[1] - a[1]))
+    console.log(`     ${n} answered live as ${live}`);
+const equivalent =
+  mismatches.length === 0 && failureMismatches.length === 0 && rowsEq.every(([, e, l]) => e === l);
 
 // ── 3. fidelity to the uncompressed simulation (informational) ─────────────────
 const faithful = await runOffline(spec);

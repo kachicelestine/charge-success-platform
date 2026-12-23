@@ -1,0 +1,23 @@
+{
+  "name": "@csp/compliance",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Supporting domain: regulatory rule packs — UK regulation 7 reliability and EU AFIR dynamic-data measures from status time.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --config ../../vitest.shared.ts"
+  },
+  "dependencies": {
+    "@csp/shared-kernel": "workspace:*"
+  },
+  "devDependencies": {
+    "@csp/charger-health": "workspace:*",
+    "@csp/event-contracts": "workspace:*",
+    "fast-check": "catalog:",
+    "vitest": "catalog:"
+  }
+}

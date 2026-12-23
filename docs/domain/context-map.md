@@ -14,7 +14,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
  charger-health ── signals.v1 (M2) ──▶ diagnostics (core, M2) ◀───────────────────────────────────┤
  payment events ──[ACL]──▶ payment-assurance (core, M2) ◀─────────────────────────────────────────┘
  diagnostics ── failures.v1 ──▶ compliance, dashboards   payment-assurance ── payment-findings.v1 ──▶ dashboards
- sessions · failures · status time · uptime ──(Conformist)──▶ compliance (M2): UK, NEVI, AFIR packs ── OHS + PL ──▶ reports
+ sessions · failures · status time · uptime ──(Conformist)──▶ compliance: UK, AFIR packs (NEVI, M2) ── OHS + PL ──▶ reports
  Later: recovery (M3, dispatch; consumes failures.v1) · charger-identity (M4, OCPP security profiles)
  Shared Kernel: packages/shared-kernel        Any CSMS: transparent behind the gateway (no model shared)
 ```
@@ -35,7 +35,8 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | payment provider → payment-assurance | **Anti-corruption layer** (inside the module) | provider webhooks, OCPI CDRs | planned (M2) |
 | diagnostics → compliance, dashboards; later recovery | Customer/Supplier | `failures.v1` | planned (M2; recovery M3) |
 | charger-health → diagnostics, compliance | Customer/Supplier | `signals.v1`, `uptime.v1` | planned (M2) |
-| upstream contexts → compliance | Conformist | the topics above, as they are | planned (M2) |
+| charger-health → compliance | Conformist | status time, through `statusTimeQueries` (public API, in process) | implemented: `uk-pcpr-2023-reg7@v1` and `eu-afir-art20-data@v1` (`docs/specs/uk-reliability.md`, `docs/specs/eu-afir-data.md`) |
+| other upstream contexts → compliance | Conformist | the topics above, as they are | planned (M2) |
 | recovery → field-service tools | Anti-corruption layer | their APIs | later (M3) |
 | gateway → any CSMS | Transparent proxy; nothing of the CSMS model enters ours | OCPP-J | implemented |
 
@@ -47,7 +48,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | `charger-events.v1` | chargerId | ocpp-ingestion (outbox) | charging-sessions, charger-health | `charger-events.v1.ts` |
 | `attempts.v1` | chargerId | charging-sessions (outbox) | dashboards; diagnostics, compliance (planned) | `attempts.v1.ts` |
 | `sessions.v1` | chargerId | charging-sessions (outbox) | compliance (planned) | `sessions.v1.ts` |
-| `status-observations.v1` | feedId | open-data-ingestion (relay from the poll log, ADR 0016) | charger-health, compliance (planned) | `status-observations.v1.ts` |
+| `status-observations.v1` | feedId | open-data-ingestion (relay from the poll log, ADR 0016) | charger-health (compliance reads its status time, not the topic) | `status-observations.v1.ts` |
 
 Planned in M2: `signals.v1` (charger-health),
 `failures.v1` (diagnostics) and `payment-findings.v1` (payment-assurance). Each joins this table, the

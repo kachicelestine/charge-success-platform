@@ -30,6 +30,7 @@ import {
   started,
   status,
   supplyOf,
+  T0,
   tick,
 } from '../support.ts';
 
@@ -444,6 +445,16 @@ describe('StationDiagnosis', () => {
     expect(ahead.state.prunedBefore).toBeNull();
     const behind = run([{ kind: 'Attempt', seq: ++attemptSeq, at: at(60 * MIN), failed: null }], ahead.state);
     expect(behind.state.attemptsWatermark).toBe(at(decidedMs));
+  });
+
+  it('a charger whose clock reads 1970 is still on a timeline: instant 0 is a time, not a missing one', () => {
+    // Ingestion dates events by the charger's clock, and a charger that lost its clock can report 1970.
+    const epoch = -T0; // at(epoch) is instant 0
+    const first = run([fact(tick(epoch))]);
+    expect(first.state.watermark).toBe(0);
+    expect(first.state.prunedBefore).toBe(at(epoch - P.maxRetentionMs));
+    const attempts = run([{ kind: 'Attempt', seq: ++attemptSeq, at: at(epoch), failed: null }], first.state);
+    expect(attempts.state.attemptsWatermark).toBe(0);
   });
 
   it('prunes in steps of five minutes of charger time, so a busy station does not rescan on every event', () => {

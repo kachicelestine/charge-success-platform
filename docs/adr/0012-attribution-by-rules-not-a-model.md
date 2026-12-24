@@ -43,4 +43,4 @@ decision, and only with real labelled data. That would need a new ADR.
 - Rules can be tuned to the simulator. The guards: hidden labels, evidence twins, no rule keyed on
   incidental amounts, and the EVerest job (slice 6) as the outside check.
 - Pattern rules across attempts (`confidence: pattern`), for example a whole site failing at once,
-  are still rules. They come with the power signals in slice 4b.
+  are still rules. They come with the power signals (ADR 0021).

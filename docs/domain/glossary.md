@@ -26,6 +26,13 @@ in code. Terms that mean different things in different places are named apart.
 | Coverage | charger-health | Time the collector saw a feed: from a complete poll until the next one, for at most 30 minutes (status-time v1) |
 | Unobserved | charger-health | Time an EVSE was published but outside coverage: the host asleep, our network down, or the feed down. Never counted as any status |
 | Feed timeline | charger-health | The aggregate for one feed: each published EVSE's open segment and the feed's coverage |
+| Power offered | charger-health | The most a charger offered the car at a moment: OCPP `Power.Offered`, all phases (`MeterSampled.powerOfferedW`). Not the power drawn, which the car decides |
+| Station power | charger-health | The aggregate for one station's supply: its reference, its open transactions and its current chain (`docs/specs/power-signals.md`) |
+| Reference power | charger-health | The most a station has offered in any reading. It only grows; every supply verdict is a share of it |
+| Chain | charger-health | Back-to-back sessions at one station: each started within 15 minutes of the previous one's end (`power/v1`). A session with no offered-power reading breaks it |
+| Supply verdict | charger-health | What the site could give one session: `Full`, `Limited`, `Depleting`, `Exhausted` (a depleting chain with nothing left) or `Unknown`, by `power/v1`. Published per session on `signals.v1` |
+| Offered-power ratio | charger-health | Power offered ÷ reference power, weighted by session time: how much of its best a site offered. Reported in place of the delivered-power ratio, which OCPP can't give |
+| Delivered-power ratio | charger-health | Power delivered vs the lesser of the vehicle's request and the dispenser's rating. Needs the vehicle's request, which OCPP doesn't carry, so it isn't computed (power-signals spec §6) |
 | Observed availability | charger-health (M2) | What sessions show about a connector. A mismatch with reported status is a **status discrepancy** |
 | Outage / excluded outage | compliance (M2) | A downtime interval; excluded only with a permitted category **and** evidence |
 | Rule pack | compliance | A versioned, pure policy for one regulation (`uk-pcpr-2023-reg7@v1`, `eu-afir-art20-data@v1`), with its own spec and hand-computed fixtures; every report names it |
@@ -50,6 +57,7 @@ in code. Terms that mean different things in different places are named apart.
 | Run manifest | verifier (`scenarios`) | One entry per behaviour the simulator played: charger, protocol version, EVSE, behaviour, start and end. Returned to the caller, never given to the pipeline |
 | Evidence twins | verifier (`scenarios`) | Behaviours that put identical frames on the wire in a protocol version, card tokens aside. When their domains differ, the only correct answer is Unknown |
 | Expected answer | verifier (`scenarios`) | What a correct attribution says for a failed attempt: its true domain, or Unknown when it has an evidence twin in another domain |
+| Battery site | verifier (`scenarios`) | A simulated charger behind an on-site battery that a small grid connection refills (`power-limited`). When the battery runs low, new drivers are turned away (`siteDepleted`). The pipeline is never told which chargers these are |
 | Unknown floor | verifier (`scenarios`) | The share of failed attempts whose expected answer is Unknown; a correct attribution can't answer Unknown less often |
 | Evidence | all | The charger-event `seq`s (and, behind them, the raw frames) that justify a decision |
 | Acknowledged frame | gateway | A mirrored record written and fsynced to the WAL (ADR 0007) |

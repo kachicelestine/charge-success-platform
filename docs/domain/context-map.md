@@ -11,7 +11,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
  ocpp-ingestion [ACL] ──charger-events.v1──▶ charging-sessions (core) ──attempts.v1, sessions.v1──┐
                       └─charger-events.v1──▶ charger-health (core) ◀── status-observations.v1 ─┐  │
  open-data-ingestion [ACL] ────────────────────────────────────────────────────────────────────┘  │
- charger-health ── signals.v1 (M2) ──▶ diagnostics (core) ◀── charger-events.v1, attempts.v1 ─────┤
+ charger-health ── signals.v1 (4d) ──▶ diagnostics (core) ◀── charger-events.v1, attempts.v1 ─────┤
  payment events ──[ACL]──▶ payment-assurance (core, M2) ◀─────────────────────────────────────────┘
  diagnostics ── failures.v1 ──▶ compliance, dashboards   payment-assurance ── payment-findings.v1 ──▶ dashboards
  sessions · failures · status time · data quality · uptime ──(Conformist)──▶ compliance: UK, AFIR packs, open-data report (NEVI, M2) ── OHS + PL ──▶ reports
@@ -36,7 +36,8 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | open-data-ingestion → charger-health | Customer/Supplier | `status-observations.v1` | implemented: relayed from the collector's poll log (ADR 0016); charger-health keeps status time per EVSE (`docs/specs/status-time.md`) |
 | payment provider → payment-assurance | **Anti-corruption layer** (inside the module) | provider webhooks, OCPI CDRs | planned (M2) |
 | diagnostics → compliance, dashboards; later recovery | Customer/Supplier | `failures.v1` | published (`docs/specs/fault-attribution.md`); consumers planned (M2; recovery M3) |
-| charger-health → diagnostics, compliance | Customer/Supplier | `signals.v1`, `uptime.v1` | planned (M2) |
+| charger-health → diagnostics | Customer/Supplier | `signals.v1` | published: one supply verdict per transaction end (`docs/specs/power-signals.md`, ADR 0021); diagnostics reads it in slice 4d |
+| charger-health → compliance | Customer/Supplier | `uptime.v1` | planned (M2) |
 | charger-health → compliance | Conformist | status time, through `statusTimeQueries` (public API, in process) | implemented: `uk-pcpr-2023-reg7@v1` and `eu-afir-art20-data@v1` (`docs/specs/uk-reliability.md`, `docs/specs/eu-afir-data.md`) |
 | open-data-ingestion → compliance | Conformist | data quality and what each poll did, through `summariseDataQuality` (public API, in process; wired by `apps/open-data-report`) | implemented: `unobserved-cause@v1` and the anonymised open-data report (`docs/specs/open-data-quality.md`) |
 | other upstream contexts → compliance | Conformist | the topics above, as they are | planned (M2) |
@@ -53,11 +54,12 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | `sessions.v1` | chargerId | charging-sessions (outbox) | compliance (planned) | `sessions.v1.ts` |
 | `status-observations.v1` | feedId | open-data-ingestion (relay from the poll log, ADR 0016) | charger-health (compliance reads its status time, not the topic) | `status-observations.v1.ts` |
 | `failures.v1` | chargerId | diagnostics (outbox) | compliance, dashboards (planned); recovery (M3) | `failures.v1.ts` |
+| `signals.v1` | chargerId | charger-health (outbox) | charger-health's read model; diagnostics (slice 4d); recovery (M3) | `signals.v1.ts` |
 
-Planned in M2: `signals.v1` (charger-health) and `payment-findings.v1` (payment-assurance). Each joins this table, the
-contract baseline and `pnpm contracts:check` in the pull request that first publishes it.
+Planned in M2: `payment-findings.v1` (payment-assurance). It joins this table, the contract
+baseline and `pnpm contracts:check` in the pull request that first publishes it.
 
-All six are FULL_TRANSITIVE compatible with `packages/event-contracts/baseline/` (`pnpm contracts:check`).
+All seven are FULL_TRANSITIVE compatible with `packages/event-contracts/baseline/` (`pnpm contracts:check`).
 A breaking change means a new `.v2` topic, never an edit.
 
 ## In-process dependencies

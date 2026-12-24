@@ -220,11 +220,18 @@ over 14 days each, half on each protocol version:
 |---|---|---|---|---|---|---|
 | `mixed-faults` | 1,475 | 1,475 (100%) | 100% | 84.3% · 92.3% · 100% · 100% | 5.2% (the twins' floor) | 0% |
 | `baseline` | 978 | 978 (100%) | 100% | 16.6% · 100% · n/a · 100% | 28.2% (the twins' floor) | n/a |
+| `power-limited` (seed 7, 20 chargers) | 543 | 469 (86.4%) | Charger 76.3%, the others 100% | 60.0% · 74.1% · 49.7% · 100% | 25.8% (floor 17.9%) | **21.1%** |
 
 - **Targets** (design doc 0002 §7, criterion 4, set before measuring) are met on mixed-faults.
   Baseline's 28% Unknown is its evidence floor: its failure mix leans on plug-and-leave and early
   stops, whose twins no rule can place. The CLI reports targets there without enforcing them.
-- **Recall below 100% is the twins.** Every Vehicle and Charger failure answered Unknown is a twin.
+- **Recall below 100% is the twins**, on mixed-faults and baseline: every Vehicle and Charger failure
+  answered Unknown there is a twin.
+- **`power-limited` is what v1 can't see** (slice 4c, [power-signals spec](power-signals.md) §8). Its
+  74 drivers turned away by a drained on-site battery are truly Power. On OCPP 2.0.1, 31 of them
+  are blamed on the charger by `charger.suspended-evse`; on 1.6, 43 are Unknown. The rest of its
+  Unknowns are twins. These numbers are the "before" for `attribution/v2`, which reads the power
+  signals; v1 is unchanged.
 - **No reclassifications** in either run: the offline relay delivers each batch's facts before the
   attempts it decided, and the two-minute post-decision window covers the stop reason sent after a
   power-cut reboot.

@@ -99,6 +99,10 @@ is counted as a retry. FTCSR then excludes that driver's attempt, so the bias in
 busy, failing sites. Token-aware matching (same hashed token = same driver) is the candidate for v2. It
 needs care, because many failures happen before any token is read.
 
+Measured on the simulated `power-limited` scenario (queues at drained battery sites): 36 of its 2,389
+attempts are new drivers counted as retries. The verifier expects them as retries and counts them
+separately ([ground-truth spec](ground-truth.md) §4).
+
 ## 6. Formulas
 
 ```

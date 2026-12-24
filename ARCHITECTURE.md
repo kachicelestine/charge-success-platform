@@ -21,7 +21,7 @@ boundary. The detail lives elsewhere and is linked:
                                   │
  apps/pipeline ───────────────────┼───────────────────────────────────────────────┐
    ocpp-ingestion  (ACL) ── outbox ──▶ charger-events.v1 ──┬──▶ charging-sessions ── outbox ──▶ attempts.v1, sessions.v1
-                                                           ├──▶ charger-health      (projections: attempts, port uptime)
+                                                           ├──▶ charger-health      (port uptime; power ── outbox ──▶ signals.v1)
                           charger-events.v1 + attempts.v1 ─┴──▶ diagnostics       ── outbox ──▶ failures.v1
                                   │
                        Postgres + TimescaleDB (one schema per context)
@@ -57,8 +57,8 @@ Source dependencies point inward only:
 |---|---|---|---|---|
 | [ocpp-ingestion](modules/ocpp-ingestion/README.md) | Anti-corruption layer | M1 ✔ | `FrameStream` (per charger) | `ocpp.frames.v1` → `charger-events.v1` |
 | [charging-sessions](modules/charging-sessions/README.md) | **Core** | M1 ✔ | `StationActivity` (attempts and sessions per station, ADR 0008) | `charger-events.v1` → `attempts.v1`, `sessions.v1` |
-| [charger-health](modules/charger-health/README.md) | **Core** | M1 ✔ (uptime); M2: status time ✔, status truth, power quality | `StationHealth` (ports per station), `FeedTimeline` (per open-data feed) | `charger-events.v1` → uptime projection; `status-observations.v1` → status time ([spec](docs/specs/status-time.md)); `signals.v1` planned |
-| [diagnostics](modules/diagnostics/README.md) | **Core** | M2: attribution ✔ (live in the pipeline and offline), power signals | `StationDiagnosis` (failure cases per station, ADR 0020) | `charger-events.v1`, `attempts.v1` → `failures.v1`: who failed, by versioned rules (ADR 0012, [spec](docs/specs/fault-attribution.md)); `signals.v1` planned |
+| [charger-health](modules/charger-health/README.md) | **Core** | M1 ✔ (uptime); M2: status time ✔, power signals ✔, status truth | `StationHealth` (ports per station), `FeedTimeline` (per open-data feed), `StationPower` (supply per station, ADR 0021) | `charger-events.v1` → uptime projection; `status-observations.v1` → status time ([spec](docs/specs/status-time.md)); `charger-events.v1` → `signals.v1`: a supply verdict per session ([spec](docs/specs/power-signals.md)) |
+| [diagnostics](modules/diagnostics/README.md) | **Core** | M2: attribution ✔ (live in the pipeline and offline), reading power signals (slice 4d) | `StationDiagnosis` (failure cases per station, ADR 0020) | `charger-events.v1`, `attempts.v1` → `failures.v1`: who failed, by versioned rules (ADR 0012, [spec](docs/specs/fault-attribution.md)); `signals.v1` next (ADR 0021) |
 | [compliance](modules/compliance/README.md) | Supporting | M2: UK regulation 7 ✔, EU AFIR data ✔, open-data report ✔, US NEVI | none yet: pure rule packs (`OutageRecord` arrives with NEVI) | status time → UK reliability, by the regulation and by the guidance ([spec](docs/specs/uk-reliability.md)), and AFIR dynamic-data completeness ([spec](docs/specs/eu-afir-data.md)); poll history → whose doing unobserved time was, in an anonymised report ([spec](docs/specs/open-data-quality.md)); sessions, failures, uptime → NEVI later |
 | [open-data-ingestion](modules/open-data-ingestion/README.md) | Anti-corruption layer | M2: UK collection ✔, `status-observations.v1` ✔, EU DATEX II ✔ | `FeedSnapshot` (per feed) | UK OCPI 2.2.1 and EU DATEX II 3.7 (AFIR, ADR 0017) open status data → raw archive and poll log (ADR 0014) → `status-observations.v1`, relayed from the log (ADR 0016) |
 | payment-assurance | **Core** | M2 | `PaymentCase` (per attempt) | attempts, sessions, payment provider events → `payment-findings.v1` (who pays) |
@@ -89,7 +89,7 @@ operation.
 | App | Hosts | Why it's separate |
 |---|---|---|
 | `apps/gateway` | the WebSocket proxy, WAL and shipper | It's in the charging path: the strictest availability, and it scales with connections |
-| `apps/pipeline` | ingestion, charging-sessions, charger-health and diagnostics consumers (charger events, attempts and open-data status time); outbox relays; migrations | One process, scaled by Kafka partitions |
+| `apps/pipeline` | ingestion, charging-sessions, charger-health and diagnostics consumers (charger events, attempts, open-data status time, and power signals from charger events); outbox relays; migrations | One process, scaled by Kafka partitions |
 | `apps/api` | query use cases over projections | Stateless reads, scaled independently |
 | `apps/web` | the dashboard | UI release cadence |
 | `apps/stub-csms` | an accept-all CSMS | A test double only; never in production |
@@ -107,10 +107,11 @@ constructor injection. No DI container.
 | Exactly-once effect end to end | Gap-free `seq` per stream; high-water mark saved with the state; transactional outbox; deterministic event IDs (ADR 0006) | Property tests: one attempt per driver intent under replay chaos; replaying the same input gives identical output |
 | One timeline per charger | Ingestion holds events until the charger clock is known, then dates everything on it (FrameStream invariant 6) | Property test: output doesn't depend on the charger-to-receive clock offset (±10 years) |
 | No attempt counted twice | One open attempt per connector, decided once, inside `StationActivity` | Property tests over generated traces (duplicates, reorders, reconnects, offline replays) |
-| Each attempt matches what the driver did | The simulator records a run manifest; the verifier pairs the pipeline's attempts with it by charger, EVSE and time ([spec](docs/specs/ground-truth.md)) | `make accuracy`: every expected attempt matched on baseline and mixed-faults; 16 mutations killed |
+| Each attempt matches what the driver did | The simulator records a run manifest; the verifier pairs the pipeline's attempts with it by charger, EVSE and time ([spec](docs/specs/ground-truth.md)) | `make accuracy`: every expected attempt matched on baseline, mixed-faults and power-limited; 16 mutations killed |
 | Each failure answered once, by a recorded rule | One case per failed attempt inside `StationDiagnosis`; the policy version is recorded; reclassification appends a revision (ADR 0020) | Property tests: answers don't depend on how the two topics interleave, late facts included; one case per attempt, revisions without gaps. `make accuracy`: every failed attempt answered as the hidden labels require |
+| One supply verdict per session, from power offered | `StationPower` gives every transaction end exactly one summary; the reference only grows; a verdict reads only the station's past (ADR 0021) | Property tests: one summary per end, redelivery and batching change nothing. `make accuracy SCENARIO=power-limited`: drained-battery verdicts only where the simulator put batteries |
 | Concurrent writers can't corrupt state | One JSON row per aggregate, optimistic `version` (ADR 0009) | Integration tests against real Postgres |
-| Live equals replay | `verify`: stored evidence replayed in memory must equal the live API, attempt by attempt, and the live failures read model, failure by failure | The stack's `seed` service on every load (CI e2e job) |
+| Live equals replay | `verify`: stored evidence replayed in memory must equal the live API, attempt by attempt, the live failures read model, failure by failure, and the live power summaries, session by session | The stack's `seed` service on every load (CI e2e job) |
 
 ## 6. Enforcement (architecture fitness functions)
 
@@ -144,6 +145,7 @@ A breaking change is a new `.v2` topic.
 | What counts as a successful attempt? | `modules/charging-sessions/src/domain/policies.ts` (SuccessPolicy v1, FirstAttemptPolicy v1) and [docs/specs/metric-ftcsr.md](docs/specs/metric-ftcsr.md) |
 | How is an attempt opened, bound and decided? | `modules/charging-sessions/src/domain/station-activity.ts`, `attempt.ts` |
 | How is uptime computed? | `modules/charger-health/src/domain/uptime.ts` and [docs/specs/nevi-uptime.md](docs/specs/nevi-uptime.md) |
+| Could the site give a session power? | `modules/charger-health/src/domain/station-power.ts` (`power/v1`) and [docs/specs/power-signals.md](docs/specs/power-signals.md) |
 | How is UK regulation 7 reliability computed? | `modules/compliance/src/domain/uk-reliability.ts` and [docs/specs/uk-reliability.md](docs/specs/uk-reliability.md) |
 | Whose doing was a feed's unobserved time? | `modules/compliance/src/domain/unobserved-cause.ts` and [docs/specs/open-data-quality.md](docs/specs/open-data-quality.md) |
 | Who really failed in a simulated fault? | `scenarios/src/ground-truth/labels.ts` and [docs/specs/ground-truth.md](docs/specs/ground-truth.md); only the verifier may import it |

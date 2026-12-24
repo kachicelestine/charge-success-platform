@@ -196,7 +196,23 @@ evidence decides when it is not; otherwise the answer is Unknown.**
 - **Slice 4b.** The Postgres store (one contract suite against it and the in-memory store), the
   Kafka wiring (one consumer group on both topics, co-partitioned, checked at startup) and live
   equals replay for each failure's answer.
-- **Still to come.** Power signals and on-site battery depletion on `signals.v1`.
+- **Slice 4c (2026-12-24), [spec](../specs/power-signals.md).** `charger-health` judges every ended
+  session's supply from the power the charger *offered*, never the power the car drew, against the
+  most that station has offered, and publishes one summary per transaction on `signals.v1`
+  (ADR 0021). On the new `power-limited` scenario (half the chargers behind a simulated on-site
+  battery, with queues) all 74 drivers a drained battery turned away are judged `Exhausted`, and no
+  grid-only charger in any scenario is judged `Depleting` or `Exhausted`.
+  - **Where it differs from the plan above.** OCPP doesn't carry the vehicle's power request, so the
+    delivered-power ratio can't be computed. M2 reports an **offered-power ratio** instead (power
+    offered ÷ the station's best, weighted by time), under its own name (power spec §6).
+    Site-wide simultaneity is per station for now: the platform has no data on which stations share
+    a site.
+  - **The "before" for slice 4d.** attribution/v1 answers 49.7% of `power-limited`'s Power failures
+    correctly, and blames the charger for 21.1% (the limit is 2%): drained-battery sessions on OCPP
+    2.0.1 read as the charger holding energy back.
+- **Still to come (slice 4d).** Diagnostics reads `signals.v1`: a failed attempt waits for its own
+  transaction's summary, and a pattern rule in `attribution/v2` answers Power for an exhausted
+  supply. Measured before and after on `power-limited`.
 
 ### 4.3 Stretch: car × charger incompatibilities
 If slices 2–4 finish early: a read model counting first-attempt outcomes per vehicle cohort ×

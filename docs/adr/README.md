@@ -23,3 +23,4 @@ Numbers 0013 and 0015 are reserved for M2 decisions not yet taken (design doc 00
 | [0018](0018-unreached-polls-do-not-back-off.md) | Polls that never reach the server don't back off (amends 0014) | Accepted |
 | [0019](0019-status-observations-kept-forever.md) | `status-observations.v1` is kept forever (amends 0016) | Accepted |
 | [0020](0020-failure-cases-in-a-per-station-aggregate.md) | Failure cases live in a per-station aggregate | Accepted |
+| [0021](0021-per-session-power-summaries-on-signals-v1.md) | Power signals: one summary per session, from charger-health, on `signals.v1` | Accepted |

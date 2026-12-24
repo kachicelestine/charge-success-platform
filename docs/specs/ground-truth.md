@@ -39,11 +39,12 @@ who failed in the simulation, not who a driver would blame.
 | `connectorFault` | The connector lock failed | Charger | CX001 | `Faulted`, `ConnectorLockFailure`, `CX001` · `NotifyEvent` `techCode` `CX001`, `Faulted` | Charger · Charger |
 | `overheat` | The charger overheated | Charger | CX003 | `Faulted`, `HighTemperature`, `CX003` · `techCode` `CX003`, `Faulted` | Charger · Charger |
 | `firmwareCrash` | A watchdog restarted crashed firmware | Charger | — | Link dies; stop reason `Reboot` · boot reason `Watchdog`, `stoppedReason` `Reboot` | Charger · Charger |
-| `powerModuleFailure` | A power module failed, so no energy was offered | Charger | — | Zero energy, no suspended status · `chargingState` `SuspendedEVSE` | **Unknown** · Charger |
+| `powerModuleFailure` | A power module failed: the charger offered its rating and delivered nothing | Charger | — | Zero energy at the full offer, no suspended status · `chargingState` `SuspendedEVSE` | **Unknown** · Charger |
 | `chargerScreenFrozen` | The screen froze, so the driver left | Charger | — | Twin of `plugAndLeave` | **Unknown** · **Unknown** |
 | `chargerCommLost` | The charger's power-line modem dropped the link | Charger | — | Twin of `earlyStop` | **Unknown** · **Unknown** |
 | `powerLoss` | The site's supply was cut mid-session | Power | CX015 | Link dies; after the reboot, stop reason `PowerLoss` · `stoppedReason` `PowerLoss` | Power · Power |
 | `undervoltage` | The supply sagged below the charger's limit | Power | CX006 | Voltage 196 V, `UnderVoltage`, `CX006` · voltage 196 V, `techCode` `CX006`, `stoppedReason` `PowerQuality` | Power · Power |
+| `siteDepleted` | Back-to-back sessions drained the site's battery, so the charger offered nothing | Power | — | Zero energy, `Power.Offered` 0 W · `chargingState` `SuspendedEVSE`, `Power.Offered` 0 W | Power · Power |
 | `evRefusal` | The car's battery management stopped charging | Vehicle | — | `SuspendedEV` status · `chargingState` `SuspendedEV`, `stoppedReason` `StoppedByEV` | Vehicle · Vehicle |
 | `noEnergy` | The car drew no energy | Vehicle | — | Zero energy, no suspended status · `chargingState` `SuspendedEV` | **Unknown** · Vehicle |
 | `plugAndLeave` | The car never started its charging handshake | Vehicle | — | Plug-in, two quiet minutes, unplug | **Unknown** · **Unknown** |
@@ -61,6 +62,11 @@ Choices in v1:
   weren't checked against it. Slice 4's [MREC mapping spec](mrec-mapping.md) checked them as far as
   it could and lists what is still unverified. One label changed: `authTimeout` cited CX009, which
   MREC describes as a driver who doesn't authorize in time, not a backend that never answers.
+- **A drained battery is Power** (slice 4c). The simulator plays `siteDepleted` only at a battery
+  site that is refusing new sessions (§6). The offer of 0 W tells it from `powerModuleFailure`,
+  which offers its rating, so the two are not twins and the expected answer is Power in both
+  versions. A rule can decide it only from the sessions before it, which charger-health's power
+  summaries carry ([power-signals spec](power-signals.md)).
 
 ## 3. Evidence twins and the expected answer
 
@@ -120,6 +126,14 @@ behaviour's expected attempts pair up in time order. Each expected attempt is th
 
 An observed attempt with no expectation is **unexpected**.
 
+**The first-attempt flag follows the metric spec.** Every behaviour is a new driver, but
+`first-attempt/v1` is station-wide: an attempt that starts within 10 minutes after a failed attempt
+at the same station is a retry, whoever makes it ([metric spec](metric-ftcsr.md) §5, a known bias).
+So a behaviour that begins within 10 minutes after a failing behaviour on the same charger ended is
+expected as a retry, and counted on its own line (`retryBias`). A behaviour ends just after its
+decision, so the window is measured from the end: an attempt that waited out the window by seconds
+is the one case this can misjudge.
+
 **Truth rows.** Each expected failed attempt becomes a row with the pipeline's `attemptId` (null if
 missing), the true domain, the expected answer and the MREC code. Slice 5 grades `failures.v1`
 against these rows by `attemptId`.
@@ -149,12 +163,25 @@ The **Unknown floor** is the share of failed attempts whose only correct answer 
 attribution can't answer Unknown less often than that. The 10% target leaves 4.8 points for evidence
 the rules can't use.
 
+**`power-limited`** (seed 7, 20 chargers over 14 days) tests the power signals. Half its chargers
+run off a simulated on-site battery that a small grid connection refills, and on half the days a
+queue of 3 to 7 drivers arrives 1 to 2 minutes apart ([power-signals spec](power-signals.md) §7).
+A driver who comes to charge while the battery is refusing plays `siteDepleted` instead. Which
+chargers have a battery is in the fleet plan (`ChargerPlan.battery`), which only the verifier reads.
+
 Run with `make accuracy` (mixed-faults) or `make accuracy SCENARIO=baseline`:
 
 | Simulated, offline | Behaviours | Attempts expected · counted | Matched | Failed: Vehicle · Charger · Power · Service | Unknown floor |
 |---|---|---|---|---|---|
 | `baseline`, seed 42 | 3,598 | 3,656 · 3,656 | 3,656 (100%) | 331 · 114 · 0 · 533 | 28.2% of 978 |
 | `mixed-faults`, seed 20 | 3,542 | 3,598 · 3,598 | 3,598 (100%) | 248 · 492 · 334 · 401 | 5.2% of 1,475 |
+| `power-limited`, seed 7 | 2,389 | 2,389 · 2,389 | 2,389 (100%), 36 of them new drivers counted as retries (§4) | 155 · 135 · 147 · 106 | 17.9% of 543 |
+
+**Power signals.** The accuracy CLI also grades charger-health's supply verdicts against the
+batteries: every driver a drained battery turned away should be `Exhausted`, and no charger without
+a battery may be `Depleting` or `Exhausted` (the CLI fails if one is). On `power-limited` all 74
+turned-away drivers are `Exhausted`; in all three scenarios no grid-only charger shows a pattern.
+The full table is in the power-signals spec §8.
 
 **What the match measures.** M1's attempt inference, graded per intent at fleet scale: reported
 outages, two EVSEs per charger, both protocol versions and reboots mid-session. It's a
@@ -207,7 +234,9 @@ charger: `AbnormalCondition` for faults and reboots, `ChargingStateChanged` for 
   - in the pipeline: a reboot read as a fault, station faults ignored (the verifier catches both);
   - in the simulator: power loss without a reboot.
 - **Existing scenarios are unchanged.** The baseline's 116,444 mirror records hash the same before
-  and after this change.
+  and after slice 3. Slice 4c adds a `Power.Offered` reading to every simulated meter sample, so the
+  frames change; the power decisions use their own random streams, so every existing scenario plays
+  the same behaviours at the same times, and its attempts and answers are unchanged (§6).
 
 ## 9. Changing it
 

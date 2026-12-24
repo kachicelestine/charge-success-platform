@@ -25,15 +25,17 @@ import {
   expectedAnswer,
   type FailingBehavior,
   gradeAttribution,
+  gradePowerSignals,
   isFailing,
   LABELS,
   type ObservedAttempt,
   type ObservedFailure,
+  type ObservedSession,
   summariseTruth,
   type TruthRow,
   TWINS,
 } from '../src/ground-truth/index.ts';
-import { type ManifestEntry, MIXED_FAULTS, planFleet, playOffline } from '../src/index.ts';
+import { type ManifestEntry, MIXED_FAULTS, POWER_LIMITED, planFleet, playOffline } from '../src/index.ts';
 
 const VERSIONS: readonly SimVersion[] = ['1.6', '2.0.1'];
 
@@ -75,7 +77,14 @@ const EVIDENCE: readonly (readonly [FailingBehavior, SimVersion, readonly string
   ['overheat', '2.0.1', ['"techCode":"CX003"', '"connectorStatus":"Faulted"']],
   ['firmwareCrash', '1.6', ['"reason":"Reboot"']],
   ['firmwareCrash', '2.0.1', ['"reason":"Watchdog"', '"stoppedReason":"Reboot"']],
-  ['powerModuleFailure', '2.0.1', ['"chargingState":"SuspendedEVSE"']],
+  [
+    'powerModuleFailure',
+    '2.0.1',
+    ['"chargingState":"SuspendedEVSE"', '"value":50000,"measurand":"Power.Offered"'],
+  ],
+  // The charger offered nothing: a drained site battery, not a broken power module, which offers its rating.
+  ['siteDepleted', '1.6', ['"value":"0.0","measurand":"Power.Offered"']],
+  ['siteDepleted', '2.0.1', ['"chargingState":"SuspendedEVSE"', '"value":0,"measurand":"Power.Offered"']],
   ['powerLoss', '1.6', ['"reason":"PowerLoss"']],
   ['powerLoss', '2.0.1', ['"stoppedReason":"PowerLoss"', '"triggerReason":"AbnormalCondition"']],
   ['undervoltage', '1.6', ['"errorCode":"UnderVoltage"', '"vendorErrorCode":"CX006"', '"value":"196.0"']],
@@ -143,6 +152,8 @@ describe('ground truth: hidden fault labels', () => {
     // 1.6 has no StoppedByEV, but its SuspendedEV status still decides.
     expect(VERSIONS.map((v) => expectedAnswer('evRefusal', v))).toEqual(['Vehicle', 'Vehicle']);
     expect(VERSIONS.map((v) => expectedAnswer('powerLoss', v))).toEqual(['Power', 'Power']);
+    // Power.Offered at 0 tells a drained site battery from a power module failure in both versions.
+    expect(VERSIONS.map((v) => expectedAnswer('siteDepleted', v))).toEqual(['Power', 'Power']);
     expect(VERSIONS.map((v) => expectedAnswer('firmwareCrash', v))).toEqual(['Charger', 'Charger']);
   });
 });
@@ -242,6 +253,25 @@ describe('checkAttempts: grading the pipeline against the manifest', () => {
     expect(accuracy).toMatchObject({ matched: 0, wrong: 1 });
   });
 
+  it('expects a new driver soon after a failure at the same station as a retry, as first-attempt/v1 counts it', () => {
+    const { accuracy } = checkAttempts(
+      [
+        entry({ behavior: 'overheat', from: T('08:00'), to: T('08:03') }),
+        // Another driver, 10 minutes after the failure ended, on the other EVSE: a retry by the spec.
+        entry({ behavior: 'authTimeout', evseId: 2, from: T('08:13'), to: T('08:15') }),
+        // Eleven minutes after that failure: a first attempt again.
+        entry({ behavior: 'success', from: T('08:26'), to: T('08:34') }),
+      ],
+      [
+        attempt({ startedAt: T('08:00'), failureReason: 'ConnectorFaulted' }),
+        attempt({ startedAt: T('08:13'), evseId: 2, failureReason: 'AuthorizationTimeout', first: false }),
+        attempt({ startedAt: T('08:26'), status: 'Succeeded', first: false }),
+      ],
+    );
+    expect(accuracy).toMatchObject({ expected: 3, matched: 2, retryBias: 1, wrong: 1 });
+    expect(accuracy.mismatches.map((m) => [m.behavior, m.expected?.first])).toEqual([['success', true]]);
+  });
+
   it('pairs a retry after a rejection in time order: refused first, then a later success', () => {
     const { accuracy, truth } = checkAttempts(
       [entry({ behavior: 'retryAfterRejection', from: T('08:00'), to: T('08:12') })],
@@ -275,6 +305,59 @@ describe('checkAttempts: grading the pipeline against the manifest', () => {
       unknownFloor: 0.5,
     });
     expect(summariseTruth([]).unknownFloor).toBeNull();
+  });
+});
+
+describe('gradePowerSignals: supply verdicts against where the batteries are', () => {
+  const session = (over: Partial<ObservedSession> & Pick<ObservedSession, 'supply'>): ObservedSession => ({
+    chargerId: 'SIM-001',
+    evseId: 1,
+    startedAt: T('08:00'),
+    endedAt: T('08:10'),
+    meanOfferedW: 50_000,
+    referenceW: 50_000,
+    ...over,
+  });
+  it('splits verdicts by site, finds each turned-away driver, and calls a pattern without a battery false', () => {
+    const grade = gradePowerSignals(
+      [
+        entry({ behavior: 'siteDepleted', from: T('09:00'), to: T('09:04') }),
+        entry({ behavior: 'siteDepleted', evseId: 2, from: T('09:05'), to: T('09:09') }),
+        entry({ behavior: 'siteDepleted', from: T('11:00'), to: T('11:04') }),
+      ],
+      new Set(['SIM-001']),
+      [
+        session({ supply: 'Full' }),
+        session({ supply: 'Exhausted', startedAt: T('09:00'), endedAt: T('09:04'), meanOfferedW: 0 }),
+        session({
+          supply: 'Limited',
+          evseId: 2,
+          startedAt: T('09:05'),
+          endedAt: T('09:09'),
+          meanOfferedW: 0,
+        }),
+        session({ chargerId: 'SIM-002', supply: 'Full', endedAt: T('08:20') }),
+        session({
+          chargerId: 'SIM-002',
+          supply: 'Depleting',
+          startedAt: T('10:00'),
+          endedAt: T('10:10'),
+          meanOfferedW: 25_000,
+        }),
+      ],
+    );
+    expect(grade).toEqual({
+      sessions: 5,
+      battery: { Full: 1, Limited: 1, Depleting: 0, Exhausted: 1, Unknown: 0 },
+      grid: { Full: 1, Limited: 0, Depleting: 1, Exhausted: 0, Unknown: 0 },
+      turnedAway: 3,
+      turnedAwayExhausted: 1,
+      // The third has no session summary at all: counted as Unknown, never as a hit.
+      turnedAwayOther: { Full: 0, Limited: 1, Depleting: 0, Exhausted: 0, Unknown: 1 },
+      falsePatterns: 1,
+      // Weighted by duration: (50 kW × 10 + 0 × 4 + 0 × 4) / (50 kW × 18).
+      ratio: { battery: 500 / 900, grid: (50 * 20 + 25 * 10) / (50 * 30) },
+    });
   });
 });
 
@@ -367,6 +450,34 @@ describe('gradeAttribution: who failed, against the labels', () => {
       powerAsCharger: 0.02,
     });
   });
+});
+
+describe('power-limited, end to end: charger-health against the simulated batteries', () => {
+  it('judges every driver a drained battery turned away Exhausted, and finds no pattern at grid-only sites', async () => {
+    const spec = { ...POWER_LIMITED, chargers: 8, days: 5 };
+    const { pipeline, manifest } = await playOffline(spec);
+    const to = new Date(Date.parse(spec.start) + spec.days * 86_400_000).toISOString();
+    const batteries = new Set(
+      planFleet(spec)
+        .filter((p) => p.battery)
+        .map((p) => p.chargerId),
+    );
+    expect(batteries.size).toBeGreaterThan(0);
+    expect(batteries.size).toBeLessThan(spec.chargers);
+    const sessions = await pipeline.queries.power.sessions({ from: spec.start, to, limit: 1_000_000 });
+    const grade = gradePowerSignals(manifest, batteries, sessions);
+    expect(grade.turnedAway).toBeGreaterThan(0);
+    expect(grade.turnedAwayExhausted).toBe(grade.turnedAway);
+    expect(grade.falsePatterns).toBe(0);
+    expect(grade.grid).toMatchObject({ Limited: 0, Depleting: 0, Exhausted: 0, Unknown: 0 });
+    expect(grade.ratio.grid).toBe(1);
+    expect(grade.ratio.battery).toBeLessThan(0.95);
+    expect(grade.battery.Depleting).toBeGreaterThan(0);
+    // Every session that ended has one summary, and every attempt still matches.
+    const attempts = await pipeline.queries.charging.attempts({ from: spec.start, to, limit: 1_000_000 });
+    expect(checkAttempts(manifest, attempts).accuracy).toMatchObject({ wrong: 0, missing: 0, unexpected: 0 });
+    expect(sessions.length).toBe(pipeline.stores.power.outbox.length);
+  }, 180_000);
 });
 
 describe('mixed-faults, end to end through the real bounded contexts', () => {

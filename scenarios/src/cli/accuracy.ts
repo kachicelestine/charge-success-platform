@@ -2,17 +2,19 @@
 // Runs a scenario offline and grades the pipeline against the simulator's per-intent manifest and
 // the hidden fault labels: its attempts, then who it says failed. This CLI is the verifier: it may
 // read ground-truth/, and nothing it reads is ever given to the pipeline. Exits 1 if any attempt is
-// wrong, missing or extra, if a failed attempt has no diagnosis, or, on mixed-faults, if attribution
-// misses a target of design doc 0002 §7. The targets were set for mixed-faults alone; other
-// scenarios report them without failing on them.
+// wrong, missing or extra, if a failed attempt has no diagnosis, if charger-health finds a draining
+// battery at a charger that has none, or, on mixed-faults, if attribution misses a target of design
+// doc 0002 §7. The targets were set for mixed-faults alone; other scenarios report them without
+// failing on them.
 import {
   ATTRIBUTION_TARGETS,
   checkAttempts,
   type FaultDomain,
   gradeAttribution,
+  gradePowerSignals,
   summariseTruth,
 } from '../ground-truth/index.ts';
-import { playOffline, SCENARIOS } from '../index.ts';
+import { planFleet, playOffline, SCENARIOS } from '../index.ts';
 
 const DAY = 86_400_000;
 const args = process.argv.slice(2);
@@ -46,6 +48,7 @@ console.log("Attempt inference, graded against the simulator's per-intent manife
 row('Behaviours played ', String(a.behaviors));
 row('Attempts expected / counted by the pipeline ', `${a.expected} / ${a.observed}`);
 row('Matched: status, failure reason, first flag ', `${a.matched} (${pct(a.matched, a.expected)})`);
+if (a.retryBias > 0) row('... new drivers counted as retries (spec §5 bias) ', String(a.retryBias));
 row('Wrong / missing / unexpected ', `${a.wrong} / ${a.missing} / ${a.unexpected}`);
 for (const m of a.mismatches.slice(0, 5))
   console.log(
@@ -101,9 +104,44 @@ console.log(
   '  The simulator and attribution/v1 share an evidence vocabulary, so this checks consistency, not',
 );
 console.log('  real-world accuracy; twins, where only Unknown is right, are the honest part of the test.');
+
+const batteries = new Set(
+  planFleet(spec)
+    .filter((x) => x.battery)
+    .map((x) => x.chargerId),
+);
+const sessions = await pipeline.queries.power.sessions({ from: spec.start, to, limit: 10_000_000 });
+const pg = gradePowerSignals(manifest, batteries, sessions);
+const verdicts = ['Full', 'Limited', 'Depleting', 'Exhausted', 'Unknown'] as const;
+console.log("\nPower signals: charger-health's session verdicts against the simulation (power-signals spec)");
+console.log(`  ${'Site'.padEnd(26)}${verdicts.map((v) => v.padStart(10)).join('')}${'Offered'.padStart(10)}`);
+for (const [label, t, r] of [
+  [`On-site battery (${batteries.size} chargers)`, pg.battery, pg.ratio.battery],
+  [`Grid only (${spec.chargers - batteries.size} chargers)`, pg.grid, pg.ratio.grid],
+] as const)
+  console.log(
+    `  ${label.padEnd(26)}${verdicts.map((v) => String(t[v]).padStart(10)).join('')}${share(r).padStart(10)}`,
+  );
+row('Drivers a drained battery turned away ', String(pg.turnedAway));
+row(
+  '... whose session charger-health judged Exhausted ',
+  `${pg.turnedAwayExhausted} (${pct(pg.turnedAwayExhausted, pg.turnedAway)})${
+    pg.turnedAway > pg.turnedAwayExhausted
+      ? `; the rest: ${verdicts
+          .filter((v) => pg.turnedAwayOther[v] > 0)
+          .map((v) => `${pg.turnedAwayOther[v]} ${v}`)
+          .join(', ')}`
+      : ''
+  }`,
+);
+row('Depleting or Exhausted with no battery (must be 0) ', String(pg.falsePatterns));
 console.log(`\nDone in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(
-  a.matched === a.expected && a.unexpected === 0 && g.missing === 0 && (g.meetsTargets || !targetsApply)
+  a.matched === a.expected &&
+    a.unexpected === 0 &&
+    g.missing === 0 &&
+    pg.falsePatterns === 0 &&
+    (g.meetsTargets || !targetsApply)
     ? 0
     : 1,
 );

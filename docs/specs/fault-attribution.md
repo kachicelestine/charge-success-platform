@@ -143,9 +143,11 @@ the same partition count. `verify` replays the stored evidence through the same 
 compares each failure's answer with the live read model: domain, reason, confidence, MREC code,
 rule, next action and policy version must match. The revision and the evidence list may differ,
 because live delivery can interleave the topics differently and reclassify on the way; `verify`
-reports those differences without failing on them. A live run that falls more than the hard cap
-behind on `attempts.v1` would prune evidence and answer `EvidenceExpired` where the replay
-doesn't: that shows up as a mismatch, not a silent guess.
+reports those differences without failing on them. Diagnostics trails charging-sessions by one
+topic, and a quiet read model is not proof it has caught up, so `verify` retries a difference every
+3 s until it clears or three minutes from the start of its wait run out. A live run that falls
+more than the hard cap behind on `attempts.v1` would prune evidence and answer `EvidenceExpired`
+where the replay doesn't: that shows up as a mismatch, not a silent guess.
 
 ## 5. Unknown reasons
 

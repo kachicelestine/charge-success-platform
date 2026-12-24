@@ -72,6 +72,7 @@ const failuresNow = async () => {
 };
 
 // ── wait until the stack has settled: the same answer twice, nothing open ──────
+const settleStart = Date.now();
 let previous = '';
 let live: Summary | null = null;
 for (let i = 0; i < 60; i++) {
@@ -187,12 +188,6 @@ const [wideFrom, wideTo] = [
   new Date(Date.parse(fromIso) - DAY_MS).toISOString(),
   new Date(Date.parse(toIso) + DAY_MS).toISOString(),
 ];
-const { rows: liveFailures } = await db.query<FailureRow>(
-  `SELECT * FROM diagnostics.failures WHERE charger_id = ANY($1::text[])
-     AND started_at >= $2::timestamptz AND started_at < $3::timestamptz`,
-  [ids, wideFrom, wideTo],
-);
-await db.close();
 const idSet = new Set(ids);
 const replayFailures = (
   await replay.queries.diagnosis.failures({ from: wideFrom, to: wideTo, limit: 10_000_000 })
@@ -213,50 +208,75 @@ const answerOf = (f: FailureView) =>
     f.nextAction,
     f.policyVersion,
   ]);
-const liveViews = liveFailures.map(
-  (r): FailureView => ({
-    attemptId: r.attempt_id,
-    chargerId: '',
-    evseId: r.evse_id,
-    failureReason: r.failure_reason,
-    startedAt: r.started_at,
-    decidedAt: r.decided_at,
-    domain: r.domain as FailureView['domain'],
-    unknownReason: r.unknown_reason,
-    confidence: r.confidence as FailureView['confidence'],
-    mrecCode: r.mrec_code,
-    mrecUnmappedReason: r.mrec_unmapped_reason,
-    rule: r.rule,
-    nextAction: r.next_action,
-    policyVersion: r.policy_version,
-    revision: r.revision,
-    evidence: r.evidence,
-  }),
-);
+const viewOf = (r: FailureRow): FailureView => ({
+  attemptId: r.attempt_id,
+  chargerId: '',
+  evseId: r.evse_id,
+  failureReason: r.failure_reason,
+  startedAt: r.started_at,
+  decidedAt: r.decided_at,
+  domain: r.domain as FailureView['domain'],
+  unknownReason: r.unknown_reason,
+  confidence: r.confidence as FailureView['confidence'],
+  mrecCode: r.mrec_code,
+  mrecUnmappedReason: r.mrec_unmapped_reason,
+  rule: r.rule,
+  nextAction: r.next_action,
+  policyVersion: r.policy_version,
+  revision: r.revision,
+  evidence: r.evidence,
+});
 // Paired by attempt, so each difference reads as one line: what the replay answered, what live did.
 const brief = (f: FailureView | undefined) =>
   f === undefined ? 'no failure' : [f.domain, f.unknownReason ?? f.mrecCode ?? '-', f.rule].join(' · ');
-const liveById = new Map(liveViews.map((f) => [f.attemptId, f]));
+const history = (f: FailureView) => JSON.stringify([f.revision, f.evidence]);
 const replayById = new Map(replayFailures.map((f) => [f.attemptId, f]));
-const failureMismatches: string[] = [];
-for (const id of new Set([...replayById.keys(), ...liveById.keys()])) {
-  const r = replayById.get(id);
-  const l = liveById.get(id);
-  if (r === undefined || l === undefined || answerOf(r) !== answerOf(l))
-    failureMismatches.push(`${id}: replay ${brief(r)} | live ${brief(l)}`);
+const replayHistory = new Map(replayFailures.map((f) => [f.attemptId, history(f)]));
+const compareFailures = async () => {
+  const { rows } = await db.query<FailureRow>(
+    `SELECT * FROM diagnostics.failures WHERE charger_id = ANY($1::text[])
+       AND started_at >= $2::timestamptz AND started_at < $3::timestamptz`,
+    [ids, wideFrom, wideTo],
+  );
+  const liveViews = rows.map(viewOf);
+  const liveById = new Map(liveViews.map((f) => [f.attemptId, f]));
+  const differ: string[] = [];
+  for (const id of new Set([...replayById.keys(), ...liveById.keys()])) {
+    const r = replayById.get(id);
+    const l = liveById.get(id);
+    if (r === undefined || l === undefined || answerOf(r) !== answerOf(l))
+      differ.push(`${id}: replay ${brief(r)} | live ${brief(l)}`);
+  }
+  differ.sort();
+  const historyDiffers = liveViews.filter((f) => {
+    const h = replayHistory.get(f.attemptId);
+    return h !== undefined && h !== history(f);
+  }).length;
+  return { failureMismatches: differ, historyDiffers };
+};
+// An unchanged projection is not proof that diagnostics has caught up: it can sit still while its
+// consumer works through the backlog. A difference is retried until it clears or the settling
+// period (three minutes from the start of the wait, and at least 30 s more) runs out.
+const failuresDeadline = Math.max(settleStart + 180_000, Date.now() + 30_000);
+const compareStart = Date.now();
+let { failureMismatches, historyDiffers } = await compareFailures();
+while (failureMismatches.length > 0 && Date.now() < failuresDeadline) {
+  await new Promise((r) => setTimeout(r, 3_000));
+  ({ failureMismatches, historyDiffers } = await compareFailures());
 }
-failureMismatches.sort();
+await db.close();
+const waited = Math.round((Date.now() - compareStart) / 1000);
+if (waited >= 3)
+  console.log(
+    failureMismatches.length === 0
+      ? `   (diagnostics caught up after ${waited} s more)`
+      : `   (still different after ${waited} s of retries)`,
+  );
 const byLive = new Map<string, number>();
 for (const m of failureMismatches) {
   const live = m.slice(m.indexOf('| live ') + 7);
   byLive.set(live, (byLive.get(live) ?? 0) + 1);
 }
-const history = (f: FailureView) => JSON.stringify([f.revision, f.evidence]);
-const replayHistory = new Map(replayFailures.map((f) => [f.attemptId, history(f)]));
-const historyDiffers = liveViews.filter((f) => {
-  const h = replayHistory.get(f.attemptId);
-  return h !== undefined && h !== history(f);
-}).length;
 console.log(
   `   failure-by-failure (who failed): ${failureMismatches.length === 0 ? `${replayFailures.length} identical` : `${failureMismatches.length} differ`}${historyDiffers > 0 ? `; ${historyDiffers} with a different revision or evidence (reported, not gated)` : ''}`,
 );

@@ -47,6 +47,7 @@ export {
   ATTRIBUTION_POLICY_V2,
   type AttributionPolicy,
   attribute,
+  DEFAULT_ATTRIBUTION_POLICY,
 } from './domain/attribution-policy.ts';
 export type { Fact } from './domain/fact.ts';
 export { MREC_CODES, OCPP_FAULT_CODES } from './domain/mrec.ts';

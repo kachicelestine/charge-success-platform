@@ -17,11 +17,11 @@ import {
   InMemoryChargingStore,
 } from '@csp/charging-sessions';
 import {
-  ATTRIBUTION_POLICY_V2,
   type AttributionPolicy,
   createDiagnosisAttemptsHandler,
   createDiagnosisChargerEventsHandler,
   createDiagnosisSignalsHandler,
+  DEFAULT_ATTRIBUTION_POLICY,
   diagnose,
   diagnosisQueries,
   flushAll,
@@ -80,7 +80,7 @@ export const createOfflinePipeline = (opts: { readonly policy?: AttributionPolic
     contracts,
   });
   let signalsRelayed = 0;
-  const diagnosis = { uow: diagnostics, policy: opts.policy ?? ATTRIBUTION_POLICY_V2 };
+  const diagnosis = { uow: diagnostics, policy: opts.policy ?? DEFAULT_ATTRIBUTION_POLICY };
   const evidenceToDiagnostics = createDiagnosisChargerEventsHandler({
     apply: diagnose(diagnosis),
     contracts,

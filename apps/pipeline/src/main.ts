@@ -33,10 +33,10 @@ import {
   PostgresChargingStore,
 } from '@csp/charging-sessions';
 import {
-  ATTRIBUTION_POLICY_V2,
   createDiagnosisAttemptsHandler,
   createDiagnosisChargerEventsHandler,
   createDiagnosisSignalsHandler,
+  DEFAULT_ATTRIBUTION_POLICY,
   DIAGNOSTICS_MIGRATIONS,
   DIAGNOSTICS_SCHEMA,
   diagnose,
@@ -124,7 +124,7 @@ const health = new PostgresHealthStore(db);
 const power = new PostgresPowerStore(db);
 const statusTime = new PostgresStatusTimeStore(db);
 const diagnostics = new PostgresDiagnosisStore(db);
-const diagnosis = diagnose({ uow: diagnostics, policy: ATTRIBUTION_POLICY_V2 });
+const diagnosis = diagnose({ uow: diagnostics, policy: DEFAULT_ATTRIBUTION_POLICY });
 const statusGaps = metrics.counter(
   'status_observation_gaps_total',
   "Jumps in a feed's status-observations.v1 sequence: facts charger-health never saw, by feed",

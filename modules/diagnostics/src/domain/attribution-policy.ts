@@ -68,6 +68,12 @@ export const ATTRIBUTION_POLICY_V2: AttributionPolicy = {
   supplyWaitMs: Duration.minutes(10),
 };
 
+/**
+ * The policy in force: the one the pipeline diagnoses with and the API reports. A new version
+ * replaces it here, once, for every composition root.
+ */
+export const DEFAULT_ATTRIBUTION_POLICY: AttributionPolicy = ATTRIBUTION_POLICY_V2;
+
 const AUTH_REFUSED = new Set(['AuthorizationRejected', 'RemoteStartRejected']);
 const AUTH_UNANSWERED = new Set(['AuthorizationTimeout', 'AuthorizationError']);
 /** Stop reasons for a reset or availability change the operator commanded (1.6 and 2.0.1 lists). */

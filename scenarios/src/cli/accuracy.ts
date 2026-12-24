@@ -7,7 +7,12 @@
 // mixed-faults, if attribution misses a target of design doc 0002 §7. The targets were set for
 // mixed-faults alone; other scenarios report them without failing on them. --policy runs an older
 // attribution policy, to measure the "before" of a change.
-import { ATTRIBUTION_POLICY_V1, ATTRIBUTION_POLICY_V2, type AttributionPolicy } from '@csp/diagnostics';
+import {
+  ATTRIBUTION_POLICY_V1,
+  ATTRIBUTION_POLICY_V2,
+  type AttributionPolicy,
+  DEFAULT_ATTRIBUTION_POLICY,
+} from '@csp/diagnostics';
 import {
   ATTRIBUTION_TARGETS,
   checkAttempts,
@@ -37,7 +42,7 @@ if (seedArg !== undefined && !/^\d+$/.test(seedArg)) {
   console.error(`Invalid seed "${seedArg}". Use a whole number, e.g. --seed=42.`);
   process.exit(2);
 }
-const policy = POLICIES[policyFlag?.slice('--policy='.length) ?? ATTRIBUTION_POLICY_V2.version];
+const policy = POLICIES[policyFlag?.slice('--policy='.length) ?? DEFAULT_ATTRIBUTION_POLICY.version];
 if (!policy) {
   console.error(`Unknown policy "${policyFlag}". Known: ${Object.keys(POLICIES).join(', ')}`);
   process.exit(2);

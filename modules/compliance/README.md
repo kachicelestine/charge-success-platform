@@ -38,14 +38,14 @@ when it is asked for, and stores nothing (ADR 0023).
 | Size band | An EVSE count as published: none, under 100, 100–999, 1,000–4,999, 5,000 or more |
 | Outage segment | charger-health's maximal interval of one port in one outage state (`Down` or `Offline`); the unit NEVI excludes |
 | Excluded outage | An outage segment in a permitted category, with evidence: every failure case about it is `direct` and in the same excludable domain, and the port went straight back to `Up` |
-| Counted reason | Why an outage stays counted: no failure case, not a direct Power or Vehicle answer, conflicting answers, still open, or not followed by `Up` |
+| Counted reason | Why an outage stays counted: no failure case, not a direct Power or Vehicle answer, conflicting answers, still open, not followed by `Up`, or after another outage |
 
 ## Events
 
 - **Consumes** no topic directly. It reads `charger-health`'s status time through that context's
   public query (`statusTimeQueries`), `open-data-ingestion`'s data quality and poll causes
   through `summariseDataQuality`, and for NEVI `charger-health`'s port time and outage segments
-  (`healthQueries.byPort`, `healthQueries.outages`) and `diagnostics`' failure cases
+  (`healthQueries.portTimeAndOutages`, one snapshot) and `diagnostics`' failure cases
   (`diagnosisQueries.failures`), all as a **Conformist**: it takes the upstream models as they
   are, and its mirror types match the upstream result shapes exactly.
 - **Publishes** the anonymised open-data report (Markdown and JSON), written by
@@ -60,9 +60,9 @@ when it is asked for, and stores nothing (ADR 0023).
 | `DataQualitySource` | outbound (query) | `open-data-ingestion`'s `summariseDataQuality` over the poll log, wrapped by `apps/open-data-report` |
 | `FeedLabeler` | outbound | `createHmacFeedLabeler` (HMAC-SHA256, `node:crypto`; refuses a key under 32 characters) |
 | `openDataReport` | query | `apps/open-data-report`; `renderOpenDataReportMarkdown` renders its result |
-| `PortTimeSource` | outbound (query) | `charger-health`'s `healthQueries` (`byPort`, `outages`), passed in by the composition root |
+| `PortTimeSource` | outbound (query) | `charger-health`'s `healthQueries` (`portTimeAndOutages`: per-port time and the segments from one snapshot), passed in by the composition root |
 | `FailureCaseSource` | outbound (query) | `diagnostics`' `diagnosisQueries` (`failures`) |
-| `neviQueries` | query | the NEVI report for a range of UTC days: `apps/api` and the offline pipeline. It reads failure cases from a day before the window (or the earliest segment), so a case decided before the window still explains a segment in it, and refuses a range with more than a million failed attempts |
+| `neviQueries` | query | the NEVI report for a range of UTC days: `apps/api` and the offline pipeline. It reads failure cases from a day before the window (or the earliest segment), so a case decided before the window still explains a segment in it, and refuses a range with one million or more failed attempts |
 | `complianceQueries` | query | one pack for one feed, for a caller such as the API (not wired yet) |
 
 ## Invariants
@@ -79,7 +79,8 @@ when it is asked for, and stores nothing (ADR 0023).
    lists feeds in label order; two feeds under one label refuse the report (tests). Sources whose
    licence asks for credit are credited once, by the source's name, never a feed's operator.
 7. NEVI: a port's excluded time never exceeds its outage time, its exclusions never overlap, every
-   exclusion names at least one `direct` case of its category, every outage segment in the window
+   exclusion names at least one `direct` case of its category and covers a whole outage (from no
+   other outage state, straight back to `Up`), every outage segment in the window
    is excluded or counted with a reason, and the report doesn't depend on input order (property
    tests).
 

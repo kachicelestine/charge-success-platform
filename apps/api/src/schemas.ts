@@ -330,6 +330,7 @@ const COUNTED = [
   'ConflictingAnswers',
   'StillOpen',
   'NotFollowedByUp',
+  'AfterAnotherOutage',
 ] as const;
 const intsOf = (keys: readonly string[]) => ({
   type: 'object',

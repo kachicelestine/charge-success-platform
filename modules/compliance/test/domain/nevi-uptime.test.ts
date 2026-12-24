@@ -23,6 +23,7 @@ const segment = (o: Partial<OutageSegment> & { startMin: number; endMin: number 
   evseId: 1,
   state: 'Down',
   stationWide: false,
+  previous: 'Up',
   startedAt: at(o.startMin),
   startedSeq: o.startMin * 10,
   endedAt: o.endMin === null ? null : at(o.endMin),
@@ -91,6 +92,7 @@ describe('us-nevi-680.116@v1: the worked example (nevi-uptime spec §5)', () => 
       ConflictingAnswers: 0,
       StillOpen: 0,
       NotFollowedByUp: 0,
+      AfterAnotherOutage: 0,
     });
   });
 
@@ -174,6 +176,25 @@ describe('us-nevi-680.116@v1: what stays counted', () => {
     ).toBe(1);
   });
 
+  it('a chain of outage states is one outage: neither part is excluded on evidence about where it began', () => {
+    // A power cut takes the station offline; it reboots faulted, then recovers. One direct Power case
+    // is about both segments, yet nothing shows the port would have worked once the power returned.
+    const power = failure('p', 'Power', 99, 103);
+    const r = one(
+      [
+        segment({ startMin: 100, endMin: 102, state: 'Offline', stationWide: true, next: 'Down' }),
+        segment({ startMin: 102, endMin: 105, previous: 'Offline' }),
+      ],
+      [power],
+    );
+    expect(r.exclusions).toEqual([]);
+    expect(r.counted).toMatchObject({ NotFollowedByUp: 1, AfterAnotherOutage: 1 });
+    // The same Down segment, reached from Up, is excluded.
+    expect(
+      one([segment({ startMin: 102, endMin: 105 })], [failure('p', 'Power', 101, 103)]).exclusions,
+    ).toHaveLength(1);
+  });
+
   it("a port outage is about its own port's attempts only; a station-wide one about any port's", () => {
     const other = failure('p', 'Power', 99, 103, { evseId: 2 });
     expect(one([segment({ startMin: 100, endMin: 101 })], [other]).counted.NoFailureCase).toBe(1);
@@ -231,6 +252,7 @@ describe('us-nevi-680.116@v1: properties', () => {
           stationWide: fc.boolean(),
           open: fc.boolean(),
           next: fc.constantFrom('Up' as const, 'Down' as const, 'Offline' as const),
+          previous: fc.constantFrom('Up' as const, 'Down' as const, 'Offline' as const, 'Unknown' as const),
         }),
         { maxLength: 12 },
       ),
@@ -260,6 +282,7 @@ describe('us-nevi-680.116@v1: properties', () => {
             endMin: r.open ? null : end,
             state: r.state,
             stationWide: r.stationWide,
+            previous: r.previous,
             startedSeq: i + 1,
             ...(r.open ? {} : { next: r.next }),
           }),
@@ -298,8 +321,12 @@ describe('us-nevi-680.116@v1: properties', () => {
             expect(mine[i]?.from ?? 0).toBeGreaterThanOrEqual(mine[i - 1]?.to ?? 0);
         }
         const byId = new Map(failures.map((f) => [f.attemptId, f]));
+        const bySeq = new Map(segments.map((s) => [s.startedSeq, s]));
         for (const e of r.exclusions) {
           expect(e.failures.length).toBeGreaterThan(0);
+          // The whole outage: it came from no other outage state and went straight back to Up.
+          expect(['Up', 'Unknown']).toContain(bySeq.get(e.segment.startedSeq)?.previous);
+          expect(bySeq.get(e.segment.startedSeq)?.next).toBe('Up');
           for (const ref of e.failures) {
             const f = byId.get(ref.attemptId);
             expect(f?.confidence).toBe('direct');

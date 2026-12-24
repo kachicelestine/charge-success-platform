@@ -228,7 +228,7 @@ export const buildApi = async (deps: ApiDeps): Promise<FastifyInstance> => {
       const r = await deps.nevi.uptime({ fromDay: req.query.from, toDay: req.query.to });
       if (!r.ok)
         throw Object.assign(
-          new Error(`the range holds more than ${r.error.limit} failed attempts: ask for a shorter range`),
+          new Error(`the range holds ${r.error.limit} or more failed attempts: ask for a shorter range`),
           { statusCode: 400 },
         );
       const { fromDay, toDay, ...report } = r.value;

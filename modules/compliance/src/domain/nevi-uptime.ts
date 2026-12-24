@@ -9,7 +9,8 @@ import type { TimeWindow } from './status-time.ts';
  *
  * An outage segment is excluded when every failure case about it is a `direct` answer in one domain
  * the pack maps to a permitted category (Power: utility interruption; Vehicle: vehicle fault), and
- * the port went straight from it back to Up. Anything else stays counted, and says why. The pack
+ * the port came to it from Up and went straight from it back to Up: the whole outage, start to end,
+ * is the one the evidence describes. Anything else stays counted, and says why. The pack
  * reads upstream facts as they are (Conformist): these input types mirror charger-health's and
  * diagnostics' query results.
  */
@@ -45,6 +46,8 @@ export type OutageSegment = {
   readonly evseId: number;
   readonly state: 'Down' | 'Offline';
   readonly stationWide: boolean;
+  /** The state the port came from; another outage state means this segment continues a longer outage. */
+  readonly previous: 'Up' | 'Down' | 'Offline' | 'Unknown';
   readonly startedAt: Instant;
   readonly startedSeq: number;
   readonly endedAt: Instant | null;
@@ -79,7 +82,9 @@ export type CountedReason =
   /** It hadn't ended: nothing shows the port would otherwise have worked. */
   | 'StillOpen'
   /** The port went from it to another outage state, not back to Up. */
-  | 'NotFollowedByUp';
+  | 'NotFollowedByUp'
+  /** It continues an outage that began in another state: its cases don't speak for that start. */
+  | 'AfterAnotherOutage';
 
 export const COUNTED_REASONS: readonly CountedReason[] = [
   'NoFailureCase',
@@ -87,6 +92,7 @@ export const COUNTED_REASONS: readonly CountedReason[] = [
   'ConflictingAnswers',
   'StillOpen',
   'NotFollowedByUp',
+  'AfterAnotherOutage',
 ];
 
 export type NeviExclusion = {
@@ -175,6 +181,7 @@ export const verdictOf = (
   if (first === undefined || categories.some((c) => c !== first)) return { counted: 'ConflictingAnswers' };
   if (s.endedAt === null) return { counted: 'StillOpen' };
   if (s.next !== 'Up') return { counted: 'NotFollowedByUp' };
+  if (s.previous === 'Down' || s.previous === 'Offline') return { counted: 'AfterAnotherOutage' };
   return { category: first };
 };
 
@@ -187,11 +194,18 @@ export const assessNeviUptime = (
 ): NeviUptime => {
   const counted = Object.fromEntries(COUNTED_REASONS.map((r) => [r, 0])) as Record<CountedReason, number>;
   const exclusions: NeviExclusion[] = [];
+  // Cases grouped by charger once, so matching scans one charger's cases per segment, not the fleet's.
+  const casesOf = new Map<string, FailureCase[]>();
+  for (const c of cases) {
+    const list = casesOf.get(c.chargerId);
+    if (list === undefined) casesOf.set(c.chargerId, [c]);
+    else list.push(c);
+  }
   for (const s of segments) {
     const from = Math.max(s.startedAt, window.from);
     const to = Math.min(s.endedAt ?? window.to, window.to);
     if (to <= from) continue; // nothing of it inside the window
-    const about = casesAbout(s, cases);
+    const about = casesAbout(s, casesOf.get(s.chargerId) ?? []);
     const v = verdictOf(s, about, pack);
     if ('counted' in v) {
       counted[v.counted]++;

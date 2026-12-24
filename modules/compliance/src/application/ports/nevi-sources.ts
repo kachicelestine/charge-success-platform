@@ -1,6 +1,6 @@
 /**
  * Where the NEVI pack's facts come from (ADR 0023). The composition root passes charger-health's
- * `healthQueries` (`byPort`, `outages`) and diagnostics' `diagnosisQueries` (`failures`), whose
+ * `healthQueries` (`portTimeAndOutages`) and diagnostics' `diagnosisQueries` (`failures`), whose
  * results already have these shapes: compliance takes upstream facts as they are (Conformist).
  */
 export type PortTimeRow = {
@@ -14,6 +14,7 @@ export type OutageSegmentRow = {
   readonly evseId: number;
   readonly state: 'Down' | 'Offline';
   readonly stationWide: boolean;
+  readonly previous: 'Up' | 'Down' | 'Offline' | 'Unknown';
   readonly startedAt: string;
   readonly startedSeq: number;
   readonly endedAt: string | null;
@@ -37,10 +38,15 @@ export type FailureCaseRow = {
 };
 
 export interface PortTimeSource {
-  /** Each port's time in whole UTC days [fromDay, toDay). */
-  byPort(range: { readonly fromDay: string; readonly toDay: string }): Promise<readonly PortTimeRow[]>;
-  /** Outage segments that overlap [from, to). */
-  outages(range: { readonly from: string; readonly to: string }): Promise<readonly OutageSegmentRow[]>;
+  /**
+   * Each port's time in whole UTC days [fromDay, toDay), and the outage segments that overlap those
+   * days, read from one snapshot: a segment that closed between two reads would pair with port time
+   * from before it closed.
+   */
+  portTimeAndOutages(range: { readonly fromDay: string; readonly toDay: string }): Promise<{
+    readonly ports: readonly PortTimeRow[];
+    readonly segments: readonly OutageSegmentRow[];
+  }>;
 }
 
 export interface FailureCaseSource {

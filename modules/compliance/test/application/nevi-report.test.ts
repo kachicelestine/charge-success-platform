@@ -16,6 +16,7 @@ const cut: OutageSegmentRow = {
   evseId: 1,
   state: 'Offline',
   stationWide: true,
+  previous: 'Up',
   startedAt: '2026-03-02T00:05:00.000Z',
   startedSeq: 40,
   endedAt: '2026-03-02T00:07:00.000Z',
@@ -40,10 +41,15 @@ const attempt: FailureCaseRow = {
 const sources = (cases: readonly FailureCaseRow[]) => {
   const asked: { from: string; to: string; limit: number }[] = [];
   const ports: PortTimeSource = {
-    byPort: async () => [
-      { chargerId: 'CP-1', evseId: 1, time: { upMs: DAY - 2 * MIN, downMs: 0, offlineMs: 2 * MIN } },
-    ],
-    outages: async (r) => (cut.startedAt < r.to && (cut.endedAt ?? r.to) > r.from ? [cut] : []),
+    portTimeAndOutages: async (r) => {
+      const [from, to] = [`${r.fromDay}T00:00:00.000Z`, `${r.toDay}T00:00:00.000Z`];
+      return {
+        ports: [
+          { chargerId: 'CP-1', evseId: 1, time: { upMs: DAY - 2 * MIN, downMs: 0, offlineMs: 2 * MIN } },
+        ],
+        segments: cut.startedAt < to && (cut.endedAt ?? to) > from ? [cut] : [],
+      };
+    },
   };
   const failures: FailureCaseSource = {
     failures: async (f) => {
@@ -81,7 +87,9 @@ describe('neviQueries.uptime', () => {
     const early = { ...cut, startedAt: '2026-03-01T23:50:00.000Z', endedAt: '2026-03-02T00:10:00.000Z' };
     const r = await neviQueries({
       ...s,
-      ports: { ...s.ports, outages: async () => [early] },
+      ports: {
+        portTimeAndOutages: async (r) => ({ ...(await s.ports.portTimeAndOutages(r)), segments: [early] }),
+      },
       failures: s.failures,
     }).uptime({ fromDay: '2026-03-02', toDay: '2026-03-03' });
     expect(s.asked[0]?.from).toBe('2026-02-28T23:50:00.000Z');

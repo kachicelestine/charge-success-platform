@@ -34,10 +34,7 @@ export const neviQueries = (deps: {
       from: instant(`${range.fromDay}T00:00:00.000Z`),
       to: instant(`${range.toDay}T00:00:00.000Z`),
     };
-    const [ports, rows] = await Promise.all([
-      deps.ports.byPort(range),
-      deps.ports.outages({ from: iso(window.from), to: iso(window.to) }),
-    ]);
+    const { ports, segments: rows } = await deps.ports.portTimeAndOutages(range);
     // A loop, not Math.min(...rows): a year of a large fleet's segments would overflow the call stack.
     let earliest: number = window.from;
     for (const s of rows) earliest = Math.min(earliest, instant(s.startedAt));

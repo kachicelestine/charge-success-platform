@@ -10,12 +10,6 @@ export const healthQueries = (rm: HealthReadModel) => ({
     (await rm.portTimeByCharger(range)).map((r) => ({ chargerId: r.chargerId, ...summarise(r.time) })),
   byDay: async (range: DayRange) =>
     (await rm.portTimeByDay(range)).map((r) => ({ day: r.day, ...summarise(r.time) })),
-  byPort: async (range: DayRange) =>
-    (await rm.portTimeByPort(range)).map((r) => ({
-      chargerId: r.chargerId,
-      evseId: r.evseId,
-      ...summarise(r.time),
-    })),
   /** Outage segments overlapping [from, to) (ADR 0023). */
   outages: (range: InstantRange) => rm.outageSegments(range),
   /** Per-port time and the segments overlapping the days, from one snapshot: what the NEVI pack reads. */

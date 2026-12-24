@@ -670,6 +670,36 @@ describe("StationDiagnosis under attribution/v2: the supply verdict of the attem
     expect(late.state.supplies).toEqual([]);
   });
 
+  it('a case stops waiting the moment the hard cap passes its start, not at the next prune step', () => {
+    // Two drained drivers, two minutes apart. The later one, still inside the cap, holds the
+    // horizon close enough that no prune step runs when the cap passes the first one's start.
+    const first = drained(0, 'a-1');
+    const second = drained(2 * MIN, 'a-2');
+    const decided = runWith(P2, [
+      ...first.facts,
+      ...second.facts,
+      failed(first.a),
+      failed(second.a),
+      fact(tick(second.windowEndMs + WAIT)),
+    ]);
+    expect(decided.state.cases.map((c) => c.awaitingSupply)).toEqual([[first.end.seq], [second.end.seq]]);
+    const held = runWith(
+      P2,
+      [fact(tick(7 * 60 * MIN)), { kind: 'Attempt', seq: 99, at: at(7 * 60 * MIN), failed: null }],
+      decided.state,
+    );
+    expect(held.state.prunedBefore).toBe(first.a.startedAt);
+    const capped = runWith(P2, [fact(tick(P2.maxRetentionMs + 1))], held.state);
+    expect(capped.state.prunedBefore).toBe(first.a.startedAt);
+    // The first case is past the cap: its verdict counts for nothing. The second still waits.
+    const late = runWith(
+      P2,
+      [verdict(supplyOf(first.end, 'Exhausted')), verdict(supplyOf(second.end, 'Exhausted'))],
+      capped.state,
+    );
+    expect(late.events.map((e) => [e.failure.attempt.attemptId, e.failure.revision])).toEqual([['a-2', 2]]);
+  });
+
   it('a case whose window straddles the hard cap stops waiting: its verdict never re-runs a cut window', () => {
     // Decided three hours after it started: the cap can pass its start while its window is still held.
     const occupied = status(0, 1, 'Occupied');

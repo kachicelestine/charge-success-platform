@@ -209,6 +209,15 @@ const sameSeqs = (x: readonly number[], y: readonly number[]) =>
   x.length === y.length && x.every((v, i) => v === y[i]);
 
 /**
+ * A classified case waits for its verdicts until the hard cap behind the charger passes its start
+ * (ADR 0022). Decided by charger time, not by when a prune step last ran, so a verdict past the cap
+ * counts for nothing even before the step that clears the wait.
+ */
+const stillWaits = (c: FailureCase, s: StationDiagnosis, p: AttributionPolicy): boolean =>
+  c.awaitingSupply.length > 0 &&
+  (s.watermark === null || c.attempt.startedAt >= s.watermark - p.maxRetentionMs);
+
+/**
  * Re-runs the rules on a classified case after something in its window arrived late. A different
  * answer appends a revision; the same answer emits nothing and keeps the case's evidence, though
  * what it still waits for may change.
@@ -291,7 +300,9 @@ export const applyInput = (
       s = {
         ...s,
         cases: s.cases.map((c) =>
-          c.awaitingSupply.includes(x.sourceSeq) ? revisit(current, c, p, x.endedAt, events) : c,
+          c.awaitingSupply.includes(x.sourceSeq) && stillWaits(c, current, p)
+            ? revisit(current, c, p, x.endedAt, events)
+            : c,
         ),
       };
     }
@@ -336,8 +347,7 @@ export const applyInput = (
     let horizon = Math.max(cap, slower - p.retentionMs) as Instant;
     for (const a of s.pending) if (a.startedAt < horizon) horizon = a.startedAt;
     for (const c of s.cases)
-      if (c.awaitingSupply.length > 0)
-        horizon = Math.min(horizon, Math.max(c.attempt.startedAt, cap)) as Instant;
+      if (stillWaits(c, s, p) && c.attempt.startedAt < horizon) horizon = c.attempt.startedAt;
     if (s.prunedBefore === null || horizon - s.prunedBefore >= PRUNE_STEP_MS) {
       const cases = s.cases.some((c) => windowEnd(c.attempt, p) < horizon)
         ? s.cases.filter((c) => windowEnd(c.attempt, p) >= horizon)
@@ -349,9 +359,9 @@ export const applyInput = (
         supplies: s.supplies.some((x) => x.endedAt < horizon)
           ? s.supplies.filter((x) => x.endedAt >= horizon)
           : s.supplies,
-        cases: cases.some((c) => c.awaitingSupply.length > 0 && c.attempt.startedAt < horizon)
+        cases: cases.some((c) => c.awaitingSupply.length > 0 && !stillWaits(c, s, p))
           ? cases.map((c) =>
-              c.awaitingSupply.length > 0 && c.attempt.startedAt < horizon ? { ...c, awaitingSupply: [] } : c,
+              c.awaitingSupply.length > 0 && !stillWaits(c, s, p) ? { ...c, awaitingSupply: [] } : c,
             )
           : cases,
       };

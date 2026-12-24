@@ -6,6 +6,9 @@ export {
   type ExpectedAttempt,
   idle,
   perform,
+  RATED_W,
+  STARTS_TRANSACTION,
+  type Supply,
 } from './behaviors.ts';
 export { withReplays, withRetransmissions } from './chaos.ts';
 export { ManualClock } from './clock.ts';

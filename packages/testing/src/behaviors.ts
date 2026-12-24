@@ -28,6 +28,7 @@ export const BEHAVIORS = [
   'powerModuleFailure',
   'chargerScreenFrozen',
   'chargerCommLost',
+  'siteDepleted',
 ] as const;
 export type Behavior = (typeof BEHAVIORS)[number];
 
@@ -61,12 +62,61 @@ export const EXPECTED: Readonly<Record<Behavior, readonly ExpectedAttempt[]>> = 
   powerModuleFailure: failed('NoEnergyDelivered'),
   chargerScreenFrozen: failed('NoTransaction'),
   chargerCommLost: failed('StoppedBeforeThreshold'),
+  siteDepleted: failed('NoEnergyDelivered'),
 };
+
+/** Behaviours that start a transaction: a charger with nothing to offer turns these drivers away. */
+export const STARTS_TRANSACTION: ReadonlySet<Behavior> = new Set<Behavior>([
+  'success',
+  'tapFirstSuccess',
+  'earlyStop',
+  'noEnergy',
+  'retryAfterRejection',
+  'evRefusal',
+  'powerLoss',
+  'firmwareCrash',
+  'undervoltage',
+  'overheat',
+  'powerModuleFailure',
+  'chargerCommLost',
+  'siteDepleted',
+]);
 
 const MIN = 60_000;
 
-/** State a behaviour needs across calls: the connector's cumulative meter register. */
-export type BehaviorContext = { meterWh: number; n: number };
+/** The simulated chargers' rating: what they offer a car (Power.Offered) when nothing limits them. */
+export const RATED_W = 50_000;
+
+/**
+ * Where a charger's power comes from, when something other than its rating limits it (an on-site
+ * battery, for example). Without one, a charger offers its rating.
+ */
+export interface Supply {
+  /** What the charger can offer a car right now, in W. */
+  offeredW(): number;
+  /** A car drew this much power for this long. */
+  draw(watts: number, ms: number): void;
+}
+
+/**
+ * State a behaviour needs across calls: the connector's cumulative meter register, and the supply
+ * behind the charger, if one limits it.
+ */
+export type BehaviorContext = { meterWh: number; n: number; supply?: Supply };
+
+const offered = (ctx: BehaviorContext): number => ctx.supply?.offeredW() ?? RATED_W;
+
+/**
+ * Draws up to `wantW` for `ms`, limited by what the charger offers: advances the meter and the
+ * supply, and returns the sample to report.
+ */
+const drawFor = (ctx: BehaviorContext, wantW: number, ms: number, voltageV: number) => {
+  const offeredW = offered(ctx);
+  const powerW = Math.min(wantW, offeredW);
+  ctx.meterWh += Math.round((powerW * ms) / 3_600_000);
+  ctx.supply?.draw(powerW, ms);
+  return { energyWh: ctx.meterWh, powerW, offeredW, voltageV };
+};
 
 /** The reason to send, from each version's own list: 1.6 has no `StoppedByEV` or `PowerQuality`. */
 const byVersion = (c: VirtualCharger, r: { readonly v16: V16StopReason; readonly v201: V201Reason }) =>
@@ -82,11 +132,9 @@ const charge = async (
 ) => {
   await c.startTransaction(evse, token, ctx.meterWh);
   await c.status(evse, 'Charging');
-  const whPerMin = (powerW / 60) | 0;
   for (let m = 0; m < minutes; m++) {
     c.advance(MIN);
-    ctx.meterWh += whPerMin;
-    await c.meter(evse, { energyWh: ctx.meterWh, powerW, voltageV: 230 });
+    await c.meter(evse, drawFor(ctx, powerW, MIN, 230));
   }
 };
 
@@ -119,8 +167,7 @@ const startCharging = async (c: VirtualCharger, evse: number, ctx: BehaviorConte
  */
 const deliverBriefly = async (c: VirtualCharger, evse: number, ctx: BehaviorContext, voltageV = 230) => {
   c.advance(30_000);
-  ctx.meterWh += 100;
-  await c.meter(evse, { energyWh: ctx.meterWh, powerW: 12_000, voltageV });
+  await c.meter(evse, drawFor(ctx, 12_000, 30_000, voltageV));
 };
 
 /** Faults a charger reports mid-session, with the stop reason each version can send. */
@@ -207,23 +254,30 @@ export const perform = async (
       await c.startTransaction(evse, token, ctx.meterWh);
       await c.status(evse, 'Charging');
       c.advance(30_000);
-      ctx.meterWh += 150;
-      await c.meter(evse, { energyWh: ctx.meterWh, powerW: 18_000, voltageV: 230 });
+      await c.meter(evse, drawFor(ctx, 18_000, 30_000, 230));
       c.advance(30_000);
       await finish(c, evse, ctx, 'EVDisconnected');
       return;
     // Zero energy. In 2.0.1 the charging state says who held it back: the car (SuspendedEV) or
     // the charger (SuspendedEVSE). This 1.6 charger sends no suspended status, so in 1.6 the two
     // are evidence twins.
+    //
+    // A site with nothing left to give (an on-site battery at its floor) plays the same way as a
+    // failed power module, except that the charger offers nothing (Power.Offered 0), where a
+    // failed module still offers its rating. One session can't say which: a site cap or a
+    // charging limit from the CSMS also offers nothing. What says "depleted" is the sessions
+    // before it (`docs/specs/power-signals.md`).
     case 'noEnergy':
-    case 'powerModuleFailure': {
+    case 'powerModuleFailure':
+    case 'siteDepleted': {
       const suspended = b === 'noEnergy' ? 'EV' : 'EVSE';
       await c.status(evse, 'Preparing');
       await c.authorize(token);
       await c.startTransaction(evse, token, ctx.meterWh);
       for (let m = 0; m < 3; m++) {
         c.advance(MIN);
-        await c.meter(evse, { energyWh: ctx.meterWh, powerW: 0, voltageV: 230 }, { suspended });
+        const offeredW = b === 'siteDepleted' ? 0 : offered(ctx);
+        await c.meter(evse, { energyWh: ctx.meterWh, powerW: 0, offeredW, voltageV: 230 }, { suspended });
       }
       await finish(c, evse, ctx, 'Local');
       return;
@@ -240,7 +294,11 @@ export const perform = async (
       await startCharging(c, evse, ctx, token);
       await deliverBriefly(c, evse, ctx);
       await c.status(evse, 'SuspendedEV');
-      await c.meter(evse, { energyWh: ctx.meterWh, powerW: 0, voltageV: 230 }, { suspended: 'EV' });
+      await c.meter(
+        evse,
+        { energyWh: ctx.meterWh, powerW: 0, offeredW: offered(ctx), voltageV: 230 },
+        { suspended: 'EV' },
+      );
       c.advance(20_000);
       await finish(
         c,

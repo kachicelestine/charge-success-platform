@@ -62,7 +62,7 @@ export const LABELS: Readonly<Record<FailingBehavior, Label>> = {
   noEnergy: { domain: 'Vehicle', cause: 'The car drew no energy.', mrec: null },
   powerModuleFailure: {
     domain: 'Charger',
-    cause: 'A power module failed, so the charger offered no energy.',
+    cause: 'A power module failed: the charger offered its rating and delivered nothing.',
     mrec: null,
   },
   evRefusal: { domain: 'Vehicle', cause: "The car's battery management stopped charging.", mrec: null },
@@ -78,6 +78,12 @@ export const LABELS: Readonly<Record<FailingBehavior, Label>> = {
     mrec: 'CX006',
   },
   overheat: { domain: 'Charger', cause: 'The charger overheated.', mrec: 'CX003' },
+  // Decided by the sessions before it, not by its own frames (power-signals spec §3).
+  siteDepleted: {
+    domain: 'Power',
+    cause: "Back-to-back sessions drained the site's battery, so the charger had nothing to offer.",
+    mrec: null,
+  },
 };
 
 /**

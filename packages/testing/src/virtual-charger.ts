@@ -8,6 +8,8 @@ export type Fault = { readonly errorCode: string; readonly vendorErrorCode?: str
 export type Sample = {
   readonly energyWh: number;
   readonly powerW?: number;
+  /** Power.Offered: the most the charger offers the car right now. */
+  readonly offeredW?: number;
   readonly voltageV?: number;
   readonly socPercent?: number;
 };
@@ -188,6 +190,7 @@ export class VirtualCharger {
         : { value: Math.round(value * 10) / 10, measurand, context, unitOfMeasure: { unit }, ...extra };
     const sampled = [sv(s.energyWh, 'Energy.Active.Import.Register', 'Wh')];
     if (s.powerW !== undefined) sampled.push(sv(s.powerW, 'Power.Active.Import', 'W'));
+    if (s.offeredW !== undefined) sampled.push(sv(s.offeredW, 'Power.Offered', 'W'));
     if (s.voltageV !== undefined) sampled.push(sv(s.voltageV, 'Voltage', 'V', { phase: 'L1-N' }));
     if (s.socPercent !== undefined) sampled.push(sv(s.socPercent, 'SoC', 'Percent'));
     return { timestamp: this.nowIso(), sampledValue: sampled };

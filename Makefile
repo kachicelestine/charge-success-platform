@@ -17,7 +17,7 @@ COMPOSE  := docker compose $(foreach p,$(PROFILES),--profile $(p))
 
 .DEFAULT_GOAL := help
 .PHONY: help bootstrap doctor install up down stop reset logs logs-once ps top demo demo-offline \
-        accuracy test test-int typecheck lint fix arch contracts verify
+        accuracy test test-int mutation typecheck lint fix arch contracts verify
 
 help: ## List targets
 	@node scripts/make-help.mjs Makefile
@@ -79,6 +79,9 @@ test: ## Unit, property and contract tests (in-memory)
 
 test-int: ## Integration tests against real Postgres (Testcontainers)
 	pnpm test:int
+
+mutation: ## Mutation testing of the diagnostics domain (Stryker; fails below 80%; slow on two cores, CI runs it)
+	pnpm --filter @csp/diagnostics mutation
 
 typecheck: ## TypeScript 7 (native) per package
 	pnpm typecheck

@@ -10,7 +10,8 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "vitest run --config ../../vitest.shared.ts",
-    "test:int": "vitest run --config ../../vitest.integration.ts"
+    "test:int": "vitest run --config ../../vitest.integration.ts",
+    "mutation": "stryker run"
   },
   "dependencies": {
     "@csp/event-contracts": "workspace:*",
@@ -19,6 +20,8 @@
   },
   "devDependencies": {
     "@csp/testing": "workspace:*",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/vitest-runner": "catalog:",
     "fast-check": "catalog:",
     "vitest": "catalog:"
   }

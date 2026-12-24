@@ -21,7 +21,7 @@ and changes nothing.
 Python isn't needed: none of this project's tools are written in Python.
 
 The workspace pins the rest itself: TypeScript 7 (native compiler), Biome, Vitest, fast-check,
-dependency-cruiser and Turborepo all come from the `pnpm-workspace.yaml` catalog.
+Stryker, dependency-cruiser and Turborepo all come from the `pnpm-workspace.yaml` catalog.
 `pnpm install --frozen-lockfile` gives every machine the same versions.
 
 ### Container images
@@ -95,6 +95,7 @@ it detected. Measured resource use is in [capacity.md](capacity.md).
 | `make demo-offline SCENARIO=baseline` | The same scenario through the real bounded contexts, in memory (no Docker) |
 | `make verify` | Lint, architecture rules, contract compatibility, typecheck, unit and property tests (what CI runs first) |
 | `make test-int` | Integration tests against real Postgres (Testcontainers) |
+| `make mutation` | Mutation testing of the diagnostics domain (Stryker); fails below a score of 80%. Slow on two cores, so CI runs it on every PR; the report is in `modules/diagnostics/reports/mutation/` |
 | `make top` | `docker stats` for this project's containers |
 | `docker volume create csp-open-data && docker compose --profile open-data up -d open-data-collector` | Start collecting real UK and EU open data (ADR 0014, ADR 0017). While the core stack runs, it also publishes the facts to Kafka as `status-observations.v1`, catching up from its log whenever Kafka returns (ADR 0016). Metrics at http://localhost:10040/metrics; logs with `docker compose logs -f open-data-collector`. Stop: `docker compose stop open-data-collector`. The data lives in the external volume `csp-open-data`, which no compose or make command removes |
 | `make reset` | **Destructive:** removes containers **and** volumes (Postgres, Kafka, the gateway WAL). Not `csp-open-data`: the collector notices the new topic and publishes its whole log to it again |

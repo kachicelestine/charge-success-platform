@@ -16,6 +16,8 @@ catalog:
   "@fastify/cors": 11.4.3
   "@fastify/swagger": 9.10.0
   "@fastify/swagger-ui": 6.1.5
+  "@stryker-mutator/core": 10.2.0
+  "@stryker-mutator/vitest-runner": 10.2.0
   "@testcontainers/kafka": 12.2.3
   "@testcontainers/postgresql": 12.2.3
   "@types/node": 26.6.12

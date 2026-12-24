@@ -1,7 +1,8 @@
 # Attribution spec: who failed
 
 - Status: **v2, in force** · 2026-12-24. v1 (2026-12-23) is superseded: its rules are v2's without
-  rule 11a, and cases it decided keep `attribution/v1`.
+  rule 11a. Revisions v1 decided keep `attribution/v1`; a later revision records the policy that
+  decided it.
 - Policy: `attribution/v2`
 - Code: [`attribution-policy.ts`](../../modules/diagnostics/src/domain/attribution-policy.ts) (the
   rules), [`station-diagnosis.ts`](../../modules/diagnostics/src/domain/station-diagnosis.ts) (the
@@ -31,7 +32,7 @@ Each failed attempt (an `AttemptFailed` on `attempts.v1`) gets one **failure cas
 | `rule` | The rule that decided, for example `power.stop-reason` |
 | `nextAction` | What an operator should do next (§6) |
 | `evidence` | The attempt's own charger-event seqs plus the facts the rule used. Never empty |
-| `policyVersion`, `revision` | `attribution/v2` (a case v1 decided keeps `attribution/v1`); 1, then one more per reclassification (§4) |
+| `policyVersion`, `revision` | The policy that decided this revision: `attribution/v2`, or `attribution/v1` for a revision decided before v2 (a v1 case reclassified after it records `attribution/v2` on the new revision); 1, then one more per reclassification (§4) |
 
 **Errors are not symmetric.** Blaming the car hides a broken charger, and blaming the charger sends
 a wasted truck. The policy answers Unknown whenever its evidence doesn't name one side. It never
@@ -108,7 +109,7 @@ none: a later fault with a code is treated as a symptom of the first.
   hints at a supply cut; v1 doesn't choose.
 - **Fault codes before suspension.** A code is the charger's own diagnosis. Suspension says only
   who held energy back.
-- **The pattern after every direct rule, before the charger's suspension (11a).** A verdict on the
+- **The pattern after codes, stop reasons and restarts, before the charger's suspension (11a).** A verdict on the
   station's history is weaker than a code or a stop reason, so those still decide. But a charger
   with nothing to offer holds energy back, so `SuspendedEVSE` is what a drained site looks like from
   the charger: the verdict explains it, and rule 11b no longer blames the charger for it. On OCPP 1.6
@@ -152,7 +153,8 @@ none: a later fault with a code is treated as a symptom of the first.
 - A case decided without a verdict lists the transaction ends it waits for. Each verdict's arrival
   re-runs the rules on it: a different answer appends a revision, the same answer emits nothing.
 - A case still waiting keeps its window: it is never pruned until its verdicts arrive, up to the
-  hard cap. Past the cap it stops waiting, and a verdict that comes later counts for nothing.
+  hard cap. Once charger time passes the cap beyond its start it stops waiting, and a verdict that
+  comes later counts for nothing, whether or not its window has been pruned yet.
 - A verdict can arrive before its transaction end, or before the attempt. It is held until the
   transaction end counts for a case, and pruned with the facts of that end's instant.
 - In production a verdict arrives within the relay's latency, long before the wait runs out. The
@@ -229,8 +231,8 @@ extensible.
   (power-signals spec §9).
 - **The pattern needs its verdict.** If charger-health is down for more than 10 minutes, a drained
   driver's case reads v1's answer (Charger on 2.0.1, Unknown on 1.6) until the verdict comes and
-  appends Power as revision 2. A consumer acting on revision 1 in that window would act on v1's
-  answer.
+  appends Power as revision 2, if it comes within the 30-day hard cap; later, it counts for
+  nothing. A consumer acting on revision 1 in that window would act on v1's answer.
 - **No meter values.** Voltage and power readings aren't read. The simulator's undervoltage is
   decided by its fault code, not by its 196 V reading.
 - **No trigger reasons.** `charger-events.v1` doesn't carry 2.0.1 `triggerReason`. No v1 rule
@@ -304,10 +306,17 @@ days, half of them behind a simulated on-site battery. The v1 row is
 
 **attribution/v2 (slice 4d).**
 - 10 more policy examples and a property: v2 differs from v1 only where rule 11a decides, and uses
-  only the facts and verdicts it was given. 10 more aggregate specs (the wait, the late verdict, the
+  only the facts and verdicts it was given. 11 more aggregate specs (the wait, the late verdict, the
   hold, the hard cap, a verdict before its transaction end) and the three-stream property.
 - **Mutations by hand**, each killed by at least one test: no re-run when a verdict arrives; no hold
   on a waiting case; no release of the hold at the hard cap; no wait at all.
+- **Code review** found two defects, each fixed with a test that fails when the fix is reverted:
+  - a verdict past the hard cap could still append a revision, because a wait ended only when a
+    prune step ran, at most every five minutes. Whether a case still waits is now decided by charger
+    time;
+  - the signals consumer held verdicts to the values the contract lists today, so a verdict
+    charger-health adds later would have been refused instead of read as `Unknown`. The contract
+    marks that list extensible; the consumer now reads it as a tolerant reader.
 - **The properties were checked by mutation too, and that found a defect in the test suite.**
   fast-check 5's `assert` returns a promise, and 26 property tests across the repo didn't await it.
   A failing property surfaced only as an unhandled error after its test had passed. Vitest still

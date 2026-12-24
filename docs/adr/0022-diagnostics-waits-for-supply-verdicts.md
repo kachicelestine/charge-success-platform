@@ -38,12 +38,13 @@ Four questions had to be settled:
    without its verdict lists the ends it waits for. Each verdict's arrival re-runs the rules on that
    case. A different answer appends a revision; the same answer emits nothing. Until its verdicts
    arrive, the case's window is never pruned, up to the 30-day hard cap. Past the cap the case stops
-   waiting, and a verdict that comes later counts for nothing.
+   waiting, and a verdict that comes later counts for nothing. That is decided by charger time, not
+   by when evidence is next pruned.
 5. **`attribution/v2`: v1 plus one pattern rule.** `power.supply-exhausted`, confidence `pattern`,
    answers Power with `CheckSiteSupply` when a verdict on the attempt's own transaction is
    `Exhausted`, the failure is `NoEnergyDelivered`, and nothing on the car's side explains it. It
-   sits after every rule that reads direct evidence, because a pattern is weaker than a fault code or
-   a stop reason. It sits before the charger's own suspension, because that suspension is what a
+   sits after the rules that read fault codes, stop reasons and restarts, because a pattern is weaker
+   than any of them, and any sign from the car stops it. It sits before the charger's own suspension, because that suspension is what a
    drained site looks like from the charger. v1 stays in the code, unchanged, so the change can be
    measured against it.
 

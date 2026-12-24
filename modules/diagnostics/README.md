@@ -92,10 +92,11 @@ concurrency turns the second writer into a retry, not a lost update.
 ## Tests
 
 54 policy examples and properties, one per rule and precedence edge, and v2 differing from v1 only
-where its pattern rule decides · 30 aggregate specs and properties: the final answers don't depend on
+where its pattern rule decides · 31 aggregate specs and properties: the final answers don't depend on
 how the three topics interleave (late facts and late verdicts included, some past the retention),
-each failed attempt gets one case with gapless revisions, and a waiting case holds its evidence · use-case tests (outbox validated against `failures.v1`,
-replay, flush, concurrency conflict) · inbound adapter tests · one store contract suite, run against
+each failed attempt gets one case with gapless revisions, and a waiting case holds its evidence
+until charger time passes the cap · use-case tests (outbox validated against `failures.v1`,
+replay, flush, concurrency conflict) · inbound adapter tests, including a verdict added to the contract later reading as `Unknown` · one store contract suite, run against
 the in-memory store and real Postgres (Testcontainers): supply verdicts and waits kept across a save,
 stale saves, two overlapping saves at
 one version (exactly one wins), rollback of aggregate, outbox and

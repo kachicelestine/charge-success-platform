@@ -168,11 +168,11 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Live equals domain | Every `docker compose up` that loads data runs `verify` (also the CI e2e job) |
 | Each attempt matches what the driver did | `make accuracy`: attempts graded against the simulator's per-intent record (3,656 of 3,656 baseline, 3,598 of 3,598 mixed-faults), with 16 mutations killed |
 | Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline; 542 of 543 power-limited, the miss explained in the [spec](docs/specs/fault-attribution.md) §9); property tests for one answer per failure whatever the order of the three input topics; 39 hand mutations of the rules, 37 killed and 2 equivalent, and 4 of the wait for supply verdicts, all killed |
-| Power signals point at the drained sites | `make accuracy SCENARIO=power-limited`: 74 of 74 turned-away drivers judged `Exhausted`, and all 74 blamed on the power; no `Depleting` or `Exhausted` verdict at a charger without a battery in any scenario, and no wrong answer inferred across sessions (each check fails the build) |
+| Power signals point at the drained sites | `make accuracy SCENARIO=power-limited`: 74 of 74 turned-away drivers judged `Exhausted`, and all 74 blamed on the power. The command fails on any `Depleting` or `Exhausted` verdict at a charger without a battery, and on any wrong answer inferred across sessions; a ground-truth test on a shorter run of the same scenario fails if any turned-away driver is judged otherwise or answered anything but Power |
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: seven topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 626 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 629 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:
@@ -200,7 +200,8 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
   they offer, and a charging profile that lowers a site's limit session after session would look
   like a draining battery, so attribution would blame the power ([spec](docs/specs/power-signals.md)
   §9). If the verdicts run more than 10 minutes late, a drained driver's first answer is the one
-  without them, corrected by a revision when the verdict arrives.
+  without them, corrected by a revision when the verdict arrives, as long as that's within the
+  30-day retention.
 - **A single-node Compose stack**, for development and demos, not a production deployment.
 
 ## Status

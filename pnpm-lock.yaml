@@ -300,6 +300,9 @@ importers:
       '@csp/charging-sessions':
         specifier: workspace:*
         version: link:../../modules/charging-sessions
+      '@csp/diagnostics':
+        specifier: workspace:*
+        version: link:../../modules/diagnostics
       '@csp/platform':
         specifier: workspace:*
         version: link:../../packages/platform

@@ -1,5 +1,6 @@
 import type { HealthQueries } from '@csp/charger-health';
 import type { ChargingQueries } from '@csp/charging-sessions';
+import type { DiagnosisQueries, FailureView } from '@csp/diagnostics';
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
@@ -9,6 +10,7 @@ import * as s from './schemas.ts';
 export type ApiDeps = {
   readonly charging: ChargingQueries;
   readonly health: HealthQueries;
+  readonly diagnosis: DiagnosisQueries;
   readonly ready: () => Promise<boolean>;
   readonly defaultRange: { readonly from: string; readonly to: string };
   readonly policies: Readonly<Record<string, string>>;
@@ -40,7 +42,7 @@ const badRange = (r: Range): string | null => {
 };
 
 /**
- * The query API: a thin backend-for-frontend over two bounded contexts' public query use cases.
+ * The query API: a thin backend-for-frontend over three bounded contexts' public query use cases.
  * It joins their answers by day or charger for display and owns no metric formula: every number
  * comes from a context's domain function.
  */
@@ -53,9 +55,14 @@ export const buildApi = async (deps: ApiDeps): Promise<FastifyInstance> => {
       info: {
         title: 'Charge Success Platform API',
         version: '1.0.0',
-        description: `First-time charge success next to reported uptime. ${NOTICE}`,
+        description: `First-time charge success next to reported uptime, and who failed. ${NOTICE}`,
       },
-      tags: [{ name: 'fleet' }, { name: 'chargers' }, { name: 'ops' }],
+      tags: [
+        { name: 'fleet' },
+        { name: 'chargers' },
+        { name: 'who failed', description: 'Each failed attempt attributed to one side, with evidence' },
+        { name: 'ops' },
+      ],
     },
   });
   await app.register(swaggerUi, { routePrefix: '/docs' });
@@ -157,6 +164,48 @@ export const buildApi = async (deps: ApiDeps): Promise<FastifyInstance> => {
         firstOnly: req.query.firstOnly,
       });
       return { simulated: true, reasons };
+    },
+  );
+
+  app.get<{ Querystring: Range }>(
+    '/v1/fleet/attribution',
+    {
+      schema: {
+        tags: ['who failed'],
+        summary: 'Who failed: failed attempts by fault domain and by the rule that answered',
+        querystring: s.rangeQuery,
+        response: { 200: s.attributionResponse, 400: s.problem },
+      },
+    },
+    async (req) => {
+      guard(req.query);
+      return { simulated: true, ...req.query, ...(await deps.diagnosis.summary(instants(req.query))) };
+    },
+  );
+
+  app.get<{
+    Querystring: Range & { chargerId?: string; domain?: FailureView['domain']; limit: number };
+  }>(
+    '/v1/failures',
+    {
+      schema: {
+        tags: ['who failed'],
+        summary:
+          'Failed attempts, newest first: who failed, the rule, the MREC code, the next action, the evidence',
+        querystring: s.failureCasesQuery,
+        response: { 200: s.failureCasesResponse, 400: s.problem },
+      },
+    },
+    async (req) => {
+      guard(req.query);
+      const { chargerId, domain, limit } = req.query;
+      const failures = await deps.diagnosis.failures({
+        ...instants(req.query),
+        limit,
+        ...(chargerId ? { chargerId } : {}),
+        ...(domain ? { domain } : {}),
+      });
+      return { simulated: true, failures };
     },
   );
 

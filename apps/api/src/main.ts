@@ -1,6 +1,7 @@
 /** Composition root of the query API: config → Postgres read models → query use cases → Fastify. */
 import { healthQueries, PostgresHealthStore } from '@csp/charger-health';
 import { chargingQueries, DEFAULT_POLICIES, PostgresChargingStore } from '@csp/charging-sessions';
+import { DEFAULT_ATTRIBUTION_POLICY, diagnosisQueries, PostgresDiagnosisStore } from '@csp/diagnostics';
 import { createDatabase, createLogger, onShutdown, readConfig } from '@csp/platform';
 import { buildApi } from './app.ts';
 
@@ -22,6 +23,7 @@ const db = createDatabase({
 const app = await buildApi({
   charging: chargingQueries(new PostgresChargingStore(db, DEFAULT_POLICIES.success.version)),
   health: healthQueries(new PostgresHealthStore(db)),
+  diagnosis: diagnosisQueries(new PostgresDiagnosisStore(db)),
   ready: async () => {
     try {
       await db.query('SELECT 1 FROM charging.attempts LIMIT 1');
@@ -34,6 +36,7 @@ const app = await buildApi({
   policies: {
     success: DEFAULT_POLICIES.success.version,
     firstAttempt: DEFAULT_POLICIES.firstAttempt.version,
+    attribution: DEFAULT_ATTRIBUTION_POLICY.version,
   },
   corsOrigins: cfg.corsOrigins,
   logger: true,

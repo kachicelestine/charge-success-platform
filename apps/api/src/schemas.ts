@@ -213,3 +213,110 @@ export const failuresResponse = {
     },
   },
 } as const;
+
+const DOMAINS = ['Vehicle', 'Charger', 'Power', 'Service', 'Unknown'] as const;
+const domain = {
+  type: 'string',
+  enum: DOMAINS,
+  description: 'Who the failure belongs to, or Unknown with a reason (docs/specs/fault-attribution.md)',
+} as const;
+
+export const attributionResponse = {
+  type: 'object',
+  required: ['simulated', 'from', 'to', 'failures', 'byDomain', 'unknownShare', 'byRule'],
+  properties: {
+    simulated: { type: 'boolean' },
+    from: day,
+    to: day,
+    failures: { type: 'integer', description: 'Failed attempts that started in the range, latest answers' },
+    byDomain: {
+      type: 'object',
+      required: [...DOMAINS],
+      properties: Object.fromEntries(DOMAINS.map((d) => [d, { type: 'integer' }])),
+    },
+    unknownShare: {
+      ...nullableNumber,
+      description: 'Share answered Unknown, in [0, 1]; null when nothing failed',
+    },
+    byRule: {
+      type: 'array',
+      description: 'Failures per rule that answered them, most frequent first',
+      items: {
+        type: 'object',
+        required: ['rule', 'count'],
+        properties: { rule: { type: 'string' }, count: { type: 'integer' } },
+      },
+    },
+  },
+} as const;
+
+export const failureCasesQuery = {
+  type: 'object',
+  required: ['from', 'to'],
+  additionalProperties: false,
+  properties: {
+    from: { ...day, description: 'First UTC day the attempt started, inclusive' },
+    to: { ...day, description: 'Last UTC day, exclusive' },
+    chargerId: { type: 'string', maxLength: 48 },
+    domain,
+    limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
+  },
+} as const;
+
+export const failureCasesResponse = {
+  type: 'object',
+  required: ['simulated', 'failures'],
+  properties: {
+    simulated: { type: 'boolean' },
+    failures: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: [
+          'attemptId',
+          'chargerId',
+          'evseId',
+          'failureReason',
+          'startedAt',
+          'decidedAt',
+          'domain',
+          'unknownReason',
+          'confidence',
+          'mrecCode',
+          'mrecUnmappedReason',
+          'rule',
+          'nextAction',
+          'policyVersion',
+          'revision',
+          'evidence',
+        ],
+        properties: {
+          attemptId: { type: 'string' },
+          chargerId: { type: 'string' },
+          evseId: { type: 'integer' },
+          failureReason: { type: 'string', description: 'Why charging-sessions decided it failed' },
+          startedAt: { type: 'string', format: 'date-time' },
+          decidedAt: { type: 'string', format: 'date-time' },
+          domain,
+          unknownReason: { type: ['string', 'null'], description: 'Why no side could be named' },
+          confidence: {
+            type: 'string',
+            enum: ['direct', 'pattern', 'none'],
+            description: 'direct: the charger said so; pattern: inferred across sessions; none: Unknown',
+          },
+          mrecCode: { type: ['string', 'null'], description: 'ChargeX MREC code, where one applies' },
+          mrecUnmappedReason: { type: ['string', 'null'], description: 'Why no MREC code applies' },
+          rule: { type: 'string', description: 'The rule that answered, e.g. power.fault-code' },
+          nextAction: { type: 'string' },
+          policyVersion: { type: 'string', description: 'The attribution policy of this revision' },
+          revision: { type: 'integer', minimum: 1, description: 'Reclassification appends a revision' },
+          evidence: {
+            type: 'array',
+            items: { type: 'integer' },
+            description: "charger-events.v1 seqs that justify the answer, a supply verdict's chain included",
+          },
+        },
+      },
+    },
+  },
+} as const;

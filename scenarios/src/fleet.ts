@@ -132,11 +132,14 @@ export const playCharger = async (
     const drivers = rng.int(spec.driversPerDay[0], spec.driversPerDay[1]);
     const slots = new Set<number>();
     while (slots.size < drivers) slots.add(rng.int(FIRST_SLOT, LAST_SLOT - 1));
-    const events: { at: number; run: () => Promise<void> }[] = [...slots].map((slot) => {
+    const events: { at: number; outage?: true; run: () => Promise<void> }[] = [...slots].map((slot) => {
       const evse = evses[rng.int(0, evses.length - 1)] ?? 1;
       const behavior = pick(rng, spec.behaviors);
       return { at: dayStart + slot * SLOT + rng.int(0, 10) * 60_000, run: () => drive(evse, behavior) };
     });
+    /** Whether a driver arriving now finds the station in its outage. */
+    const inOutage = () =>
+      outage !== null && charger.clock.now() >= outage.from && charger.clock.now() < outage.to;
     // A queue: drivers back to back, one to two minutes apart, taking the EVSEs in turn.
     if (power && powerRng && powerRng.next() < power.queueDailyProbability) {
       const at = dayStart + powerRng.int(FIRST_SLOT, LAST_SLOT - 4) * SLOT + powerRng.int(0, 10) * MIN;
@@ -147,6 +150,7 @@ export const playCharger = async (
         run: async () => {
           for (let q = 0; q < size; q++) {
             if (q > 0) charger.advance(gaps[q] ?? MIN);
+            if (inOutage()) break; // the rest of the queue finds the station faulted and leaves
             await drive(evses[q % evses.length] ?? 1, 'success');
           }
         },
@@ -156,6 +160,9 @@ export const playCharger = async (
       const o = outage;
       events.push({
         at: o.from,
+        outage: true,
+        // A queued driver still charging when the outage was due holds it back until that session
+        // ends (moveTo never goes back). It still ends on time.
         run: async () => {
           await charger.status(0, 'Faulted', { errorCode: 'PowerSwitchFailure' });
           await moveTo(o.to);
@@ -166,7 +173,8 @@ export const playCharger = async (
     events.sort((a, b) => a.at - b.at);
     for (const ev of events) {
       if (outage && ev.at > outage.from && ev.at < outage.to) continue; // drivers see a faulted station
-      if (power && ev.at < charger.clock.now()) continue; // arrived while a queue was being served
+      // A driver who arrived while a queue was being served left; an outage is never skipped.
+      if (power && !ev.outage && ev.at < charger.clock.now()) continue;
       await moveTo(ev.at);
       await ev.run();
     }

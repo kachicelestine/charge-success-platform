@@ -3,14 +3,15 @@
 // Verifies a live run (cli/live.ts) in three steps; see src/evidence-replay.ts for why:
 //   1. completeness   every CALL each charger sent reached the evidence store, exactly once, gap-free
 //   2. equivalence    the evidence replayed through the in-memory domain = what the live API serves,
-//                     attempt by attempt; = who failed in diagnostics' store, failure by failure; and =
-//                     charger-health's power summaries, session by session
+//                     attempt by attempt, and who failed, failure by failure, with the attribution
+//                     report the API gives; and = charger-health's power summaries, session by session
 //   3. fidelity       live vs the faithful (uncompressed) simulation: reported and explained, not gated
 // Exit code 1 when 1 or 2 fails. SIMULATED DATA.
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import type { SessionPowerView } from '@csp/charger-health';
 import type { AttemptView } from '@csp/charging-sessions';
-import type { FailureView } from '@csp/diagnostics';
+import { type FailureView, summariseFailures } from '@csp/diagnostics';
 import { createDatabase } from '@csp/platform';
 import {
   checkCompleteness,
@@ -167,27 +168,10 @@ console.log(
 );
 for (const m of mismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
 
-// Who failed: the answer a consumer acts on must match. Neither side is flushed, so both hold back
+// Who failed, as the API serves it: the answer a consumer acts on must match. Neither side is flushed, so both hold back
 // the attempts whose window the last charger event didn't close. Revision and evidence can
 // legitimately differ when a late fact arrives on a different side of an attempt in the two runs:
 // they are reported, not gated (docs/specs/fault-attribution.md §4).
-type FailureRow = {
-  attempt_id: string;
-  evse_id: number;
-  failure_reason: string;
-  started_at: string;
-  decided_at: string;
-  domain: string;
-  unknown_reason: string | null;
-  confidence: string;
-  mrec_code: string | null;
-  mrec_unmapped_reason: string | null;
-  rule: string;
-  next_action: string;
-  policy_version: string;
-  revision: number;
-  evidence: number[];
-};
 const DAY_MS = 86_400_000;
 const [wideFrom, wideTo] = [
   new Date(Date.parse(fromIso) - DAY_MS).toISOString(),
@@ -200,6 +184,7 @@ const replayFailures = (
 const answerOf = (f: FailureView) =>
   JSON.stringify([
     f.attemptId,
+    f.chargerId,
     f.evseId,
     f.failureReason,
     f.startedAt,
@@ -213,37 +198,26 @@ const answerOf = (f: FailureView) =>
     f.nextAction,
     f.policyVersion,
   ]);
-const viewOf = (r: FailureRow): FailureView => ({
-  attemptId: r.attempt_id,
-  chargerId: '',
-  evseId: r.evse_id,
-  failureReason: r.failure_reason,
-  startedAt: r.started_at,
-  decidedAt: r.decided_at,
-  domain: r.domain as FailureView['domain'],
-  unknownReason: r.unknown_reason,
-  confidence: r.confidence as FailureView['confidence'],
-  mrecCode: r.mrec_code,
-  mrecUnmappedReason: r.mrec_unmapped_reason,
-  rule: r.rule,
-  nextAction: r.next_action,
-  policyVersion: r.policy_version,
-  revision: r.revision,
-  evidence: r.evidence,
-});
 // Paired by attempt, so each difference reads as one line: what the replay answered, what live did.
 const brief = (f: FailureView | undefined) =>
   f === undefined ? 'no failure' : [f.domain, f.unknownReason ?? f.mrecCode ?? '-', f.rule].join(' · ');
 const history = (f: FailureView) => JSON.stringify([f.revision, f.evidence]);
 const replayById = new Map(replayFailures.map((f) => [f.attemptId, f]));
 const replayHistory = new Map(replayFailures.map((f) => [f.attemptId, history(f)]));
+// The API takes whole UTC days: ask for every day the wide range touches, then keep the range.
+const failuresPage = 1000;
+const failureDays = `from=${wideFrom.slice(0, 10)}&to=${new Date(Date.parse(wideTo) + DAY_MS).toISOString().slice(0, 10)}`;
+const inWide = (f: FailureView) => f.startedAt >= wideFrom && f.startedAt < wideTo;
 const compareFailures = async () => {
-  const { rows } = await db.query<FailureRow>(
-    `SELECT * FROM diagnostics.failures WHERE charger_id = ANY($1::text[])
-       AND started_at >= $2::timestamptz AND started_at < $3::timestamptz`,
-    [ids, wideFrom, wideTo],
-  );
-  const liveViews = rows.map(viewOf);
+  const liveViews: FailureView[] = [];
+  for (const id of ids) {
+    const { failures } = await get<{ failures: FailureView[] }>(
+      `/v1/failures?${failureDays}&chargerId=${encodeURIComponent(id)}&limit=${failuresPage}`,
+    );
+    if (failures.length === failuresPage)
+      throw new Error(`${id} has ${failuresPage}+ failures: page through them`);
+    liveViews.push(...failures.filter(inWide));
+  }
   const liveById = new Map(liveViews.map((f) => [f.attemptId, f]));
   const differ: string[] = [];
   for (const id of new Set([...replayById.keys(), ...liveById.keys()])) {
@@ -257,7 +231,7 @@ const compareFailures = async () => {
     const h = replayHistory.get(f.attemptId);
     return h !== undefined && h !== history(f);
   }).length;
-  return { failureMismatches: differ, historyDiffers };
+  return { failureMismatches: differ, historyDiffers, liveFailures: liveViews };
 };
 // Power summaries, session by session: one stream (charger-events.v1) decides them, so every field
 // must match, evidence included.
@@ -335,11 +309,11 @@ const comparePower = async () => {
 // period (three minutes from the start of the wait, and at least 30 s more) runs out.
 const failuresDeadline = Math.max(settleStart + 180_000, Date.now() + 30_000);
 const compareStart = Date.now();
-let { failureMismatches, historyDiffers } = await compareFailures();
+let { failureMismatches, historyDiffers, liveFailures } = await compareFailures();
 let powerMismatches = await comparePower();
 while ((failureMismatches.length > 0 || powerMismatches.length > 0) && Date.now() < failuresDeadline) {
   await new Promise((r) => setTimeout(r, 3_000));
-  ({ failureMismatches, historyDiffers } = await compareFailures());
+  ({ failureMismatches, historyDiffers, liveFailures } = await compareFailures());
   powerMismatches = await comparePower();
 }
 await db.close();
@@ -362,6 +336,35 @@ for (const m of failureMismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
 if (failureMismatches.length > 10)
   for (const [live, n] of [...byLive].sort((a, b) => b[1] - a[1]))
     console.log(`     ${n} answered live as ${live}`);
+// The attribution report. The fleet endpoint counts every charger in the store, so it is checked
+// against the failures listed above only when the store holds this run's chargers and no others.
+type Attribution = ReturnType<typeof summariseFailures>;
+const inRun = (f: FailureView) => f.startedAt >= fromIso && f.startedAt < toIso;
+const DOMAIN_ORDER = ['Vehicle', 'Charger', 'Power', 'Service', 'Unknown'] as const;
+const reportLine = (a: Attribution) => {
+  const domains = DOMAIN_ORDER.map((d) => `${d} ${a.byDomain[d]}`).join(' · ');
+  return `${a.failures} failures · ${domains} (${pct(a.unknownShare)} Unknown)`;
+};
+const listed = summariseFailures(liveFailures.filter(inRun));
+const meta = await get<{ policies: Record<string, string> }>('/v1/meta');
+const fleet = await get<{ chargers: { chargerId: string }[] }>(`/v1/chargers?from=${from}&to=${to}`);
+const onlyThisRun =
+  fleet.chargers.length === ids.length && fleet.chargers.every((c) => idSet.has(c.chargerId));
+let reportDiffers = false;
+console.log(
+  `   attribution report (${meta.policies['attribution'] ?? 'policy not reported'}): ${reportLine(listed)}`,
+);
+if (onlyThisRun) {
+  const { failures, byDomain, unknownShare, byRule } = await get<Attribution>(
+    `/v1/fleet/attribution?from=${from}&to=${to}`,
+  );
+  reportDiffers = !isDeepStrictEqual({ failures, byDomain, unknownShare, byRule }, listed);
+  console.log(
+    reportDiffers
+      ? `   ✗ the fleet's attribution report differs: ${reportLine({ failures, byDomain, unknownShare, byRule })}`
+      : "   the fleet's attribution report (GET /v1/fleet/attribution) matches the failures listed",
+  );
+} else console.log("   (the fleet's attribution report is not checked: the store holds other chargers too)");
 const supplies = new Map<string, number>();
 for (const v of replayPower) supplies.set(v.supply, (supplies.get(v.supply) ?? 0) + 1);
 const supplyText = [...supplies]
@@ -375,6 +378,7 @@ for (const m of powerMismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
 const equivalent =
   mismatches.length === 0 &&
   failureMismatches.length === 0 &&
+  !reportDiffers &&
   powerMismatches.length === 0 &&
   rowsEq.every(([, e, l]) => e === l);
 

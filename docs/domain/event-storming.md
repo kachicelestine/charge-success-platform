@@ -99,15 +99,16 @@ the connector (ADR 0008).
 | Trigger | Command | Aggregate | Events | Policy |
 |---|---|---|---|---|
 | charger events (statuses, problems, boots, transactions, charging states, accepted commands) | `Diagnose` (fact) | [aggregate] `StationDiagnosis` (failure cases inside, ADR 0020) | `FailureReclassified` when a late fact changes an answer | [policy] the attempt window: its EVSE until it is available again, its transactions until two minutes after the decision |
-| `AttemptFailed` on `attempts.v1` | `Diagnose` (attempt) | `StationDiagnosis` | `FailureClassified` once charger time passes the decision plus two minutes, or, when its transaction ended, once that session's supply verdict is in or 10 more minutes have passed | [policy] `attribution/v2`: first matching rule; Unknown with a reason when nothing names one side (ADR 0012); the pattern rule `power.supply-exhausted` after codes, stop reasons and restarts, before the charger's own suspension (ADR 0022) |
-| `SessionPowerSummarised` on `signals.v1` | `Diagnose` (supply) | `StationDiagnosis` | `FailureReclassified` when a verdict that came after the wait changes an answer | [policy] a verdict is matched to its transaction end by that end's `seq`, never by arrival; the first verdict per end wins |
+| `AttemptFailed` on `attempts.v1` | `Diagnose` (attempt) | `StationDiagnosis` | `FailureClassified` once charger time passes the decision plus two minutes and, when its transaction ended, that session's supply verdict is in or 10 more minutes of charger time have passed; a flush decides at once | [policy] `attribution/v2`: first matching rule; Unknown with a reason when nothing names one side (ADR 0012); the pattern rule `power.supply-exhausted` after codes, stop reasons and restarts, before the charger's own suspension (ADR 0022) |
+| `SessionPowerSummarised` on `signals.v1` | `Diagnose` (supply) | `StationDiagnosis` | `FailureReclassified` when a verdict that came after the wait changes an answer, until charger time passes the 30-day hard cap beyond the case's start | [policy] a verdict is matched to its transaction end by that end's `seq`, never by arrival; the first verdict per end wins |
 | the end of an offline run | `FlushAll` | every `StationDiagnosis` | `FailureClassified` for whatever is pending | — |
 | — | — | — | — | [read model] latest revision per failure → counts by domain, rule and Unknown share |
 
 Hot spot, resolved in the design: the attempt and its evidence arrive on two topics with no order
 between them. Facts are kept behind the slower topic, so either may come first. Slice 4d adds a
-third topic: a supply verdict is computed after its transaction ends, so a case waits for it, and
-a verdict that comes after the wait is a late fact like any other (ADR 0022).
+third topic: a supply verdict is computed after its transaction ends, so a case waits for it, up
+to 10 minutes of charger time. A verdict that comes after the wait is a late fact like any other,
+and counts until charger time passes the 30-day hard cap beyond the case's start (ADR 0022).
 
 ### Not yet stormed in detail (M2–M4)
 

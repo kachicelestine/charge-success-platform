@@ -52,7 +52,8 @@ export default async function Dashboard({ searchParams }: Props) {
       api.chargers(r),
       api.failures(r, true),
       optional(api.attribution(r)),
-      optional(api.nevi(r)),
+      // The NEVI report can refuse a range the others accept (too many failed attempts to read).
+      optional(api.nevi(r), { onRefused: 'unavailable' }),
     ]),
   );
   const [summary, daily, chargers, failures, who, nevi] = data;
@@ -235,13 +236,13 @@ export default async function Dashboard({ searchParams }: Props) {
           <div className="card">
             <h2>Why outages stayed counted</h2>
             <p className="desc">
-              An outage is excluded only with evidence. Every one that stayed counted says why.
+              An outage is excluded only with evidence. Each recorded outage that stayed counted says why.
             </p>
             <BarList
               caption="Outages that stayed counted, by why"
               unit="outages that stayed counted"
               rows={countedRows(nevi.value.counted)}
-              empty="Every outage in this range was excluded, or there were none."
+              empty="No recorded outage segment stayed counted."
             />
           </div>
         </section>

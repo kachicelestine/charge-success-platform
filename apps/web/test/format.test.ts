@@ -87,6 +87,7 @@ describe('countedRows', () => {
     ConflictingAnswers: 0,
     StillOpen: 0,
     NotFollowedByUp: 0,
+    AfterAnotherOutage: 0,
   };
 
   it('gives no rows when no outage stayed counted, so the chart shows its empty state', () => {
@@ -100,7 +101,7 @@ describe('countedRows', () => {
       { label: 'No failed attempt under way', value: 2 },
       { label: 'SomethingNew', value: 1 },
     ]);
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(7);
   });
 });
 

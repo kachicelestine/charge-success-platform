@@ -83,6 +83,7 @@ export const COUNTED: Record<string, string> = {
   ConflictingAnswers: 'Conflicting answers',
   StillOpen: 'Still open',
   NotFollowedByUp: 'Followed by another outage',
+  AfterAnotherOutage: 'Continued another outage',
 };
 /** The "why counted" bars, largest first; none when no outage stayed counted. */
 export const countedRows = (counted: Readonly<Record<string, number>>): { label: string; value: number }[] =>

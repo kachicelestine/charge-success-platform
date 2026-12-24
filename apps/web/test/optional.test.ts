@@ -12,6 +12,17 @@ describe('optional', () => {
     );
   });
 
+  it("with onRefused 'unavailable', a refusal of its own makes only its part unavailable", async () => {
+    const capped = new Refused(
+      400,
+      'the range holds 1000000 or more failed attempts: ask for a shorter range',
+    );
+    expect(await optional(Promise.reject(capped), { onRefused: 'unavailable' })).toEqual({
+      ok: false,
+      reason: 'HTTP 400: the range holds 1000000 or more failed attempts: ask for a shorter range',
+    });
+  });
+
   it('makes only its part unavailable when the route is missing or the read fails', async () => {
     expect(await optional(Promise.reject(new Refused(404, 'Not Found')))).toEqual({
       ok: false,

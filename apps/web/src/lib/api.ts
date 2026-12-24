@@ -76,7 +76,12 @@ export type Attribution = Range & {
 };
 export type NeviCategory = 'UtilityInterruption' | 'VehicleFault';
 export type CountedReason =
-  'NoFailureCase' | 'NotPowerOrVehicle' | 'ConflictingAnswers' | 'StillOpen' | 'NotFollowedByUp';
+  | 'NoFailureCase'
+  | 'NotPowerOrVehicle'
+  | 'ConflictingAnswers'
+  | 'StillOpen'
+  | 'NotFollowedByUp'
+  | 'AfterAnotherOutage';
 /** NEVI port uptime with the outages charger data evidences as excludable (docs/specs/nevi-uptime.md). */
 export type Nevi = Range & {
   pack: string;
@@ -202,15 +207,21 @@ export type Optional<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
 
 /**
- * Wraps a request a page can do without. A refused range (HTTP 400) is still thrown: every request
- * shares the range, so the page's range fallback handles it. Anything else (a route this API doesn't
- * have, a failed read, no answer) makes only this part unavailable.
+ * Wraps a request a page can do without. By default a refused range (HTTP 400) is still thrown: every
+ * request shares the range, so the page's range fallback handles it. A part whose route can refuse a
+ * range the others accept (the NEVI report's cap on failed attempts) passes `onRefused: 'unavailable'`:
+ * a range every route refuses still falls back through the required requests, and a refusal of this
+ * part alone makes only this part unavailable. Anything else (a route this API doesn't have, a failed
+ * read, no answer) makes only this part unavailable.
  */
-export const optional = async <T>(request: Promise<T>): Promise<Optional<T>> => {
+export const optional = async <T>(
+  request: Promise<T>,
+  o: { readonly onRefused?: 'fallback' | 'unavailable' } = {},
+): Promise<Optional<T>> => {
   try {
     return { ok: true, value: await request };
   } catch (e) {
-    if (e instanceof Refused && e.status === 400) throw e;
+    if (e instanceof Refused && e.status === 400 && o.onRefused !== 'unavailable') throw e;
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };
   }
 };

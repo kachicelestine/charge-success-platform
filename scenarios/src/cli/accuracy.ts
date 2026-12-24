@@ -3,10 +3,12 @@
 // the hidden fault labels: its attempts, then who it says failed. This CLI is the verifier: it may
 // read ground-truth/, and nothing it reads is ever given to the pipeline. Exits 1 if any attempt is
 // wrong, missing or extra, if a failed attempt has no diagnosis, if charger-health finds a draining
-// battery at a charger that has none, if a pattern answer names the wrong domain, or, on
+// battery at a charger that has none, if a pattern answer names the wrong domain, if the NEVI pack
+// excludes an outage that didn't begin during a fault of the side its category names, or, on
 // mixed-faults, if attribution misses a target of design doc 0002 §7. The targets were set for
 // mixed-faults alone; other scenarios report them without failing on them. --policy runs an older
 // attribution policy, to measure the "before" of a change.
+import { COUNTED_REASONS } from '@csp/compliance';
 import {
   ATTRIBUTION_POLICY_V1,
   ATTRIBUTION_POLICY_V2,
@@ -18,6 +20,7 @@ import {
   checkAttempts,
   type FaultDomain,
   gradeAttribution,
+  gradeNevi,
   gradePowerSignals,
   summariseTruth,
 } from '../ground-truth/index.ts';
@@ -159,6 +162,35 @@ row(
   }`,
 );
 row('Depleting or Exhausted with no battery (must be 0) ', String(pg.falsePatterns));
+
+const nevi = await pipeline.queries.nevi.uptime({ fromDay: spec.start.slice(0, 10), toDay: to.slice(0, 10) });
+if (!nevi.ok) {
+  console.error(`NEVI report refused: the range holds more than ${nevi.error.limit} failed attempts`);
+  process.exit(1);
+}
+const segments = await pipeline.queries.health.outages({ from: spec.start, to });
+const ng = gradeNevi(manifest, segments, nevi.value.exclusions);
+const nf = nevi.value.fleet;
+const uptime = (v: number | null) => (v === null ? 'n/a' : `${v.toFixed(4)}%`);
+const minutes = (ms: number) => `${(ms / 60_000).toFixed(1)} min`;
+console.log(`\nNEVI uptime (${nevi.value.pack}): exclusions graded against the simulator's fault record`);
+row('Ports / outage segments ', `${nf.ports} / ${segments.length}`);
+row('Uptime → with evidenced exclusions ', `${uptime(nf.uptimePct)} → ${uptime(nf.uptimeWithExclusionsPct)}`);
+row(
+  'Exclusions: count, excluded of all outage ',
+  `${ng.exclusions}, ${minutes(ng.excludedMs)} of ${minutes(nf.outageMs)}`,
+);
+row(
+  '... by category ',
+  `utility interruption ${minutes(nf.excludedMsByCategory.UtilityInterruption)}, vehicle fault ${minutes(nf.excludedMsByCategory.VehicleFault)}`,
+);
+row('Excluded without a fault of that side (must be 0) ', String(ng.wrong));
+row('Outages a Power or Vehicle fault began: excluded ', `${ng.evidencableExcluded} of ${ng.evidencable}`);
+const counted = COUNTED_REASONS.filter((r) => nevi.value.counted[r] > 0);
+row(
+  'Counted, by reason ',
+  counted.length === 0 ? 'none' : counted.map((r) => `${r} ${nevi.value.counted[r]}`).join(', '),
+);
 console.log(`\nDone in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(
   a.matched === a.expected &&
@@ -166,6 +198,7 @@ process.exit(
     g.missing === 0 &&
     g.pattern.correct === g.pattern.answered &&
     pg.falsePatterns === 0 &&
+    ng.wrong === 0 &&
     (g.meetsTargets || !targetsApply)
     ? 0
     : 1,

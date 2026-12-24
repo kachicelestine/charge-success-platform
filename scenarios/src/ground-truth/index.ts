@@ -21,6 +21,7 @@ export {
   type SucceedingBehavior,
   TWINS,
 } from './labels.ts';
+export { gradeNevi, type NeviGrade } from './nevi.ts';
 export { gradePowerSignals, type ObservedSession, type PowerGrade } from './power.ts';
 export {
   type AttemptAccuracy,

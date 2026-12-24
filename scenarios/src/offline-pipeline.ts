@@ -16,6 +16,7 @@ import {
   DEFAULT_POLICIES,
   InMemoryChargingStore,
 } from '@csp/charging-sessions';
+import { neviQueries } from '@csp/compliance';
 import {
   type AttributionPolicy,
   createDiagnosisAttemptsHandler,
@@ -88,14 +89,15 @@ export const createOfflinePipeline = (opts: { readonly policy?: AttributionPolic
   const signalsToDiagnostics = createDiagnosisSignalsHandler({ apply: diagnose(diagnosis), contracts });
   const attemptsToDiagnostics = createDiagnosisAttemptsHandler({ apply: diagnose(diagnosis), contracts });
 
+  const queries = {
+    charging: chargingQueries(sessions),
+    health: healthQueries(health),
+    power: powerQueries(power),
+    diagnosis: diagnosisQueries(diagnostics),
+  };
   return {
     stores: { ingestion, sessions, health, power, diagnostics },
-    queries: {
-      charging: chargingQueries(sessions),
-      health: healthQueries(health),
-      power: powerQueries(power),
-      diagnosis: diagnosisQueries(diagnostics),
-    },
+    queries: { ...queries, nevi: neviQueries({ ports: queries.health, failures: queries.diagnosis }) },
     /** Feeds mirror records in Kafka-sized batches and relays the outbox downstream. */
     async push(records: readonly OcppFrameRecordV1[], batchSize = 500): Promise<void> {
       for (let i = 0; i < records.length; i += batchSize) {

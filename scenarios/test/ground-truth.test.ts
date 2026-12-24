@@ -27,6 +27,7 @@ import {
   expectedAnswer,
   type FailingBehavior,
   gradeAttribution,
+  gradeNevi,
   gradePowerSignals,
   isFailing,
   LABELS,
@@ -388,6 +389,82 @@ describe('gradePowerSignals: supply verdicts against where the batteries are', (
   });
 });
 
+describe('gradeNevi: NEVI exclusions against the faults the simulator played', () => {
+  type Segment = Parameters<typeof gradeNevi>[1][number];
+  const segment = (over: Partial<Segment> & Pick<Segment, 'startedAt' | 'startedSeq'>): Segment => ({
+    chargerId: 'SIM-001',
+    evseId: 1,
+    stationWide: false,
+    ...over,
+  });
+  type Exclusion = Parameters<typeof gradeNevi>[2][number];
+  const exclusion = (s: Segment, category: Exclusion['category'], ms = 60_000): Exclusion => ({
+    chargerId: s.chargerId,
+    evseId: s.evseId,
+    category,
+    ms,
+    segment: { startedSeq: s.startedSeq },
+  });
+  const cut = [
+    segment({ startedAt: T('09:02'), startedSeq: 10, stationWide: true }),
+    segment({ startedAt: T('09:02'), startedSeq: 10, stationWide: true, evseId: 2 }),
+  ] as const;
+  const refused = segment({ startedAt: T('10:01'), startedSeq: 20 });
+  const otherPort = segment({ startedAt: T('10:01'), startedSeq: 21, evseId: 2 });
+  const atTheEnd = segment({ startedAt: T('11:00'), startedSeq: 30, stationWide: true });
+  const lockFault = segment({ startedAt: T('12:01'), startedSeq: 40 });
+  const both = segment({ startedAt: T('13:01'), startedSeq: 50, stationWide: true });
+  const manifest = [
+    entry({ behavior: 'powerLoss', from: T('09:00'), to: T('09:10') }),
+    entry({ behavior: 'evRefusal', from: T('10:00'), to: T('10:02') }),
+    entry({ behavior: 'powerLoss', from: T('10:50'), to: T('11:00') }),
+    entry({ behavior: 'connectorFault', from: T('12:00'), to: T('12:05') }),
+    entry({ behavior: 'powerLoss', from: T('13:00'), to: T('13:05') }),
+    entry({ behavior: 'evRefusal', evseId: 2, from: T('13:00'), to: T('13:05') }),
+  ];
+  const segments = [...cut, refused, otherPort, atTheEnd, lockFault, both];
+
+  it('counts an exclusion right only when its segment began during a fault of the side its category names', () => {
+    const grade = gradeNevi(manifest, segments, [
+      exclusion(cut[0], 'UtilityInterruption', 120_000),
+      exclusion(refused, 'VehicleFault'),
+      // Began the instant the power cut ended: the next thing, not the cut.
+      exclusion(atTheEnd, 'UtilityInterruption'),
+      exclusion(lockFault, 'UtilityInterruption'),
+      // A station-wide segment during a power cut on one port and a refused car on the other.
+      exclusion(both, 'UtilityInterruption'),
+      // No such segment at all.
+      exclusion(segment({ startedAt: T('09:02'), startedSeq: 99 }), 'UtilityInterruption'),
+    ]);
+    expect(grade).toEqual({
+      exclusions: 6,
+      excludedMs: 120_000 + 5 * 60_000,
+      wrong: 4,
+      // Both ports of the power cut and the refused car's port; not the other port, which the
+      // refusal didn't touch, nor the segments whose faults name no side or two.
+      evidencable: 3,
+      evidencableExcluded: 2,
+    });
+  });
+
+  it('calls the right category on the wrong side wrong: a power cut excluded as a vehicle fault', () => {
+    expect(gradeNevi(manifest, segments, [exclusion(cut[1], 'VehicleFault')])).toMatchObject({
+      wrong: 1,
+      evidencableExcluded: 1,
+    });
+  });
+
+  it('grades nothing to exclude as nothing wrong', () => {
+    expect(gradeNevi([], [], [])).toEqual({
+      exclusions: 0,
+      excludedMs: 0,
+      wrong: 0,
+      evidencable: 0,
+      evidencableExcluded: 0,
+    });
+  });
+});
+
 describe('gradeAttribution: who failed, against the labels', () => {
   const row = (
     attemptId: string | null,
@@ -524,6 +601,22 @@ describe('power-limited, end to end: charger-health against the simulated batter
     expect(who.pattern).toEqual({ answered: depleted.length, correct: depleted.length });
     expect(who.powerAsCharger).toBe(0);
     expect(who.byDomain.Power.recall).toBe(1);
+    // NEVI: every outage a power fault began while a driver was charging is excluded as a utility
+    // interruption, and nothing else is.
+    const nevi = await pipeline.queries.nevi.uptime({
+      fromDay: spec.start.slice(0, 10),
+      toDay: to.slice(0, 10),
+    });
+    if (!nevi.ok) throw new Error('the NEVI report refused the range');
+    const ng = gradeNevi(
+      manifest,
+      await pipeline.queries.health.outages({ from: spec.start, to }),
+      nevi.value.exclusions,
+    );
+    expect(ng.exclusions).toBeGreaterThan(0);
+    expect(ng.wrong).toBe(0);
+    expect(ng.evidencableExcluded).toBe(ng.evidencable);
+    expect(nevi.value.fleet.uptimeWithExclusionsPct ?? 0).toBeGreaterThan(nevi.value.fleet.uptimePct ?? 100);
   }, 180_000);
 
   it('gives the same answers when the verdicts arrive after everything else: each pattern answer is a revision', async () => {
@@ -599,6 +692,22 @@ describe('mixed-faults, end to end through the real bounded contexts', () => {
     expect(grade.extra).toBe(0);
     expect(grade.unknownShare).toBe(summary.unknownFloor);
     expect(failures.every((f) => f.revision === 1)).toBe(true);
+    // NEVI: the exclusions are exactly the outages a power or vehicle fault began while a driver was
+    // there to see it. Connector, firmware and service faults stay counted.
+    const nevi = await pipeline.queries.nevi.uptime({
+      fromDay: spec.start.slice(0, 10),
+      toDay: to.slice(0, 10),
+    });
+    if (!nevi.ok) throw new Error('the NEVI report refused the range');
+    const ng = gradeNevi(
+      manifest,
+      await pipeline.queries.health.outages({ from: spec.start, to }),
+      nevi.value.exclusions,
+    );
+    expect(ng.exclusions).toBeGreaterThan(0);
+    expect(ng.wrong).toBe(0);
+    expect(ng.evidencableExcluded).toBe(ng.evidencable);
+    expect(nevi.value.counted.NotPowerOrVehicle).toBeGreaterThan(0);
     // The manifest is the same on a re-run: same seed, same intents.
     expect((await playOffline(spec)).manifest).toEqual(manifest);
   }, 180_000);

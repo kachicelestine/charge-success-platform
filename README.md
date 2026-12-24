@@ -167,13 +167,14 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | No acknowledged frame lost | WAL tests (torn tails, fsync-only reads); one `MirrorGap` per refusal; live completeness |
 | Live equals domain | Every `docker compose up` that loads data runs `verify` (also the CI e2e job) |
 | Each attempt matches what the driver did | `make accuracy`: attempts graded against the simulator's per-intent record (3,656 of 3,656 baseline, 3,598 of 3,598 mixed-faults), with 16 mutations killed |
-| Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline; 542 of 543 power-limited, the miss explained in the [spec](docs/specs/fault-attribution.md) §9); property tests for one answer per failure whatever the order of the three input topics; 39 hand mutations of the rules, 37 killed and 2 equivalent, and 4 of the wait for supply verdicts, all killed |
+| Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline; 542 of 543 power-limited, the miss explained in the [spec](docs/specs/fault-attribution.md) §9); property tests for one answer per failure whatever the order of the three input topics; Stryker mutation score 93.97% on the diagnostics domain, run by CI on every PR, which fails below 80% |
 | Power signals point at the drained sites | `make accuracy SCENARIO=power-limited`: 74 of 74 turned-away drivers judged `Exhausted`, and all 74 blamed on the power. The command fails on any `Depleting` or `Exhausted` verdict at a charger without a battery, and on any wrong answer inferred across sessions; a ground-truth test on a shorter run of the same scenario fails if any turned-away driver is judged otherwise or answered anything but Power |
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: seven topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 629 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 667 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
+`make mutation` runs Stryker on the diagnostics domain; it is slow on a laptop, so CI runs it.
 
 **Bugs the verification caught,** each fixed with a regression test:
 - events dated before a charger's clock was known expired every pending call;

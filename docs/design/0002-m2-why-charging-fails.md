@@ -222,6 +222,10 @@ evidence decides when it is not; otherwise the answer is Unknown.**
   - **Where it differs from the plan above.** Only the supply pattern: site-wide simultaneity still
     needs site data. The rule is limited to sessions that delivered nothing; a drained site that cuts
     a session short still reads as either side.
+- **Slice 5a (2026-12-24): mutation testing.** Stryker runs on the whole diagnostics domain in CI,
+  which fails below 80%. The first run scored 76.72%; its survivors were gaps in the tests, none a
+  defect in the code. 38 tests later the score is 93.97%: of the 57 survivors, 56 are equivalent or
+  only save work, and the last was one more test gap, closed since (fault-attribution spec §10). That meets the mutation half of exit criterion 5.
 
 ### 4.3 Stretch: car × charger incompatibilities
 If slices 2–4 finish early: a read model counting first-attempt outcomes per vehicle cohort ×

@@ -304,6 +304,53 @@ days, half of them behind a simulated on-site battery. The v1 row is
 
 ## 10. How this was checked
 
+**Mutation testing (slice 5a).** Stryker 10.2.0 mutates the whole domain: the policy, the
+aggregate, the MREC tables, the attribution types and the facts, 945 mutants, each run against the
+tests that cover it. CI runs it on every PR and fails below 80% (design doc 0002 §7, criterion 5).
+
+| File | First run | After the tests below |
+|---|---|---|
+| `attribution-policy.ts` | 87.31% | 97.83% |
+| `attribution.ts` | 51.06% | 97.87% |
+| `fact.ts` | 75.00% | 93.75% |
+| `mrec.ts` | 48.89% | 97.78% |
+| `station-diagnosis.ts` | 77.40% | 90.19% |
+| **All** | **76.72%** | **93.97%** (887 killed, 1 timed out, 57 survived, none uncovered) |
+
+- **The first run's survivors were gaps in the tests, not defects in the code:** every test added
+  for them passed on the code as it was. They now pin:
+  - the MREC and OCPP tables: a test reads §2 and §3 of the
+    [mapping spec](mrec-mapping.md) and fails if the code's tables differ; look-alike vendor codes
+    (`XCX003`, `CX0030`) fall back to the OCPP code;
+  - the rule and evidence each Unknown names; operator boots and `ChangeAvailability` as Service;
+    a failed attempt's evidence and dates; what makes a reclassification, field by field;
+  - the window's edges: an `Available` exactly at the decision closes it, another status or another
+    EVSE's `Available` doesn't; a station fact on EVSE 0 counts for any EVSE; an attempt on EVSE 0
+    has no transaction of its own; a transaction started before the attempt is the last driver's;
+    the start, the decision and the window's end are inclusive;
+  - the instants of §4: a fact arriving as charger time completes the window is late, one arriving
+    exactly the retention after the start still counts; a late fact that isn't evidence changes
+    nothing;
+  - one step classifies in decision order, then attempt ID, with gapless seqs;
+  - pruning: in five-minute steps of charger time, never before charger time is known, keeping what
+    sits exactly on the horizon; supply verdicts were never checked to be pruned, and now are;
+  - the wait: a redelivered or lower supply seq changes nothing; a case still waits at the hard cap's
+    own instant; an attempt with two transactions waits for both verdicts; one prune step clears one
+    case's wait and keeps another's.
+- **The second run left one gap:** `sameAnswer` ignoring the reason no MREC code applies survived,
+  because the test that claimed to change that field alone also changed the code. It now changes it
+  alone, and kills the mutant (checked by applying it by hand).
+- **The other 56 survivors change nothing a test can see:**
+  - a `some` before a `filter`, or a copy of a case that didn't change: they only save work;
+  - `>` against `>=` where both sides give the same value, as in taking a maximum;
+  - null checks where JavaScript's comparison with `null` gives the same answer, every instant
+    being after 1970;
+  - conditions implied by another: only a status has an `availability`, and `evseOf` never
+    returns EVSE 0;
+  - sorting a case's awaited ends: facts are held in seq order, so the ends are found sorted;
+  - the tie-break's greater-than branch: V8's insertion sort, which it uses for batches this small,
+    never calls it that way round, and two attempts never share an ID.
+
 **attribution/v2 (slice 4d).**
 - 10 more policy examples and a property: v2 differs from v1 only where rule 11a decides, and uses
   only the facts and verdicts it was given. 11 more aggregate specs (the wait, the late verdict, the
@@ -329,7 +376,7 @@ days, half of them behind a simulated on-site battery. The v1 row is
 - 43 policy examples (each rule, each precedence edge, the order of facts not mattering), 19
   aggregate specs and properties, use-case and adapter tests, and the mixed-faults run end to end
   through the real bounded contexts, graded against the hidden labels.
-- **Mutation check by hand** (Stryker comes in slice 5): 39 mutations of the policy, the aggregate
+- **Mutation check by hand** (before Stryker, above): 39 mutations of the policy, the aggregate
   and the MREC table. The first pass killed 30. Six survivors were real gaps and got a test each:
   - a commanded `HardReset` stop;
   - which of several faults names the code;

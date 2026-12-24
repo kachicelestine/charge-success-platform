@@ -4,6 +4,7 @@
 - Code: [`mrec.ts`](../../modules/diagnostics/src/domain/mrec.ts)
 - Owner: `diagnostics` (core domain)
 - Used by: [fault-attribution spec](fault-attribution.md), rules 5, 8, 10 and 10a, in `attribution/v1` and `attribution/v2` alike
+- Held to the code by: [`mrec.test.ts`](../../modules/diagnostics/test/domain/mrec.test.ts), which reads the tables in §2 and §3 from this file and fails if the code's tables differ from them
 
 ChargeX's Minimum Required Error Codes (MREC) are a common list of charger error codes, published
 by Idaho National Laboratory for the ChargeX consortium. Chargers carry them in OCPP 1.6

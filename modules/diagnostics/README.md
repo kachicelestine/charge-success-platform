@@ -91,8 +91,10 @@ concurrency turns the second writer into a retry, not a lost update.
 
 ## Tests
 
-54 policy examples and properties, one per rule and precedence edge, and v2 differing from v1 only
-where its pattern rule decides · 31 aggregate specs and properties: the final answers don't depend on
+61 policy examples and properties, one per rule and precedence edge, and v2 differing from v1 only
+where its pattern rule decides · 10 tests of the attribution types · 6 of the MREC tables, which
+must equal the tables in the mapping spec · 46 aggregate specs and properties, the window's and the
+prune horizon's edges included: the final answers don't depend on
 how the three topics interleave (late facts and late verdicts included, some past the retention),
 each failed attempt gets one case with gapless revisions, and a waiting case holds its evidence
 until charger time passes the cap · use-case tests (outbox validated against `failures.v1`,
@@ -103,6 +105,8 @@ one version (exactly one wins), rollback of aggregate, outbox and
 projection together, a projection replaced only by a later revision, and answers equal to the
 in-memory oracle under reclassification and redelivery · a Postgres test that a row saved before
 slice 4d loads with defaults and diagnoses on · mixed-faults and power-limited runs end
-to end, graded against the hidden labels, including verdicts delivered after everything else · 39
-hand mutations for v1: 37 killed, 2 equivalent, and 8 reverts of review fixes, all killed; 4 for the
-wait in v2, all killed (fault-attribution spec §10).
+to end, graded against the hidden labels, including verdicts delivered after everything else ·
+mutation testing of the whole domain with Stryker (`pnpm mutation`, run by CI on every PR, which
+fails below 80%): 93.97%, and every surviving mutant equivalent or saving work only, apart from one
+gap closed since; before Stryker, 39 hand mutations and 8 reverts of review fixes (fault-attribution
+spec §10).

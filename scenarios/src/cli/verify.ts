@@ -333,11 +333,28 @@ const expectedNevi = await (async () => {
   };
 })();
 type Nevi = typeof expectedNevi;
+/**
+ * A report without each failure's revision and evidence: like the failure cases above, the answers
+ * must match, while a diagnosis history that differs (a revision more on one side) is reported, not
+ * failed.
+ */
+const answersOf = (n: Nevi) => ({
+  ...n,
+  exclusions: n.exclusions.map((e) => ({
+    ...e,
+    failures: e.failures.map(({ revision: _revision, evidence: _evidence, ...f }) => f),
+  })),
+});
+/** Set when the live report covers a charger outside this run, which /v1/chargers doesn't list. */
+let neviOtherChargers = false;
 /** The live NEVI report when it differs from the replay's; null when it matches or isn't checked. */
 const compareNevi = async (): Promise<Nevi | null> => {
   if (!onlyThisRun) return null;
   const live = await get<Nevi>(neviPath);
-  return isDeepStrictEqual(live, expectedNevi) ? null : live;
+  // charger-health keeps ports for a charger that never had an attempt, which /v1/chargers omits.
+  neviOtherChargers = live.ports.some((p) => !idSet.has(p.chargerId));
+  if (neviOtherChargers) return null;
+  return isDeepStrictEqual(answersOf(live), answersOf(expectedNevi)) ? null : live;
 };
 /** The fleet's report when it differs from the replay's; null when it matches or isn't checked. */
 const compareReport = async (): Promise<Attribution | null> => {
@@ -427,7 +444,8 @@ const neviLine = (n: Nevi) => {
   const p = (x: number | null) => (x === null ? 'n/a' : `${x.toFixed(3)}%`);
   return `uptime ${p(f.uptimePct)}, ${p(f.uptimeWithExclusionsPct)} with ${n.exclusions.length} exclusions (${Math.round(f.excludedMs / 60_000)} min)`;
 };
-if (!onlyThisRun) console.log('   (the NEVI report is not checked: the store holds other chargers too)');
+if (!onlyThisRun || neviOtherChargers)
+  console.log('   (the NEVI report is not checked: the store holds other chargers too)');
 else if (neviMismatch !== null)
   console.log(
     `   ✗ NEVI report (${expectedNevi.pack}) differs: live ${neviLine(neviMismatch)}; replay ${neviLine(expectedNevi)}`,

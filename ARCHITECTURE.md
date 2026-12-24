@@ -90,7 +90,7 @@ operation.
 |---|---|---|
 | `apps/gateway` | the WebSocket proxy, WAL and shipper | It's in the charging path: the strictest availability, and it scales with connections |
 | `apps/pipeline` | ingestion, charging-sessions, charger-health and diagnostics consumers (charger events, attempts, open-data status time, power signals from charger events, and diagnostics reading those signals); outbox relays; migrations | One process, scaled by Kafka partitions |
-| `apps/api` | query use cases over projections | Stateless reads, scaled independently |
+| `apps/api` | the public query use cases of charging-sessions (attempts, FTCSR), charger-health (uptime, port state) and diagnostics (who failed) | Stateless reads, scaled independently |
 | `apps/web` | the dashboard | UI release cadence |
 | `apps/stub-csms` | an accept-all CSMS | A test double only; never in production |
 | `apps/open-data-collector` | open-data-ingestion's poller, raw archive, poll log and relay | Its own schedule and internet egress; it must keep collecting while the core stack is down (ADR 0014), so it publishes from its log afterwards (ADR 0016) |
@@ -111,7 +111,7 @@ constructor injection. No DI container.
 | Each failure answered once, by a recorded rule | One case per failed attempt inside `StationDiagnosis`; the policy version is recorded; reclassification appends a revision (ADR 0020) | Property tests: answers don't depend on how the three topics interleave, late facts and late supply verdicts included; one case per attempt, revisions without gaps. `make accuracy`: every failed attempt answered as the hidden labels require, and every answer inferred across sessions right. Stryker on the diagnostics domain: 93.76%, and CI fails below 80% |
 | One supply verdict per session, from power offered | `StationPower` gives every transaction end exactly one summary; the reference only grows; a verdict reads only the station's past (ADR 0021) | Property tests: one summary per end, redelivery and batching change nothing. `make accuracy SCENARIO=power-limited`: drained-battery verdicts only where the simulator put batteries |
 | Concurrent writers can't corrupt state | One JSON row per aggregate, optimistic `version` (ADR 0009) | Integration tests against real Postgres |
-| Live equals replay | `verify`: stored evidence replayed in memory must equal the live API, attempt by attempt, the live failures read model, failure by failure, and the live power summaries, session by session | The stack's `seed` service on every load (CI e2e job) |
+| Live equals replay | `verify`: stored evidence replayed in memory must equal the live API, attempt by attempt and failure by failure, the API's attribution report, and the live power summaries, session by session | The stack's `seed` service on every load (CI e2e job) |
 
 ## 6. Enforcement (architecture fitness functions)
 

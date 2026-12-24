@@ -52,7 +52,7 @@ ADR 0020 (failure cases inside a per-station aggregate) and ADR 0022 (waiting fo
 | `DiagnosisUnitOfWork` / `DiagnosisTransaction` | outbound | `PostgresDiagnosisStore` (the pipeline); `InMemoryDiagnosisStore` (the offline pipeline, tests). One contract suite runs against both |
 | `DiagnosisReadModel` | outbound (query) | the same store; the latest revision of each failure |
 | `diagnose`, `flushAll` | command | `createDiagnosisChargerEventsHandler`, `createDiagnosisAttemptsHandler`, `createDiagnosisSignalsHandler`: Kafka batches in the pipeline, the same handlers offline. `flushAll` is offline only |
-| `diagnosisQueries` | query | the accuracy CLI; the API later |
+| `diagnosisQueries` | query | the accuracy CLI; the API (`/v1/failures`, `/v1/fleet/attribution`) |
 
 ## Storage (schema `diagnostics`)
 
@@ -107,5 +107,5 @@ in-memory oracle under reclassification and redelivery · a Postgres test that a
 slice 4d loads with defaults and diagnoses on · mixed-faults and power-limited runs end
 to end, graded against the hidden labels, including verdicts delivered after everything else ·
 mutation testing of the whole domain with Stryker (`pnpm mutation`, run by CI on every PR, which
-fails below 80%): 93.76%, with each of the 59 survivors accounted for; before Stryker, 39 hand
-mutations and 8 reverts of review fixes (fault-attribution spec §10).
+fails below 80%): 93.76% to 93.97% from run to run, with each of the 59 survivors accounted
+for; before Stryker, 39 hand mutations and 8 reverts of review fixes (fault-attribution spec §10).

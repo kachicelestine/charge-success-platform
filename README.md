@@ -104,6 +104,13 @@ running dry, and every true power failure is blamed on the power: power recall w
 `make accuracy SCENARIO=power-limited`). The other scenarios' answers didn't change, failure by
 failure.
 
+The answers are served, not only computed. The query API lists failed attempts with who failed, the
+rule, the MREC code, the next action and the evidence (`GET /v1/failures`), and counts them by
+domain and by rule (`GET /v1/fleet/attribution`). The dashboard's fleet page shows who failed and
+the share left Unknown; each charger page shows every attempt's answer and what to do next, with the
+rule and evidence on hover. On every load, `verify` reads both endpoints and requires them to equal
+a replay of the stored evidence, failure by failure.
+
 ## Quickstart
 
 Docker is the only requirement: Docker Desktop, or Docker Engine with Compose 2.30 or later, with
@@ -172,7 +179,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: seven topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 668 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 675 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 `make mutation` runs Stryker on the diagnostics domain; it is slow on a laptop, so CI runs it.
 

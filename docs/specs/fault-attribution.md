@@ -39,6 +39,12 @@ a wasted truck. The policy answers Unknown whenever its evidence doesn't name on
 picks the more likely side. Its one pattern rule (11a) names a side from a verdict on the station's
 own history, not from how likely that side is.
 
+**Where the answer is read.** The query API serves the latest revision of each case:
+`GET /v1/failures` lists cases newest first, for a range of attempt starts and optionally one charger
+or one domain, and `GET /v1/fleet/attribution` counts them by domain and by rule, with the share
+answered Unknown. The dashboard reads both. `verify` holds both to a replay of the stored evidence
+(§9).
+
 ## 2. The evidence an attempt sees (its window)
 
 Facts are canonical charger events, in `diagnostics`' own words (`fact.ts`): statuses with their
@@ -298,8 +304,9 @@ days, half of them behind a simulated on-site battery. The v1 row is
   verdict after every attempt, each of `power-limited`'s pattern answers is a revision 2 and the final
   answers are the same (a test).
 - **Live equals replay** (CI e2e, Kafka and Postgres, 14 days replayed in about 35 s): every
-  failure's answer, revision and evidence match the in-memory replay of the stored evidence, 1,376
-  failures in baseline and 23 in smoke. The live count differs from the offline 978 because a
+  failure's answer, revision and evidence, read through the query API, match the in-memory replay of
+  the stored evidence, 1,376 failures in baseline and 23 in smoke, and the API's attribution report
+  equals those failures counted. The live count differs from the offline 978 because a
   compressed run dates Authorize by the receive clock (metric spec §9).
 
 ## 10. How this was checked
@@ -318,6 +325,10 @@ timeout (`vitest.mutation.ts`), and Stryker's own timeout catches a mutant that 
 | `mrec.ts` | 48.89% | 97.78% |
 | `station-diagnosis.ts` | 77.40% | 89.98% |
 | **All** | **76.72%** | **93.76%** (886 killed, 59 survived, none uncovered) |
+
+CI's score moves between 93.76% and 93.97% from run to run. Two mutants of one guard in
+`station-diagnosis.ts`, which only saves work (a late fact outside every window), either survive or
+run into Stryker's timeout, depending on the runner's speed. The table shows the lower run.
 
 - **The first run's survivors were gaps in the tests, not defects in the code:** every test added
   for them passed on the code as it was. They now pin:

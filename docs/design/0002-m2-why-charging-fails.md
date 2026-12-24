@@ -226,6 +226,13 @@ evidence decides when it is not; otherwise the answer is Unknown.**
   which fails below 80%. The first run scored 76.72%; its survivors were gaps in the tests, none a
   defect in the code. 39 tests later CI scores 93.76%, and each of the 59 survivors is accounted for
   (fault-attribution spec §10). That meets the mutation half of exit criterion 5.
+- **Slice 5b (2026-12-24): who failed, served.** The query API serves each failure case
+  (`/v1/failures`) and the attribution report (`/v1/fleet/attribution`). The dashboard shows who
+  failed across the fleet and which rule answered, and on each charger page every attempt's answer
+  and next action, with the rule and evidence on hover. `verify` reads the failures through the API
+  instead of the database and checks the report against them, so live equals replay now covers
+  what a user sees. One default policy is shared by every composition root, so the pipeline and the
+  API can't name different versions.
 
 ### 4.3 Stretch: car × charger incompatibilities
 If slices 2–4 finish early: a read model counting first-attempt outcomes per vehicle cohort ×

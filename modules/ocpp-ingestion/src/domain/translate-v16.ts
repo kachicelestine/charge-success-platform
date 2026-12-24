@@ -195,6 +195,7 @@ const chargerCall = (w: Work, frame: { messageId: string; action: string; payloa
               transactionRef: ocppTxId === null ? null : (tx?.ref ?? txRef(w, String(ocppTxId))),
               energyWh: r.energyWh,
               powerW: r.powerW,
+              powerOfferedW: r.powerOfferedW,
               voltageV: r.voltageV,
               socPercent: r.socPercent,
             },

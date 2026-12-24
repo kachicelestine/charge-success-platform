@@ -96,6 +96,7 @@ export type ChargerEventData = {
     readonly transactionRef: string | null;
     readonly energyWh: number | null;
     readonly powerW: number | null;
+    readonly powerOfferedW: number | null;
     readonly voltageV: number | null;
     readonly socPercent: number | null;
   };

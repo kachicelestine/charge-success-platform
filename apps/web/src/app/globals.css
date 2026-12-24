@@ -58,6 +58,7 @@ header.top .sub { color: var(--text-2); font-size: 14px; }
 .tile .note { color: var(--text-2); font-size: 12px; margin-top: 2px; }
 .tile.hero .value { font-size: 56px; line-height: 1.05; }
 .tile.hero .compare { font-size: 14px; color: var(--text-2); margin-top: 6px; }
+.nevi { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grid2 { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; margin-bottom: 12px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; color: var(--text-2); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--grid); }

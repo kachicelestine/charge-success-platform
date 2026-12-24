@@ -74,6 +74,35 @@ export type Attribution = Range & {
   unknownShare: number | null;
   byRule: { rule: string; count: number }[];
 };
+export type NeviCategory = 'UtilityInterruption' | 'VehicleFault';
+export type CountedReason =
+  'NoFailureCase' | 'NotPowerOrVehicle' | 'ConflictingAnswers' | 'StillOpen' | 'NotFollowedByUp';
+/** NEVI port uptime with the outages charger data evidences as excludable (docs/specs/nevi-uptime.md). */
+export type Nevi = Range & {
+  pack: string;
+  thresholdPct: number;
+  fleet: {
+    ports: number;
+    totalMs: number;
+    outageMs: number;
+    excludedMs: number;
+    excludedMsByCategory: Record<NeviCategory, number>;
+    uptimePct: number | null;
+    uptimeWithExclusionsPct: number | null;
+    portsAboveThreshold: number;
+    portsAboveThresholdWithExclusions: number;
+  };
+  exclusions: {
+    chargerId: string;
+    evseId: number;
+    category: NeviCategory;
+    from: string;
+    to: string;
+    ms: number;
+    failures: { attemptId: string; rule: string; mrecCode: string | null }[];
+  }[];
+  counted: Record<CountedReason, number>;
+};
 export type Port = {
   evseId: number;
   state: 'Up' | 'Down' | 'Offline' | 'Unknown';
@@ -124,6 +153,7 @@ export const api = {
         `/v1/failures?${q(r)}&limit=${o.limit ?? 1000}${o.chargerId ? `&chargerId=${encodeURIComponent(o.chargerId)}` : ''}`,
       )
     ).failures,
+  nevi: (r: Range) => get<Nevi>(`/v1/compliance/nevi?${q(r)}`),
   ports: async (id: string) =>
     (await get<{ ports: Port[] }>(`/v1/chargers/${encodeURIComponent(id)}/ports`)).ports,
 };

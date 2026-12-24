@@ -72,3 +72,22 @@ export const answerLabel = (f: { domain: string; unknownReason: string | null; m
       : f.domain;
   return f.mrecCode ? `${who} · ${f.mrecCode}` : who;
 };
+
+/** Minutes, to one decimal place at most: "889 min", "1.5 min". */
+export const minutesLabel = (ms: number) =>
+  `${(ms / 60_000).toLocaleString('en-US', { maximumFractionDigits: 1 })} min`;
+/** Why an outage stayed counted toward NEVI downtime, in a few words. */
+export const COUNTED: Record<string, string> = {
+  NoFailureCase: 'No failed attempt under way',
+  NotPowerOrVehicle: 'No direct power or vehicle answer',
+  ConflictingAnswers: 'Conflicting answers',
+  StillOpen: 'Still open',
+  NotFollowedByUp: 'Followed by another outage',
+};
+/** The "why counted" bars, largest first; none when no outage stayed counted. */
+export const countedRows = (counted: Readonly<Record<string, number>>): { label: string; value: number }[] =>
+  Object.values(counted).every((n) => n === 0)
+    ? []
+    : Object.entries(counted)
+        .map(([reason, value]) => ({ label: COUNTED[reason] ?? reason, value }))
+        .sort((x, y) => y.value - x.value);

@@ -2,7 +2,18 @@ import Link from 'next/link';
 import { BarList } from '../components/bar-list.tsx';
 import { LineChart } from '../components/line-chart.tsx';
 import { api, loadShown, optional, type Range, rangeFrom, settleAll } from '../lib/api.ts';
-import { addDays, dayLabel, domainRows, gapPts, int, pct, pctOf100, reasonLabel } from '../lib/format.ts';
+import {
+  addDays,
+  countedRows,
+  dayLabel,
+  domainRows,
+  gapPts,
+  int,
+  minutesLabel,
+  pct,
+  pctOf100,
+  reasonLabel,
+} from '../lib/format.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,9 +52,10 @@ export default async function Dashboard({ searchParams }: Props) {
       api.chargers(r),
       api.failures(r, true),
       optional(api.attribution(r)),
+      optional(api.nevi(r)),
     ]),
   );
-  const [summary, daily, chargers, failures, who] = data;
+  const [summary, daily, chargers, failures, who, nevi] = data;
   const gap = gapPts(summary.uptimePct, summary.ftcsr);
   const firstAttempts = summary.counts.firstSucceeded + summary.counts.firstFailed;
   const ranked = [...chargers].sort(
@@ -184,6 +196,64 @@ export default async function Dashboard({ searchParams }: Props) {
         </section>
       )}
 
+      {nevi.ok ? (
+        <section className="grid2">
+          <div className="card">
+            <h2>NEVI uptime, with the outages the data can excuse</h2>
+            <p className="desc">
+              Port uptime by the NEVI formula (23 CFR 680.116), before and after excluding outages that began
+              during a failed attempt that diagnostics answered Power or Vehicle on direct evidence, and that
+              ended with the port back up. Each exclusion names the attempts that evidence it.
+            </p>
+            <div className="nevi">
+              <div className="tile">
+                <div className="label">Uptime</div>
+                <div className="value">{pctOf100(nevi.value.fleet.uptimePct, 2)}</div>
+                <div className="note">
+                  {nevi.value.fleet.portsAboveThreshold} of {nevi.value.fleet.ports} ports above{' '}
+                  {nevi.value.thresholdPct}%
+                </div>
+              </div>
+              <div className="tile">
+                <div className="label">With exclusions</div>
+                <div className="value">{pctOf100(nevi.value.fleet.uptimeWithExclusionsPct, 2)}</div>
+                <div className="note">
+                  {nevi.value.fleet.portsAboveThresholdWithExclusions} of {nevi.value.fleet.ports} ports above{' '}
+                  {nevi.value.thresholdPct}%
+                </div>
+              </div>
+            </div>
+            <p className="desc" style={{ margin: '12px 0 0' }}>
+              {int(nevi.value.exclusions.length)} outages excluded,{' '}
+              {minutesLabel(nevi.value.fleet.excludedMs)} of {minutesLabel(nevi.value.fleet.outageMs)}:
+              utility interruption {minutesLabel(nevi.value.fleet.excludedMsByCategory.UtilityInterruption)},
+              vehicle fault {minutesLabel(nevi.value.fleet.excludedMsByCategory.VehicleFault)}. The rule's
+              other categories (maintenance, vandalism, disasters, closed hours) aren't in charger data, so
+              those outages stay counted.
+            </p>
+          </div>
+          <div className="card">
+            <h2>Why outages stayed counted</h2>
+            <p className="desc">
+              An outage is excluded only with evidence. Every one that stayed counted says why.
+            </p>
+            <BarList
+              caption="Outages that stayed counted, by why"
+              unit="outages that stayed counted"
+              rows={countedRows(nevi.value.counted)}
+              empty="Every outage in this range was excluded, or there were none."
+            />
+          </div>
+        </section>
+      ) : (
+        <section className="card" style={{ marginBottom: 12 }}>
+          <h2>NEVI uptime</h2>
+          <p className="error" role="status">
+            The NEVI report is unavailable ({nevi.reason}). The figures above don't depend on it.
+          </p>
+        </section>
+      )}
+
       <section className="card">
         <h2>Chargers where uptime and success disagree most</h2>
         <p className="desc">
@@ -226,8 +296,8 @@ export default async function Dashboard({ searchParams }: Props) {
       </section>
       <p className="muted" style={{ fontSize: 12, marginTop: 16 }}>
         Policies: success {meta.policies['success']}, first attempt {meta.policies['firstAttempt']},
-        attribution {meta.policies['attribution'] ?? '—'}. Definitions: docs/specs/metric-ftcsr.md,
-        docs/specs/nevi-uptime.md and docs/specs/fault-attribution.md.
+        attribution {meta.policies['attribution'] ?? '—'}, NEVI {meta.policies['nevi'] ?? '—'}. Definitions:
+        docs/specs/metric-ftcsr.md, docs/specs/nevi-uptime.md and docs/specs/fault-attribution.md.
       </p>
     </main>
   );

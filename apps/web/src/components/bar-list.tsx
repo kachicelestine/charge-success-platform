@@ -14,6 +14,7 @@ export function BarList({
   caption,
   labelHeading = 'Reason',
   total: whole,
+  empty = 'No failures in this range.',
 }: {
   rows: { label: string; value: number }[];
   unit: string;
@@ -22,11 +23,13 @@ export function BarList({
   labelHeading?: string;
   /** What shares are of, when the rows leave some out. */
   total?: number;
+  /** What to say when there is nothing to show. */
+  empty?: string;
 }) {
   const [active, setActive] = useState<number | null>(null);
   const max = Math.max(1, ...rows.map((r) => r.value));
   const total = whole ?? rows.reduce((s, r) => s + r.value, 0);
-  if (rows.length === 0 || total === 0) return <p className="muted">No failures in this range.</p>;
+  if (rows.length === 0 || total === 0) return <p className="muted">{empty}</p>;
   return (
     <div>
       <ul aria-label={caption} style={{ listStyle: 'none', margin: 0, padding: 0 }}>

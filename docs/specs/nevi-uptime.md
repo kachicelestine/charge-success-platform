@@ -1,8 +1,8 @@
 # Metric spec: reported port uptime (NEVI formula)
 
-- Status: **v1, in force** · 2026-12-22
-- Code: [`modules/charger-health/src/domain/uptime.ts`](../../modules/charger-health/src/domain/uptime.ts) (formula), [`station-health.ts`](../../modules/charger-health/src/domain/station-health.ts) (time accrual)
-- Owner: `charger-health`
+- Status: **v2, in force** · 2026-12-24. v1 (2026-12-22) had no exclusions; v2 adds them (§4–§7, ADR 0023).
+- Code: [`modules/charger-health/src/domain/uptime.ts`](../../modules/charger-health/src/domain/uptime.ts) (formula), [`station-health.ts`](../../modules/charger-health/src/domain/station-health.ts) (time accrual), [`outage-segment.ts`](../../modules/charger-health/src/domain/outage-segment.ts) (outage segments), [`modules/compliance/src/domain/nevi-uptime.ts`](../../modules/compliance/src/domain/nevi-uptime.ts) (the exclusion pack)
+- Owners: `charger-health` measures time and outages; `compliance` decides exclusions
 - Regulation: 23 CFR 680.116(b), checked 2026-12-22
 
 "Uptime" means this formula and nothing else (glossary). It is what an operator reports. The product
@@ -51,9 +51,108 @@ Offline time counts as outage. A port the CSMS can't reach can't be started.
 - **At most once:** each charger event is applied once (a `lastSeq` high-water mark).
 - **One timeline:** all times are on the charger's clock, as normalised by `ocpp-ingestion` (its invariant 6). Without that, one event dated by the gateway's clock could push a port's clock into the future and freeze its accrual. This happened in the first live run and is now fixed and property-tested.
 
-## 4. What v1 does not do yet
+## 4. Exclusions: the `us-nevi-680.116@v1` pack
 
-- **Exclusions are always 0.** The `excluded_ms` column and the formula exist. Assigning a permitted category *with evidence* is the `compliance` context's job (M2). Until then, reported uptime is the unexcluded figure, which is the conservative one.
-- **"Up" is reported, not proven.** A port that reports `Available` but fails every attempt counts as up. That is deliberate: it is the operator's number. The gap to FTCSR is the product's point. Detecting it per port (status-truth) is M2.
+Reported uptime (`/v1/fleet/summary`, the dashboard's uptime tile) stays the unexcluded figure: it is
+the conservative one, and charger-health never assigns a regulatory category. The NEVI report
+(`GET /v1/compliance/nevi`) shows µ twice per port and for the fleet, without and with exclusions,
+and lists every exclusion with its evidence.
+
+Charger data can evidence two of the six permitted categories (design doc 0002 §6):
+
+| Category | Evidenced by | The other four |
+|---|---|---|
+| Utility interruption | a failure case answered **Power** on `direct` evidence | Scheduled maintenance, vandalism, natural disaster and hours outside operation need operator records the platform doesn't ingest. Those outages stay counted. |
+| Vehicle fault | a failure case answered **Vehicle** on `direct` evidence | |
+
+**Outage segment** (charger-health). A maximal interval in which one port is in one outage state,
+`Down` or `Offline`, with the seq and instant that opened and closed it, the state the port went to
+next, and whether the whole station caused it (the connection dropped, or EVSE 0 reported
+`Faulted` or `Unavailable`). Segments are written in the same transaction as the time accruals, on
+the same clock, so a port's segments add up to its `down + offline` time exactly (property test).
+
+**Which failure cases are about a segment.** Same charger; the same port, or any port when the
+segment is station-wide; and the segment started between the attempt's start and its decision,
+inclusive. Place and time, not evidence identity: a power cut opens its segment with a dropped
+connection, which no failure case holds (ADR 0023).
+
+**When a segment is excluded.** All of:
+
+1. at least one failure case is about it;
+2. every case about it is `direct` and in the same excludable domain (Power → utility interruption,
+   Vehicle → vehicle fault);
+3. it ended, and the port went from it straight to `Up`: that is what shows the port would otherwise
+   have worked.
+
+Otherwise it stays counted, with one reason:
+
+| Reason | Meaning |
+|---|---|
+| `NoFailureCase` | No failed attempt was under way where and when it started. |
+| `NotPowerOrVehicle` | The cases about it name another side, Unknown, or name Power or Vehicle only by `pattern`. |
+| `ConflictingAnswers` | Some cases evidence a category and others don't, or two cases evidence different categories. |
+| `StillOpen` | It hadn't ended when the data stops. |
+| `NotFollowedByUp` | The port went from it to another outage state. A power cut that leaves the charger faulted is two segments, and neither is excluded. |
+
+An exclusion covers the part of its segment inside the report's window. Its record carries the
+category, the minutes, the segment's state, station-wide flag and opening and closing seqs, and every
+failure case behind it: attempt, rule, MREC code, attribution policy version, revision and evidence
+(charger-event seqs). The pack is pure and computed when a report is asked for: a reclassification in
+diagnostics changes the next report, and nothing is stored.
+
+**Invariants (property tests).** A port's excluded time never exceeds its outage time; exclusions on a
+port never overlap; every exclusion names at least one `direct` case of its category; every segment
+in the window is either excluded or counted with a reason; the result doesn't depend on input order.
+
+## 5. Worked example
+
+One charger, two ports, one UTC day (1,440 minutes per port). This is the test
+`us-nevi-680.116@v1: the worked example` in `modules/compliance/test/domain/nevi-uptime.test.ts`.
+
+| Segment | Port | Cases about it | Verdict |
+|---|---|---|---|
+| 10:00–10:02 Offline, station-wide | 1 | a1: Power, `power.stop-reason`, CX015, attempt 09:55–10:03 | Excluded, utility interruption, 2 min |
+| 10:00–10:02 Offline, station-wide | 2 | a1 (station-wide, so any port) | Excluded, utility interruption, 2 min |
+| 11:40–11:41 Down | 1 | a2: Power, `power.fault-code`, CX006, decided 11:40 (the edge is inclusive) | Excluded, utility interruption, 1 min |
+| 13:20–13:27 Down | 1 | a3: Charger, `charger.fault-code`, CX001 | Counted: `NotPowerOrVehicle` |
+
+| | Outage | Excluded | µ | µ with exclusions |
+|---|---|---|---|---|
+| Port 1 | 10 min | 3 min | (1,440 − 10) / 1,440 = 99.3056% | (1,440 − 7) / 1,440 = 99.5139% |
+| Port 2 | 2 min | 2 min | (1,440 − 2) / 1,440 = 99.8611% | 100% |
+| Fleet | 12 min | 5 min | (2,880 − 12) / 2,880 = 99.5833% | (2,880 − 7) / 2,880 = 99.7569% |
+
+## 6. Measured on the simulated fleets
+
+Offline runs through the real bounded contexts (`node scenarios/src/cli/accuracy.ts <scenario>`), 14
+days each. The accuracy CLI grades every exclusion against the simulator's own record of the faults
+it played, which the pipeline never sees: an exclusion is wrong unless its outage began during a fault
+of the side its category names.
+
+| Scenario | Ports | Outage segments | Exclusions | Excluded of outage | µ → µ with exclusions | Wrong | Counted |
+|---|---|---|---|---|---|---|---|
+| baseline | 80 | 156 | 0 | 0 of 10,900.3 min | 99.3231% → 99.3231% | 0 | NoFailureCase 42, NotPowerOrVehicle 114 |
+| mixed-faults | 80 | 1,132 | 519 | 889.0 of 10,849.5 min | 99.3262% → 99.3814% | 0 | NoFailureCase 40, NotPowerOrVehicle 573 |
+| power-limited | 40 | 197 | 105 | 169.0 of 6,469.8 min | 99.1963% → 99.2173% | 0 | NoFailureCase 28, NotPowerOrVehicle 64 |
+
+- Every outage that a power or vehicle fault began during a failed attempt was excluded: 519 of 519
+  on mixed-faults, 105 of 105 on power-limited. All are utility interruptions.
+- Baseline has no power faults, so nothing is excluded and the two figures match.
+- Every port is above 97% with or without exclusions on these fleets. The exclusions matter at the
+  margin, for a port near the threshold, and as the evidence an operator files.
+
+## 7. What v2 does not do yet
+
+- **No exclusion without a failed attempt.** A power cut with no driver mid-session stays counted
+  (`NoFailureCase`), even when the charger's boot reason says the power was cut. Diagnosing station
+  outages on their own is a later step.
+- **No vehicle-fault exclusions in the simulator.** No simulated vehicle fault takes a port down, so
+  that category is exercised by unit tests only.
+- **A fault right after an attempt is decided stays counted.** Matching is by time, so a port that goes
+  down seconds after a failed attempt was decided has no case about it.
+- **"Up" is reported, not proven.** A port that reports `Available` but fails every attempt counts as
+  up. That is deliberate: it is the operator's number. The gap to FTCSR is the product's point.
+  Detecting it per port (status-truth) is later work.
 - **Operating hours** are assumed 24/7.
-- **Annualisation:** the API reports any `[from, to)` window. A NEVI filing needs the calendar year per port, which is a reporting concern for `compliance`.
+- **Annualisation:** the API reports any `[from, to)` window up to 400 days. A NEVI filing needs the
+  calendar year per port.

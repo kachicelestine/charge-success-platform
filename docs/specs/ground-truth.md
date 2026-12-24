@@ -5,6 +5,7 @@
   [`fleet.ts`](../../scenarios/src/fleet.ts) (the run manifest),
   [`labels.ts`](../../scenarios/src/ground-truth/labels.ts) (who really failed),
   [`verify.ts`](../../scenarios/src/ground-truth/verify.ts) (grading),
+  [`nevi.ts`](../../scenarios/src/ground-truth/nevi.ts) (grading NEVI exclusions),
   [`accuracy.ts`](../../scenarios/src/cli/accuracy.ts) (`make accuracy`)
 - Owner: the scenario verifier. It is test infrastructure, not a bounded context.
 - Design: [design doc 0002](../design/0002-m2-why-charging-fails.md) §4.4
@@ -189,6 +190,17 @@ batteries: every driver a drained battery turned away should be `Exhausted`, and
 a battery may be `Depleting` or `Exhausted` (the CLI fails if one is). On `power-limited` all 74
 turned-away drivers are `Exhausted`; in all three scenarios no grid-only charger shows a pattern.
 The full table is in the power-signals spec §8.
+
+**NEVI exclusions.** The CLI grades every exclusion the `us-nevi-680.116@v1` pack makes against the
+manifest. An outage segment began during a fault when it started inside a failing intent the
+simulator recorded (from the intent's start, up to but not including its end), at that charger, on
+the intent's EVSE or station-wide. The end is open because the next thing can start at that instant:
+a station fault right as a refused car's session ends began after the refusal, not during it. An
+exclusion is right only when the faults its segment began during all have the side its category
+names (Power for a utility interruption, Vehicle for a vehicle fault); the CLI fails on any wrong
+one. It also reports how many outages a Power or Vehicle fault began, and how many of those were
+excluded: on `mixed-faults` 519 of 519 and none wrong, on `power-limited` 105 of 105, on
+`baseline` none to exclude. The full table is in the [nevi-uptime spec](nevi-uptime.md) §6.
 
 **What the match measures.** M1's attempt inference, graded per intent at fleet scale: reported
 outages, two EVSEs per charger, both protocol versions and reboots mid-session. It's a

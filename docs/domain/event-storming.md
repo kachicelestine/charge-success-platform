@@ -137,4 +137,4 @@ The canvases are in [aggregates/](aggregates/).
 |---|---|---|
 | Compressed-time replays mis-date `Authorize`, which has no timestamp in 1.6 or 2.0.1 | Reported as a fidelity note, not a verification failure (metric spec §9) | Real-time-paced runs in M5 load tests |
 | The first-attempt window ignores which driver it is | Documented bias (FirstAttemptPolicy v1) | A v2 that uses the hashed token when one is present |
-| Reported uptime has no exclusions yet | `T_excluded` = 0 and labelled "reported, not proven" | compliance context (M2) |
+| An outage with no failed attempt under way can't be excluded, even after a power cut | Reported uptime stays unexcluded; the NEVI report (`us-nevi-680.116@v1`, ADR 0023) excludes only outages a direct Power or Vehicle answer explains, and counts the rest with a reason | Diagnose station outages on their own, from boot reasons |

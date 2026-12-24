@@ -234,6 +234,22 @@ evidence decides when it is not; otherwise the answer is Unknown.**
   against them when the stack holds only that run's chargers, so live equals replay now covers
   what a user sees. One default policy is shared by every composition root, so the pipeline and the
   API can't name different versions.
+- **Slice 5c (2026-12-24): NEVI exclusions, [spec](../specs/nevi-uptime.md) v2.** The
+  `us-nevi-680.116@v1` pack of §6. Charger-health records **outage segments**, each port's maximal
+  intervals in `Down` or `Offline`, in the same transaction as its uptime accruals. Compliance joins
+  them to diagnostics' failure cases when a report is asked for, by place and time, and stores
+  nothing (ADR 0023). A segment is excluded only when every case about it is `direct` and in one
+  excludable domain and the port went straight back to `Up`; every other segment stays counted with
+  a reason. The API serves the report (`/v1/compliance/nevi`), the dashboard shows uptime with and
+  without exclusions, and `verify` checks the live report against the replay's.
+  - **Measured** on `mixed-faults`: 519 exclusions, 889 of 10,849.5 outage minutes, uptime 99.3262% →
+    99.3814%. Graded against the faults the simulator played, no exclusion is wrong, and every outage
+    a power or vehicle fault began during a failed attempt is excluded (also 105 of 105 on
+    `power-limited`). `make accuracy` fails on a wrong exclusion.
+  - **Where it differs from the plan above.** No `OutageRecord` aggregate: the pack decides nothing
+    over time, so there is no state to guard (ADR 0023). An outage with no failed attempt under way
+    stays counted, even after a power cut; no simulated vehicle fault takes a port down, so
+    vehicle-fault exclusions are tested by unit tests only.
 
 ### 4.3 Stretch: car × charger incompatibilities
 If slices 2–4 finish early: a read model counting first-attempt outcomes per vehicle cohort ×

@@ -122,6 +122,21 @@ a compressed replay creates (above): a card tap split from its plug-in, with not
 names a side, so Unknown is the right answer. Every other answer is the same as offline. The
 offline 28% are failures whose evidence can't tell the sides apart, where only Unknown is right.
 
+Who failed also decides what a US operator may subtract from downtime. NEVI (23 CFR 680.116)
+requires each port to average above 97% uptime, and lets an operator exclude outages in permitted
+categories, utility interruptions and vehicle faults among them, only if it can show the port would
+otherwise have worked. The platform records every outage of every port, and excludes one only when
+each failed attempt it began during was answered Power or Vehicle on direct evidence, and the port
+came straight back up. Each exclusion names those attempts and their evidence, and each outage that
+stays counted says why ([spec](docs/specs/nevi-uptime.md),
+[ADR 0023](docs/adr/0023-nevi-exclusions-from-outage-segments.md)). In mixed-faults, 519 outages
+are excluded, 889 of 10,850 outage minutes, so uptime goes from 99.33% to 99.38%. The verifier
+checks each one against the faults the simulator played: all 519 began during a power fault, and no
+outage a power fault began during a failed attempt was left counted. Maintenance, vandalism,
+disasters and closed hours need operator records the platform doesn't have, so those outages stay
+counted. The report is served at `GET /v1/compliance/nevi` and shown on the dashboard; reported
+uptime stays the unexcluded figure.
+
 ## Quickstart
 
 Docker is the only requirement: Docker Desktop, or Docker Engine with Compose 2.30 or later, with
@@ -187,10 +202,11 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Each attempt matches what the driver did | `make accuracy`: attempts graded against the simulator's per-intent record (3,656 of 3,656 baseline, 3,598 of 3,598 mixed-faults), with 16 mutations killed |
 | Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline; 542 of 543 power-limited, the miss explained in the [spec](docs/specs/fault-attribution.md) §9); property tests for one answer per failure whatever the order of the three input topics; Stryker mutation score 93.76% on the diagnostics domain, run by CI on every PR, which fails below 80% |
 | Power signals point at the drained sites | `make accuracy SCENARIO=power-limited`: 74 of 74 turned-away drivers judged `Exhausted`, and all 74 blamed on the power. The command fails on any `Depleting` or `Exhausted` verdict at a charger without a battery, and on any wrong answer inferred across sessions; a ground-truth test on a shorter run of the same scenario fails if any turned-away driver is judged otherwise or answered anything but Power |
+| NEVI exclusions only with evidence | `make accuracy`: every excluded outage began during a fault of the side its category names, and every outage a power or vehicle fault began during a failed attempt is excluded (519 of 519 mixed-faults, 105 of 105 power-limited); property tests: excluded time never exceeds outage time, exclusions never overlap, every outage is excluded or counted with a reason |
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: seven topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 680 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 710 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 `make mutation` runs Stryker on the diagnostics domain; it is slow on a laptop, so CI runs it.
 
@@ -221,6 +237,10 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
   §9). If the verdicts run more than 10 minutes late, a drained driver's first answer is the one
   without them, corrected by a revision when the verdict arrives, as long as that's within the
   30-day retention.
+- **NEVI exclusions need a failed attempt.** A power cut with nobody charging stays counted, and so
+  do the categories that need operator records. No simulated vehicle fault takes a port down, so
+  vehicle-fault exclusions are tested by unit tests only. A filing needs the calendar year per port;
+  the report covers any range up to 400 days ([spec](docs/specs/nevi-uptime.md) §7).
 - **A single-node Compose stack**, for development and demos, not a production deployment.
 
 ## Status

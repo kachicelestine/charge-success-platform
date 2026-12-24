@@ -15,7 +15,7 @@ profiles are milestone M4.
 | Asset | Why it matters |
 |---|---|
 | Charging continuity (the charger ↔ CSMS path) | The gateway sits in the charging path. If it breaks, drivers can't charge. |
-| Frame evidence (WAL, Kafka `ocpp.frames.v1`, `ingestion.frames`) | Every metric and every future NEVI exclusion rests on it. Tampering falsifies reports. |
+| Frame evidence (WAL, Kafka `ocpp.frames.v1`, `ingestion.frames`) | Every metric and every NEVI exclusion rests on it. Tampering falsifies reports. |
 | Charger credentials | Basic-auth passwords (OCPP security profiles 1 and 2) travel in the WebSocket `Authorization` header. |
 | Driver identifiers | `idTag` / `idToken` values (card UIDs, contract IDs) appear in frames and can identify a person. |
 | Metrics and API data | Uptime and success per charger: commercially sensitive for an operator. |

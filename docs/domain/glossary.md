@@ -34,8 +34,10 @@ in code. Terms that mean different things in different places are named apart.
 | Offered-power ratio | charger-health | Power offered ÷ reference power, weighted by session time: how much of its best a site offered. Reported in place of the delivered-power ratio, which OCPP can't give |
 | Delivered-power ratio | charger-health | Power delivered vs the lesser of the vehicle's request and the dispenser's rating. Needs the vehicle's request, which OCPP doesn't carry, so it isn't computed (power-signals spec §6) |
 | Observed availability | charger-health (M2) | What sessions show about a connector. A mismatch with reported status is a **status discrepancy** |
-| Outage / excluded outage | compliance (M2) | A downtime interval; excluded only with a permitted category **and** evidence |
-| Rule pack | compliance | A versioned, pure policy for one regulation (`uk-pcpr-2023-reg7@v1`, `eu-afir-art20-data@v1`), with its own spec and hand-computed fixtures; every report names it |
+| Outage segment | charger-health | A maximal interval in which one port is in one outage state, `Down` or `Offline`: the seq and instant that opened and closed it, the state the port went to next, and whether the whole station caused it. A port's segments add up to its outage time (ADR 0023) |
+| Outage / excluded outage | compliance | A downtime interval (for NEVI, an outage segment); excluded only with a permitted category **and** evidence. `us-nevi-680.116@v1` excludes a segment when every failure case about it is `direct` and in one excludable domain (Power → utility interruption, Vehicle → vehicle fault) and the port went straight back to `Up` |
+| Counted reason | compliance | Why an outage stays counted toward NEVI downtime: `NoFailureCase`, `NotPowerOrVehicle`, `ConflictingAnswers`, `StillOpen` or `NotFollowedByUp` (`docs/specs/nevi-uptime.md` §4) |
+| Rule pack | compliance | A versioned, pure policy for one regulation (`uk-pcpr-2023-reg7@v1`, `eu-afir-art20-data@v1`, `us-nevi-680.116@v1`), with its own spec and hand-computed fixtures; every report names it |
 | Rapid charge point | compliance | 50 kW or above (UK regulation 2), assessed per EVSE |
 | Ineligible for measurement | compliance | UK regulation 7(3)(b): time in unknown or blocked. The regulation counts it as reliable; the guidance's formula exempts it. Reports give both figures |
 | Access hours | compliance | When a site is open; UK reliability is assessed only then (regulation 7(5)). Weekly hours are UK local time; unpublished hours read as always open |

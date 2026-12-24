@@ -6,6 +6,7 @@ import { toPowerObservation } from '../../src/adapters/inbound/power-observation
 import { applyPowerEvents } from '../../src/application/commands/apply-power-events.ts';
 import type { PowerReadModel } from '../../src/application/ports/power-read-model.ts';
 import type { PowerUnitOfWork } from '../../src/application/ports/power-store.ts';
+import { powerQueries, summarisePower } from '../../src/application/queries/power.ts';
 import {
   applyPowerObservation,
   emptyStationPower,
@@ -166,6 +167,12 @@ export const powerStoreContract = (name: string, harness: () => PowerStoreHarnes
           limit: 10,
         }),
       ).toEqual([]);
+      // The summary reads the whole window, however large: no limit of the store's own truncates it.
+      const summary = await powerQueries(store).summary({ ...RANGE, chargerId: a });
+      expect(summary.sessions).toBe(5);
+      expect(summary).toEqual(
+        summarisePower(await store.sessionPower({ ...RANGE, chargerId: a, limit: 1_000 })),
+      );
     });
   });
 };

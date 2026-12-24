@@ -143,7 +143,7 @@ export class PostgresPowerStore implements PowerUnitOfWork, PowerReadModel {
        WHERE ended_at >= $1::timestamptz AND ended_at < $2::timestamptz
          AND ($3::text IS NULL OR charger_id = $3)
        ORDER BY ended_at DESC, charger_id COLLATE "C" DESC, source_seq DESC LIMIT $4`,
-      [f.from, f.to, f.chargerId ?? null, Math.min(f.limit, 10_000_000)],
+      [f.from, f.to, f.chargerId ?? null, f.limit],
     );
     return rows.map(fromRow);
   }

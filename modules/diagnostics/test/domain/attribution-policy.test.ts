@@ -199,7 +199,75 @@ describe('attribution/v1: Unknown, with the reason, when nothing names one side'
   });
 });
 
+describe('attribution/v1: what each Unknown names, rule and evidence included', () => {
+  it('names only the facts that suggest its reason, out of everything in the window', () => {
+    const occupied = status(10 * SEC, 1, 'Occupied');
+    const start = started(15 * SEC, 1);
+    const faulted = status(20 * SEC, 1, 'Faulted');
+    const boot = booted(40 * SEC, null);
+    const stop = ended(50 * SEC, 'tx-1', 'Local');
+    const facts = [occupied, start, faulted, boot, stop];
+    const named = (reason: string) => {
+      const a = attribute(attempt(reason), facts);
+      return [a.rule, a.unknownReason, a.used];
+    };
+    expect(named('ConnectorFaulted')).toEqual(['unknown.no-cause', 'FaultWithoutCode', [faulted.seq]]);
+    expect(named('StationRebooted')).toEqual(['unknown.no-cause', 'RebootWithoutReason', [boot.seq]]);
+    expect(named('StoppedBeforeThreshold')).toEqual(['unknown.no-cause', 'EitherSideCanStop', [stop.seq]]);
+    expect(named('NoEnergyDelivered')).toEqual(['unknown.no-cause', 'NoSuspensionDetail', [stop.seq]]);
+    expect(named('NoTransaction')).toEqual(['unknown.no-cause', 'NoTransactionNoCause', []]);
+    expect(named('DecisionWindowExpired')).toEqual(['unknown.no-cause', 'DecisionWindowExpired', []]);
+    expect(named('SomethingNew')).toEqual(['unknown.no-cause', 'NoRuleMatched', []]);
+  });
+
+  it('a conflict names both sides; expired evidence names nothing', () => {
+    const start = started(10 * SEC, 1);
+    const byCharger = chargingState(20 * SEC, 'tx-1', 'SuspendedEVSE');
+    const byCar = chargingState(30 * SEC, 'tx-1', 'SuspendedEV');
+    const suspended = attribute(attempt('NoEnergyDelivered'), [start, byCharger, byCar]);
+    expect([suspended.rule, suspended.used]).toEqual([
+      'unknown.conflicting-evidence',
+      [byCharger.seq, byCar.seq],
+    ]);
+    const powerUp = booted(60 * SEC, 'PowerUp');
+    const reboot = ended(61 * SEC, 'tx-1', 'Reboot');
+    const restarted = attribute(attempt('StationRebooted'), [start, powerUp, reboot]);
+    expect([restarted.rule, restarted.used]).toEqual([
+      'unknown.conflicting-evidence',
+      [powerUp.seq, reboot.seq],
+    ]);
+    const expired = attribute(attempt('ConnectorFaulted'), [start, byCharger], { evidenceExpired: true });
+    expect([expired.rule, expired.used]).toEqual(['unknown.evidence-expired', []]);
+  });
+});
+
 describe('attribution/v1: precedence (errors are not symmetric)', () => {
+  it.each(['RemoteReset', 'ScheduledReset', 'FirmwareUpdate'])(
+    "a restart someone scheduled or commanded (%s) is the operator's",
+    (reason) => {
+      expect(answer('StationRebooted', [booted(30 * SEC, reason)]).slice(0, 2)).toEqual([
+        'Service',
+        'service.operator-command',
+      ]);
+    },
+  );
+
+  it("an availability change the operator commanded is the operator's", () => {
+    expect(answer('ConnectorFaulted', [command(10 * SEC, 'ChangeAvailability', 1)]).slice(0, 2)).toEqual([
+      'Service',
+      'service.operator-command',
+    ]);
+  });
+
+  it("with no OCPP fault, a vendor's own code or one that only looks like MREC is no fault", () => {
+    for (const vendorErrorCode of ['E-42', 'XCX015', 'CX0150', 'CX15'])
+      expect(
+        answer('ConnectorFaulted', [
+          status(20 * SEC, 1, 'Faulted', { errorCode: 'NoError', vendorErrorCode }),
+        ])[4],
+      ).toBe('FaultWithoutCode');
+  });
+
   it('power outranks a charger fault: a sag makes the charger fault too', () => {
     const facts = [
       status(20 * SEC, 1, 'Faulted', { errorCode: 'HighTemperature', vendorErrorCode: 'CX003' }),

@@ -137,6 +137,67 @@ describe("windowOf: the facts that belong to an attempt, and not the next driver
       windowOf(facts, attempt('ConnectorFaulted', { decidedMs: 40 * SEC }), P).map((f) => f.seq),
     ).toEqual([1, 2]);
   });
+
+  it('an Available at the moment of the decision closes the window', () => {
+    const facts = [
+      status(0, 1, 'Occupied'),
+      status(60 * SEC, 1, 'Available'),
+      status(65 * SEC, 1, 'Faulted', { errorCode: 'HighTemperature' }), // the next driver's
+    ] as EvidenceFact[];
+    expect(windowOf(facts, attempt('NoTransaction', { decidedMs: 60 * SEC }), P).map((f) => f.seq)).toEqual([
+      1, 2,
+    ]);
+  });
+
+  it("only its own EVSE's Available closes the window: not another status, not another EVSE's", () => {
+    const facts = [
+      status(0, 1, 'Occupied'),
+      status(61 * SEC, 1, 'Faulted', { errorCode: 'HighTemperature' }),
+      status(62 * SEC, 2, 'Available'), // another EVSE's: not in this window, and it frees nothing here
+      booted(70 * SEC, 'Watchdog'),
+    ] as EvidenceFact[];
+    expect(windowOf(facts, attempt('NoTransaction', { decidedMs: 60 * SEC }), P).map((f) => f.seq)).toEqual([
+      1, 2, 4,
+    ]);
+  });
+
+  it('a station-wide fact reported on EVSE 0 counts for an attempt on any EVSE', () => {
+    const facts = [fault(30 * SEC, 0, 'UnderVoltage', 'CX006')] as EvidenceFact[];
+    expect(windowOf(facts, attempt('NoTransaction'), P).map((f) => f.seq)).toEqual([1]);
+  });
+
+  it('an attempt on EVSE 0 has no EVSE to free and no transaction of its own', () => {
+    const facts = [
+      started(10 * SEC, 0, 'tx-0'),
+      ended(20 * SEC, 'tx-0', 'PowerLoss'),
+      status(65 * SEC, 0, 'Available'), // the station's status: it frees no EVSE of this attempt
+      booted(70 * SEC, 'Watchdog'),
+    ] as EvidenceFact[];
+    expect(
+      windowOf(facts, attempt('AuthorizationRejected', { evseId: 0, decidedMs: 60 * SEC }), P).map(
+        (f) => f.seq,
+      ),
+    ).toEqual([3, 4]);
+  });
+
+  it("a transaction started before the attempt is the last driver's, even when its end names this EVSE", () => {
+    const facts = [
+      started(-10 * SEC, 1, 'tx-last'),
+      status(0, 1, 'Occupied'),
+      ended(30 * SEC, 'tx-last', 'PowerLoss', 1),
+    ] as EvidenceFact[];
+    expect(windowOf(facts, attempt('NoTransaction'), P).map((f) => f.seq)).toEqual([2]);
+  });
+
+  it("a transaction started exactly at the attempt's start or decision is its own, to the window's last instant", () => {
+    const atStart = [
+      started(0, 1, 'tx-a'),
+      ended(60 * SEC + P.postDecisionMs, 'tx-a', 'PowerLoss'),
+    ] as EvidenceFact[];
+    expect(windowOf(atStart, attempt('StoppedBeforeThreshold'), P).map((f) => f.seq)).toEqual([1, 2]);
+    const atDecision = [started(60 * SEC, 1, 'tx-b'), ended(90 * SEC, 'tx-b', 'PowerLoss')] as EvidenceFact[];
+    expect(windowOf(atDecision, attempt('StoppedBeforeThreshold'), P).map((f) => f.seq)).toEqual([3, 4]);
+  });
 });
 
 describe('StationDiagnosis', () => {
@@ -218,6 +279,7 @@ describe('StationDiagnosis', () => {
       first.state,
     );
     expect(replay.state).toBe(first.state);
+    expect(replay.events).toEqual([]);
     const again = run([failed(a), { kind: 'Flush' }], first.state);
     expect(again.events).toHaveLength(1); // the same attempt under a new seq is still one case
     expect(again.state.cases).toHaveLength(1);
@@ -299,6 +361,132 @@ describe('StationDiagnosis', () => {
     expect(ahead.state.facts).toEqual([]);
     const { events } = run([failed(attempt('StoppedBeforeThreshold'))], ahead.state);
     expect(events.map((e) => e.failure.attribution.unknownReason)).toEqual(['EvidenceExpired']);
+  });
+
+  it('a fact arriving the instant charger time completes the window is late; one the retention after the start still counts', () => {
+    const sag = () => fault(30 * SEC, 1, 'UnderVoltage', 'CX006');
+    // Decided ten hours after it started: the retention cannot rescue a fact that missed the window.
+    const tenHours = 10 * 60 * MIN;
+    const long = attempt('NoTransaction', { decidedMs: tenHours, evidence: [1] });
+    const decided = run([
+      fact(status(0, 1, 'Occupied')),
+      failed(long, tenHours),
+      fact(tick(tenHours + P.postDecisionMs)),
+    ]);
+    expect(decided.events.map((e) => e.failure.attribution.rule)).toEqual(['unknown.no-cause']);
+    expect(run([fact(sag())], decided.state).events).toEqual([]);
+    // Decided a minute after it started: a fact arriving exactly the retention after the start counts.
+    resetSeq();
+    const short = attempt('NoTransaction', { decidedMs: 60 * SEC, evidence: [1] });
+    const held = run([fact(status(0, 1, 'Occupied')), failed(short), fact(tick(P.retentionMs))]);
+    expect(run([fact(sag())], held.state).events.map((e) => [e.type, e.failure.attribution.rule])).toEqual([
+      ['FailureReclassified', 'power.fault-code'],
+    ]);
+  });
+
+  it("a late fact exactly at the attempt's start, or exactly at its window's end, still revisits the case", () => {
+    const a = attempt('StoppedBeforeThreshold', { decidedMs: 60 * SEC, evidence: [1] });
+    const first = run([fact(started(10 * SEC, 1, 'tx-1')), failed(a), fact(tick(10 * MIN))]);
+    expect(first.events.map((e) => e.failure.attribution.rule)).toEqual(['unknown.no-cause']);
+    const atEnd = run([fact(ended(60 * SEC + P.postDecisionMs, 'tx-1', 'PowerLoss'))], first.state);
+    expect(atEnd.events.map((e) => [e.type, e.failure.attribution.rule])).toEqual([
+      ['FailureReclassified', 'power.stop-reason'],
+    ]);
+    const atStart = run([fact(fault(0, 1, 'UnderVoltage', 'CX006'))], first.state);
+    expect(atStart.events.map((e) => [e.type, e.failure.attribution.rule])).toEqual([
+      ['FailureReclassified', 'power.fault-code'],
+    ]);
+  });
+
+  it('a late charger event that is not evidence leaves a classified case alone', () => {
+    const first = run([
+      fact(status(0, 1, 'Occupied')),
+      failed(attempt('NoTransaction')),
+      fact(tick(10 * MIN)),
+    ]);
+    const late = run([fact(tick(30 * SEC))], first.state);
+    expect(late.events).toEqual([]);
+    expect(late.state.cases).toBe(first.state.cases);
+  });
+
+  it('attempts completed by one step are classified in decision order, then by attempt ID, with consecutive seqs', () => {
+    const first = run([
+      fact(status(0, 1, 'Occupied')),
+      failed(attempt('NoTransaction', { id: 'CP-1#first', decidedMs: 10 * SEC })),
+      fact(tick(3 * MIN)),
+    ]);
+    expect(first.events.map((e) => e.seq)).toEqual([1]);
+    const tied = (id: string, decidedMs = 5 * MIN) =>
+      failed(attempt('NoTransaction', { id, startedMs: 4 * MIN, decidedMs }));
+    const batch = run(
+      [
+        tied('CP-1#c'),
+        tied('CP-1#a'),
+        tied('CP-1#e', 4 * MIN + 30 * SEC),
+        tied('CP-1#d'),
+        tied('CP-1#b'),
+        fact(tick(5 * MIN + P.postDecisionMs)),
+      ],
+      first.state,
+    );
+    expect(batch.events.map((e) => [e.seq, e.failure.attempt.attemptId])).toEqual([
+      [2, 'CP-1#e'],
+      [3, 'CP-1#a'],
+      [4, 'CP-1#b'],
+      [5, 'CP-1#c'],
+      [6, 'CP-1#d'],
+    ]);
+  });
+
+  it("nothing is pruned before charger time is known, and the attempts topic's watermark never moves back", () => {
+    const decidedMs = 2 * 60 * MIN;
+    const ahead = run([failed(attempt('NoTransaction', { startedMs: decidedMs - MIN, decidedMs }))]);
+    expect(ahead.state.prunedBefore).toBeNull();
+    const behind = run([{ kind: 'Attempt', seq: ++attemptSeq, at: at(60 * MIN), failed: null }], ahead.state);
+    expect(behind.state.attemptsWatermark).toBe(at(decidedMs));
+  });
+
+  it('prunes in steps of five minutes of charger time, so a busy station does not rescan on every event', () => {
+    const first = run([fact(tick(0))]);
+    expect(first.state.prunedBefore).toBe(at(-P.maxRetentionMs));
+    const short = run([fact(tick(5 * MIN - 1))], first.state);
+    expect(short.state.prunedBefore).toBe(at(-P.maxRetentionMs));
+    expect(run([fact(tick(5 * MIN))], short.state).state.prunedBefore).toBe(at(5 * MIN - P.maxRetentionMs));
+  });
+
+  it('a prune step drops what is older than its horizon and keeps what sits exactly on it', () => {
+    // Both topics six hours and ten minutes on: the horizon is ten minutes after T0.
+    const H = 10 * MIN;
+    const occupied = status(0, 1, 'Occupied');
+    const oldEnd = ended(5 * MIN, 'tx-old', 'Local', 2);
+    const edge = status(H, 2, 'Occupied');
+    const edgeEnd = ended(H, 'tx-edge', 'Local', 2);
+    const old = attempt('NoTransaction', { id: 'CP-1#old', decidedMs: 60 * SEC, evidence: [occupied.seq] });
+    const onEdge = attempt('NoTransaction', {
+      id: 'CP-1#edge',
+      evseId: 2,
+      startedMs: 7 * MIN,
+      decidedMs: H - P.postDecisionMs, // its window ends exactly on the horizon
+      evidence: [edge.seq],
+    });
+    const supply = (end: EvidenceFact, seq: number): DiagnosisInput => ({
+      kind: 'Supply',
+      seq,
+      supply: supplyOf(end, 'Full'),
+    });
+    const { state } = run([
+      ...[occupied, oldEnd, edge, edgeEnd].map(fact),
+      failed(old),
+      failed(onEdge),
+      supply(oldEnd, 1),
+      supply(edgeEnd, 2),
+      fact(tick(6 * 60 * MIN + H)),
+      { kind: 'Attempt', seq: ++attemptSeq, at: at(6 * 60 * MIN + H), failed: null },
+    ]);
+    expect(state.prunedBefore).toBe(at(H));
+    expect(state.cases.map((c) => c.attempt.attemptId)).toEqual(['CP-1#edge']);
+    expect(state.facts.map((f) => f.seq)).toEqual([edge.seq, edgeEnd.seq]);
+    expect(state.supplies.map((x) => x.sourceSeq)).toEqual([edgeEnd.seq]);
   });
 });
 
@@ -551,18 +739,19 @@ describe("StationDiagnosis under attribution/v2: the supply verdict of the attem
     supply: x,
   });
   /** A 2.0.1 driver turned away by a drained site: the charger held energy back and nothing flowed. */
-  const drained = (t0 = 0, id = 'a-d') => {
-    const occupied = status(t0, 1, 'Occupied');
+  const drained = (t0 = 0, id = 'a-d', evseId = 1) => {
+    const occupied = status(t0, evseId, 'Occupied');
     const facts = [
       occupied,
-      started(t0 + 5 * SEC, 1, `tx-${id}`),
+      started(t0 + 5 * SEC, evseId, `tx-${id}`),
       chargingState(t0 + 20 * SEC, `tx-${id}`, 'SuspendedEVSE'),
       ended(t0 + 60 * SEC, `tx-${id}`, 'Local'),
-      status(t0 + 90 * SEC, 1, 'Available'),
+      status(t0 + 90 * SEC, evseId, 'Available'),
     ];
     const end = facts[3] as EvidenceFact;
     const a = attempt('NoEnergyDelivered', {
       id,
+      evseId,
       startedMs: t0,
       decidedMs: t0 + 60 * SEC,
       evidence: [occupied.seq],
@@ -634,6 +823,9 @@ describe("StationDiagnosis under attribution/v2: the supply verdict of the attem
     expect(again.events).toEqual([]);
     expect(again.state.supplies).toEqual([x]);
     expect(again.state.lastSupplySeq).toBe(2);
+    // The seq high-water mark never moves back, and a seq already applied is not applied again.
+    expect(runWith(P2, [verdict(x, 1)], again.state).state).toBe(again.state);
+    expect(runWith(P2, [verdict({ ...x, verdict: 'Full' }, 2)], again.state).state).toBe(again.state);
     // A signal of a kind diagnostics doesn't read still moves the high-water mark.
     expect(runWith(P2, [{ kind: 'Supply', seq: 3, supply: null }], again.state).state.lastSupplySeq).toBe(3);
   });
@@ -649,11 +841,15 @@ describe("StationDiagnosis under attribution/v2: the supply verdict of the attem
     );
     expect(later.state.cases.map((c) => c.attempt.attemptId)).toEqual([d.a.attemptId]);
     expect(later.state.prunedBefore).toBe(d.a.startedAt);
+    // A verdict on any transaction end exactly at the prune point is still kept.
+    const onPrunePoint = supplyOf(ended(0, 'tx-other', 'Local', 2), 'Full');
+    expect(runWith(P2, [verdict(onPrunePoint)], later.state).state.supplies).toEqual([onPrunePoint]);
     const late = runWith(P2, [verdict(supplyOf(d.end, 'Exhausted'))], later.state);
     expect(classified(late.events)).toEqual([['FailureReclassified', 'power.supply-exhausted', 2]]);
     // Once it has its verdict, the hold lifts at the next prune step.
     const pruned = runWith(P2, [fact(tick(7 * 60 * MIN + 10 * MIN))], late.state);
     expect(pruned.state.cases).toEqual([]);
+    expect(pruned.state.supplies).toEqual([]);
   });
 
   it('past the hard cap a case stops waiting, and a verdict that comes later counts for nothing', () => {
@@ -689,6 +885,14 @@ describe("StationDiagnosis under attribution/v2: the supply verdict of the attem
       decided.state,
     );
     expect(held.state.prunedBefore).toBe(first.a.startedAt);
+    // At the cap's own instant the first case still waits: its verdict still counts.
+    const atCap = runWith(P2, [fact(tick(P2.maxRetentionMs))], held.state);
+    expect(
+      runWith(P2, [verdict(supplyOf(first.end, 'Exhausted'))], atCap.state).events.map((e) => [
+        e.failure.attempt.attemptId,
+        e.failure.revision,
+      ]),
+    ).toEqual([['a-1', 2]]);
     const capped = runWith(P2, [fact(tick(P2.maxRetentionMs + 1))], held.state);
     expect(capped.state.prunedBefore).toBe(first.a.startedAt);
     // The first case is past the cap: its verdict counts for nothing. The second still waits.
@@ -752,5 +956,73 @@ describe("StationDiagnosis under attribution/v2: the supply verdict of the attem
     expect(withEnd.state.cases[0]?.awaitingSupply).toEqual([end.seq]);
     const late = runWith(P2, [verdict(supplyOf(end, 'Exhausted'))], withEnd.state);
     expect(classified(late.events)).toEqual([['FailureReclassified', 'power.supply-exhausted', 2]]);
+  });
+
+  it('an attempt with two transactions waits for both verdicts, and answers by them together', () => {
+    const occupied = status(0, 1, 'Occupied');
+    const facts = [
+      occupied,
+      started(5 * SEC, 1, 'tx-1'),
+      ended(20 * SEC, 'tx-1', 'Local'),
+      started(25 * SEC, 1, 'tx-2'),
+      chargingState(30 * SEC, 'tx-2', 'SuspendedEVSE'),
+      ended(60 * SEC, 'tx-2', 'Local'),
+    ];
+    const [first, second] = [facts[2], facts[5]] as EvidenceFact[];
+    const a = attempt('NoEnergyDelivered', { id: 'a-two', evidence: [occupied.seq] });
+    const decided = runWith(P2, [...facts.map(fact), failed(a), fact(tick(60 * SEC + 2 * MIN + WAIT))]);
+    expect(decided.state.cases[0]?.awaitingSupply).toEqual([first?.seq, second?.seq]);
+    // The first verdict changes nothing; the case still waits for the second, which decides it.
+    const one = runWith(P2, [verdict(supplyOf(first as EvidenceFact, 'Full'))], decided.state);
+    expect(one.events).toEqual([]);
+    expect(one.state.cases[0]?.awaitingSupply).toEqual([second?.seq]);
+    const both = runWith(P2, [verdict(supplyOf(second as EvidenceFact, 'Exhausted'))], one.state);
+    expect(classified(both.events)).toEqual([['FailureReclassified', 'power.supply-exhausted', 2]]);
+    expect(both.state.cases[0]?.awaitingSupply).toEqual([]);
+  });
+
+  it('at one prune step, a case past the hard cap stops waiting while one inside it keeps waiting', () => {
+    // The first driver's attempt runs three hours, so its window outlives the cap passing its start.
+    const occupied = status(0, 1, 'Occupied');
+    const longFacts = [
+      occupied,
+      started(5 * SEC, 1, 'tx-long'),
+      chargingState(20 * SEC, 'tx-long', 'SuspendedEVSE'),
+      ended(3 * 60 * MIN, 'tx-long', 'Local'),
+    ];
+    const longEnd = longFacts[3] as EvidenceFact;
+    const long = attempt('NoEnergyDelivered', {
+      id: 'a-long',
+      decidedMs: 3 * 60 * MIN,
+      evidence: [occupied.seq],
+    });
+    const other = drained(30 * MIN, 'a-other', 2);
+    const decided = runWith(P2, [
+      ...longFacts.map(fact),
+      ...other.facts,
+      failed(long),
+      failed(other.a),
+      fact(tick(3 * 60 * MIN + 2 * MIN + WAIT)),
+    ]);
+    const waits = (st: StationDiagnosis) => st.cases.map((c) => [c.attempt.attemptId, c.awaitingSupply]);
+    expect(waits(decided.state)).toEqual([
+      ['a-other', [other.end.seq]],
+      ['a-long', [longEnd.seq]],
+    ]);
+    // The cap passes the long attempt's start, not the other's: one step clears one wait only.
+    const capped = runWith(P2, [fact(tick(P2.maxRetentionMs + 20 * MIN))], decided.state);
+    expect(capped.state.prunedBefore).toBe(at(20 * MIN));
+    expect(waits(capped.state)).toEqual([
+      ['a-other', [other.end.seq]],
+      ['a-long', []],
+    ]);
+    const late = runWith(
+      P2,
+      [verdict(supplyOf(longEnd, 'Exhausted')), verdict(supplyOf(other.end, 'Exhausted'))],
+      capped.state,
+    );
+    expect(late.events.map((e) => [e.failure.attempt.attemptId, e.failure.revision])).toEqual([
+      ['a-other', 2],
+    ]);
   });
 });

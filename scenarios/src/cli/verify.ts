@@ -304,6 +304,25 @@ const comparePower = async () => {
   return differ.sort();
 };
 
+// The attribution report. The fleet endpoint counts every charger in the store, so it is checked
+// only when the store holds this run's chargers and no others. It is compared with the replay, which
+// doesn't move, rather than with a second live read that a late diagnosis could put out of step.
+type Attribution = ReturnType<typeof summariseFailures>;
+const inRun = (f: FailureView) => f.startedAt >= fromIso && f.startedAt < toIso;
+const expectedReport = summariseFailures(replayFailures.filter(inRun));
+const fleet = await get<{ chargers: { chargerId: string }[] }>(`/v1/chargers?from=${from}&to=${to}`);
+const onlyThisRun =
+  fleet.chargers.length === ids.length && fleet.chargers.every((c) => idSet.has(c.chargerId));
+/** The fleet's report when it differs from the replay's; null when it matches or isn't checked. */
+const compareReport = async (): Promise<Attribution | null> => {
+  if (!onlyThisRun) return null;
+  const { failures, byDomain, unknownShare, byRule } = await get<Attribution>(
+    `/v1/fleet/attribution?from=${from}&to=${to}`,
+  );
+  const report = { failures, byDomain, unknownShare, byRule };
+  return isDeepStrictEqual(report, expectedReport) ? null : report;
+};
+
 // An unchanged projection is not proof that diagnostics has caught up: it can sit still while its
 // consumer works through the backlog. A difference is retried until it clears or the settling
 // period (three minutes from the start of the wait, and at least 30 s more) runs out.
@@ -311,16 +330,21 @@ const failuresDeadline = Math.max(settleStart + 180_000, Date.now() + 30_000);
 const compareStart = Date.now();
 let { failureMismatches, historyDiffers, liveFailures } = await compareFailures();
 let powerMismatches = await comparePower();
-while ((failureMismatches.length > 0 || powerMismatches.length > 0) && Date.now() < failuresDeadline) {
+let reportMismatch = await compareReport();
+while (
+  (failureMismatches.length > 0 || powerMismatches.length > 0 || reportMismatch !== null) &&
+  Date.now() < failuresDeadline
+) {
   await new Promise((r) => setTimeout(r, 3_000));
   ({ failureMismatches, historyDiffers, liveFailures } = await compareFailures());
   powerMismatches = await comparePower();
+  reportMismatch = await compareReport();
 }
 await db.close();
 const waited = Math.round((Date.now() - compareStart) / 1000);
 if (waited >= 3)
   console.log(
-    failureMismatches.length === 0 && powerMismatches.length === 0
+    failureMismatches.length === 0 && powerMismatches.length === 0 && reportMismatch === null
       ? `   (diagnostics and power summaries caught up after ${waited} s more)`
       : `   (still different after ${waited} s of retries)`,
   );
@@ -336,10 +360,6 @@ for (const m of failureMismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
 if (failureMismatches.length > 10)
   for (const [live, n] of [...byLive].sort((a, b) => b[1] - a[1]))
     console.log(`     ${n} answered live as ${live}`);
-// The attribution report. The fleet endpoint counts every charger in the store, so it is checked
-// against the failures listed above only when the store holds this run's chargers and no others.
-type Attribution = ReturnType<typeof summariseFailures>;
-const inRun = (f: FailureView) => f.startedAt >= fromIso && f.startedAt < toIso;
 const DOMAIN_ORDER = ['Vehicle', 'Charger', 'Power', 'Service', 'Unknown'] as const;
 const reportLine = (a: Attribution) => {
   const domains = DOMAIN_ORDER.map((d) => `${d} ${a.byDomain[d]}`).join(' · ');
@@ -347,24 +367,17 @@ const reportLine = (a: Attribution) => {
 };
 const listed = summariseFailures(liveFailures.filter(inRun));
 const meta = await get<{ policies: Record<string, string> }>('/v1/meta');
-const fleet = await get<{ chargers: { chargerId: string }[] }>(`/v1/chargers?from=${from}&to=${to}`);
-const onlyThisRun =
-  fleet.chargers.length === ids.length && fleet.chargers.every((c) => idSet.has(c.chargerId));
-let reportDiffers = false;
+const reportDiffers = reportMismatch !== null;
 console.log(
   `   attribution report (${meta.policies['attribution'] ?? 'policy not reported'}): ${reportLine(listed)}`,
 );
-if (onlyThisRun) {
-  const { failures, byDomain, unknownShare, byRule } = await get<Attribution>(
-    `/v1/fleet/attribution?from=${from}&to=${to}`,
-  );
-  reportDiffers = !isDeepStrictEqual({ failures, byDomain, unknownShare, byRule }, listed);
+if (!onlyThisRun)
+  console.log("   (the fleet's attribution report is not checked: the store holds other chargers too)");
+else if (reportMismatch !== null)
   console.log(
-    reportDiffers
-      ? `   ✗ the fleet's attribution report differs: ${reportLine({ failures, byDomain, unknownShare, byRule })}`
-      : "   the fleet's attribution report (GET /v1/fleet/attribution) matches the failures listed",
+    `   ✗ the fleet's attribution report differs from the replay's: ${reportLine(reportMismatch)}; replay ${reportLine(expectedReport)}`,
   );
-} else console.log("   (the fleet's attribution report is not checked: the store holds other chargers too)");
+else console.log("   the fleet's attribution report (GET /v1/fleet/attribution) matches the replay's");
 const supplies = new Map<string, number>();
 for (const v of replayPower) supplies.set(v.supply, (supplies.get(v.supply) ?? 0) + 1);
 const supplyText = [...supplies]

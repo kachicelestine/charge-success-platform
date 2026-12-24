@@ -307,15 +307,17 @@ days, half of them behind a simulated on-site battery. The v1 row is
 **Mutation testing (slice 5a).** Stryker 10.2.0 mutates the whole domain: the policy, the
 aggregate, the MREC tables, the attribution types and the facts, 945 mutants, each run against the
 tests that cover it. CI runs it on every PR and fails below 80% (design doc 0002 §7, criterion 5).
+A mutant counts as killed only when a test fails an assertion: the tests run without their per-test
+timeout (`vitest.mutation.ts`), and Stryker's own timeout catches a mutant that loops.
 
-| File | First run | After the tests below |
+| File | First run (laptop) | Now (CI) |
 |---|---|---|
-| `attribution-policy.ts` | 87.31% | 97.83% |
-| `attribution.ts` | 51.06% | 97.87% |
+| `attribution-policy.ts` | 87.31% | 97.21% |
+| `attribution.ts` | 51.06% | 100.00% |
 | `fact.ts` | 75.00% | 93.75% |
 | `mrec.ts` | 48.89% | 97.78% |
-| `station-diagnosis.ts` | 77.40% | 90.19% |
-| **All** | **76.72%** | **93.97%** (887 killed, 1 timed out, 57 survived, none uncovered) |
+| `station-diagnosis.ts` | 77.40% | 89.98% |
+| **All** | **76.72%** | **93.76%** (886 killed, 59 survived, none uncovered) |
 
 - **The first run's survivors were gaps in the tests, not defects in the code:** every test added
   for them passed on the code as it was. They now pin:
@@ -337,19 +339,30 @@ tests that cover it. CI runs it on every PR and fails below 80% (design doc 0002
   - the wait: a redelivered or lower supply seq changes nothing; a case still waits at the hard cap's
     own instant; an attempt with two transactions waits for both verdicts; one prune step clears one
     case's wait and keeps another's.
-- **The second run left one gap:** `sameAnswer` ignoring the reason no MREC code applies survived,
-  because the test that claimed to change that field alone also changed the code. It now changes it
-  alone, and kills the mutant (checked by applying it by hand).
-- **The other 56 survivors change nothing a test can see:**
-  - a `some` before a `filter`, or a copy of a case that didn't change: they only save work;
+- **Later runs found three more things:**
+  - `sameAnswer` ignoring the reason no MREC code applies survived, because the test that claimed
+    to change that field alone also changed the code. It now changes it alone;
+  - instant 0 is reachable: `Instant.parse` accepts whatever timestamp a charger sends, and
+    ingestion clamps its clock estimate to 0. A spec now pins that a charger whose clock reads 1970
+    moves the watermarks and the prune point like any other, which killed four null-check mutants;
+  - the laptop scored 0.4 points higher than CI, and the difference was false kills: on two busy
+    cores, the three-topic property test hit the usual 10 s per-test timeout under some equivalent
+    mutants, and the failed test counted as a kill. That is why the tests now run without it.
+- **The 59 survivors change nothing a test can see, short of a clock before 1970:**
+  - guards that only save work: a `some` before a `filter`, a case copied unchanged, a late fact
+    outside every window still sent through the rules that would drop it;
   - `>` against `>=` where both sides give the same value, as in taking a maximum;
-  - null checks where JavaScript's comparison with `null` gives the same answer, every instant
-    being after 1970;
-  - conditions implied by another: only a status has an `availability`, and `evseOf` never
-    returns EVSE 0;
+  - conditions implied by another: only a status has an `availability`, only a status or a
+    charging-state change a suspension, only an operator command a command; a null stop or boot
+    reason never matches a list of strings, and a regular expression or a table lookup reads null as
+    the string `"null"`, which no code matches; `evseOf` never returns EVSE 0;
+  - a junk entry in an empty default list that no rule reads;
   - sorting a case's awaited ends: facts are held in seq order, so the ends are found sorted;
-  - the tie-break's greater-than branch: V8's insertion sort, which it uses for batches this small,
-    never calls it that way round, and two attempts never share an ID.
+  - the tie-break's greater-than branch: V8's binary insertion, which it uses for batches this
+    small, only asks whether a comparison is negative, so 1 and 0 place an attempt alike; and two
+    attempts never share an ID;
+  - three null checks that only an instant before 1970 can tell apart, because JavaScript compares
+    `null` as 0. They are not strictly equivalent: such a timestamp parses.
 
 **attribution/v2 (slice 4d).**
 - 10 more policy examples and a property: v2 differs from v1 only where rule 11a decides, and uses

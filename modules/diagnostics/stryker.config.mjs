@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url';
 export default {
   testRunner: 'vitest',
   plugins: ['@stryker-mutator/vitest-runner'],
-  // The sandbox is a copy of this package, so the shared config is named by its absolute path.
-  vitest: { configFile: fileURLToPath(new URL('../../vitest.shared.ts', import.meta.url)) },
+  // The unit tests without their per-test timeout, so only a failed assertion kills a mutant. The
+  // sandbox is a copy of this package, so the config is named by its absolute path.
+  vitest: { configFile: fileURLToPath(new URL('../../vitest.mutation.ts', import.meta.url)) },
   // supply.ts holds types only.
   mutate: ['src/domain/**/*.ts', '!src/domain/supply.ts'],
   coverageAnalysis: 'perTest',

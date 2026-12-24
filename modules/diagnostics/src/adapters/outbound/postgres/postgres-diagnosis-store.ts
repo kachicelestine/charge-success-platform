@@ -10,11 +10,31 @@ import type {
   DiagnosisTransaction,
   DiagnosisUnitOfWork,
 } from '../../../application/ports/diagnosis-store.ts';
-import type { NumberedEvent, StationDiagnosis } from '../../../domain/station-diagnosis.ts';
+import {
+  emptyStationDiagnosis,
+  type FailureCase,
+  type NumberedEvent,
+  type StationDiagnosis,
+} from '../../../domain/station-diagnosis.ts';
 import { failureSnapshot, toFailureView, toIntegrationEvents } from '../contract-mapper.ts';
 import { DIAGNOSTICS_SCHEMA } from './migrations.ts';
 
-type DiagnosisRow = { state: Omit<StationDiagnosis, 'version'>; version: number };
+/** The aggregate as stored. A row saved before diagnostics read `signals.v1` lacks the supply fields. */
+type StoredState = Omit<StationDiagnosis, 'version' | 'lastSupplySeq' | 'supplies' | 'cases'> &
+  Partial<Pick<StationDiagnosis, 'lastSupplySeq' | 'supplies'>> & {
+    readonly cases: readonly (Omit<FailureCase, 'awaitingSupply'> & {
+      readonly awaitingSupply?: readonly number[];
+    })[];
+  };
+type DiagnosisRow = { state: StoredState; version: number };
+
+/** Such a row has applied no signal, holds no verdict, and none of its cases waits for one. */
+const restore = (state: StoredState, version: number): StationDiagnosis => ({
+  ...emptyStationDiagnosis(state.chargerId),
+  ...state,
+  cases: state.cases.map((c) => ({ ...c, awaitingSupply: c.awaitingSupply ?? [] })),
+  version,
+});
 
 type FailureRow = {
   attempt_id: string;
@@ -61,7 +81,7 @@ const transaction = (sql: Sql): DiagnosisTransaction => ({
       [chargerId],
     );
     const row = rows[0];
-    return row ? ({ ...row.state, version: row.version } as StationDiagnosis) : null;
+    return row ? restore(row.state, row.version) : null;
   },
 
   async saveDiagnosis(state, expectedVersion): Promise<Result<void, ConcurrencyConflict>> {

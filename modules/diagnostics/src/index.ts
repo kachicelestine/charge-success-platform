@@ -3,8 +3,9 @@
 export {
   createDiagnosisAttemptsHandler,
   createDiagnosisChargerEventsHandler,
+  createDiagnosisSignalsHandler,
 } from './adapters/inbound/batch-handlers.ts';
-export { toFact, toFailedAttempt } from './adapters/inbound/fact-mapper.ts';
+export { toFact, toFailedAttempt, toSupply } from './adapters/inbound/fact-mapper.ts';
 export {
   failureSnapshot,
   type OutboundMessage,
@@ -41,7 +42,12 @@ export type {
   NextAction,
   UnknownReason,
 } from './domain/attribution.ts';
-export { ATTRIBUTION_POLICY_V1, type AttributionPolicy, attribute } from './domain/attribution-policy.ts';
+export {
+  ATTRIBUTION_POLICY_V1,
+  ATTRIBUTION_POLICY_V2,
+  type AttributionPolicy,
+  attribute,
+} from './domain/attribution-policy.ts';
 export type { Fact } from './domain/fact.ts';
 export { MREC_CODES, OCPP_FAULT_CODES } from './domain/mrec.ts';
 export {
@@ -50,3 +56,4 @@ export {
   type FailureCase,
   type StationDiagnosis,
 } from './domain/station-diagnosis.ts';
+export type { SessionSupply, SupplyVerdict } from './domain/supply.ts';

@@ -4,14 +4,26 @@ import { InMemoryDiagnosisStore } from '../../src/adapters/outbound/in-memory-di
 import { diagnose, flushAll } from '../../src/application/commands/diagnose.ts';
 import type { DiagnosisReadModel } from '../../src/application/ports/diagnosis-read-model.ts';
 import type { DiagnosisUnitOfWork } from '../../src/application/ports/diagnosis-store.ts';
-import { ATTRIBUTION_POLICY_V1 } from '../../src/domain/attribution-policy.ts';
+import { ATTRIBUTION_POLICY_V1, ATTRIBUTION_POLICY_V2 } from '../../src/domain/attribution-policy.ts';
 import {
   applyInput,
   type DiagnosisInput,
   emptyStationDiagnosis,
   type NumberedEvent,
 } from '../../src/domain/station-diagnosis.ts';
-import { attempt, booted, ended, MIN, SEC, started, status, T0, tick } from '../support.ts';
+import {
+  attempt,
+  booted,
+  chargingState,
+  ended,
+  MIN,
+  SEC,
+  started,
+  status,
+  supplyOf,
+  T0,
+  tick,
+} from '../support.ts';
 
 export type DiagnosisStoreHarness = {
   readonly store: DiagnosisUnitOfWork & DiagnosisReadModel;
@@ -76,6 +88,37 @@ const revisions = (
 };
 
 /**
+ * A station under attribution/v2 holding a supply verdict, a case answered by it, and a case decided
+ * before its verdict came (still waiting for it).
+ */
+export const withSupplies = (id: ChargerId) => {
+  const drained = (k: number, t0: number) => {
+    const tx = `${id}-d${k}`;
+    const facts = [
+      started(t0 + 5 * SEC, 1, tx),
+      chargingState(t0 + 20 * SEC, tx, 'SuspendedEVSE'),
+      ended(t0 + 60 * SEC, tx, 'Local'),
+    ];
+    const a = attempt('NoEnergyDelivered', { id: `${id}#d${k}`, startedMs: t0, decidedMs: t0 + 60 * SEC });
+    return { facts, end: facts[2] as ReturnType<typeof ended>, a };
+  };
+  const one = drained(1, 0);
+  const two = drained(2, 30 * MIN);
+  const fact = (f: ReturnType<typeof tick>): DiagnosisInput => ({ kind: 'Fact', fact: f });
+  const inputs: DiagnosisInput[] = [
+    ...one.facts.map(fact),
+    { kind: 'Supply', seq: 1, supply: supplyOf(one.end, 'Exhausted') },
+    { kind: 'Attempt', seq: 1, at: one.a.decidedAt, failed: one.a },
+    ...two.facts.map(fact),
+    { kind: 'Attempt', seq: 2, at: two.a.decidedAt, failed: two.a },
+    fact(tick(30 * MIN + 60 * SEC + 2 * MIN + (ATTRIBUTION_POLICY_V2.supplyWaitMs ?? 0))),
+  ];
+  let state = emptyStationDiagnosis(id);
+  for (const i of inputs) state = applyInput(state, i, ATTRIBUTION_POLICY_V2).state;
+  return state;
+};
+
+/**
  * The DiagnosisUnitOfWork + DiagnosisReadModel contract, run against the in-memory fake and against
  * Postgres. Read-model answers are compared with an in-memory oracle fed the same inputs.
  */
@@ -95,6 +138,18 @@ export const diagnosisStoreContract = (name: string, harness: () => DiagnosisSto
         ok: false,
       });
       expect(await store.stations()).toContain(id);
+    });
+
+    it('keeps supply verdicts and what a case still waits for across a save', async () => {
+      const { store } = harness();
+      const id = nextId();
+      const state = { ...withSupplies(id), version: 0 };
+      expect(state.supplies).toHaveLength(1);
+      expect(state.cases.map((c) => c.awaitingSupply.length)).toEqual([0, 1]);
+      expect(await store.run((tx) => tx.saveDiagnosis(state, 0))).toEqual(ok(undefined));
+      expect(await store.run(async (tx) => ok(await tx.loadDiagnosis(id)))).toEqual(
+        ok({ ...state, version: 1 }),
+      );
     });
 
     it('of two overlapping saves at the same version, exactly one wins and only its outbox is kept', async () => {

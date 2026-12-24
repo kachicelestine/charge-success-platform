@@ -2,6 +2,7 @@ import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { attribute } from '../../src/domain/attribution-policy.ts';
 import type { EvidenceFact } from '../../src/domain/fact.ts';
+import type { SessionSupply, SupplyVerdict } from '../../src/domain/supply.ts';
 import {
   attempt,
   booted,
@@ -13,6 +14,7 @@ import {
   SEC,
   started,
   status,
+  supplyOf,
 } from '../support.ts';
 
 beforeEach(() => resetSeq());
@@ -278,55 +280,54 @@ describe('attribution/v1: precedence (errors are not symmetric)', () => {
   });
 });
 
-describe('attribution/v1: properties over any evidence', () => {
-  const factArb: fc.Arbitrary<() => EvidenceFact> = fc.oneof(
-    fc.constantFrom('Faulted', 'Available', 'Occupied').chain((av) =>
-      fc
-        .record({
-          errorCode: fc.constantFrom(
-            null,
-            'ConnectorLockFailure',
-            'UnderVoltage',
-            'GroundFailure',
-            'OtherError',
-            'HighTemperature',
-          ),
-          vendorErrorCode: fc.constantFrom(null, 'CX001', 'CX006', 'CX015', 'CX099', 'V-1'),
-          suspension: fc.constantFrom(null, 'SuspendedEV', 'SuspendedEVSE'),
-        })
-        .map((x) => () => status(30 * SEC, 1, av as 'Faulted', x as never)),
-    ),
-    fc.constantFrom(null, 'PowerUp', 'Watchdog', 'RemoteReset').map((r) => () => booted(40 * SEC, r)),
+/** Any evidence a window might hold, and any failure reason: for the properties below. */
+const factArb: fc.Arbitrary<() => EvidenceFact> = fc.oneof(
+  fc.constantFrom('Faulted', 'Available', 'Occupied').chain((av) =>
     fc
-      .constantFrom(
-        null,
-        'PowerLoss',
-        'Reboot',
-        'StoppedByEV',
-        'EVDisconnected',
-        'Local',
-        'PowerQuality',
-        'HardReset',
-      )
-      .map((r) => () => ended(50 * SEC, 'tx-1', r)),
-    fc
-      .constantFrom('SuspendedEV', 'SuspendedEVSE', null)
-      .map((s) => () => chargingState(45 * SEC, 'tx-1', s)),
-    fc
-      .constantFrom('Reset', 'RemoteStop', 'ChangeAvailability')
-      .map((c) => () => command(35 * SEC, c as 'Reset')),
-  );
-  const reasonArb = fc.constantFrom(
-    'AuthorizationRejected',
-    'AuthorizationTimeout',
-    'NoTransaction',
-    'ConnectorFaulted',
-    'StoppedBeforeThreshold',
-    'NoEnergyDelivered',
-    'StationRebooted',
-    'DecisionWindowExpired',
-  );
+      .record({
+        errorCode: fc.constantFrom(
+          null,
+          'ConnectorLockFailure',
+          'UnderVoltage',
+          'GroundFailure',
+          'OtherError',
+          'HighTemperature',
+        ),
+        vendorErrorCode: fc.constantFrom(null, 'CX001', 'CX006', 'CX015', 'CX099', 'V-1'),
+        suspension: fc.constantFrom(null, 'SuspendedEV', 'SuspendedEVSE'),
+      })
+      .map((x) => () => status(30 * SEC, 1, av as 'Faulted', x as never)),
+  ),
+  fc.constantFrom(null, 'PowerUp', 'Watchdog', 'RemoteReset').map((r) => () => booted(40 * SEC, r)),
+  fc
+    .constantFrom(
+      null,
+      'PowerLoss',
+      'Reboot',
+      'StoppedByEV',
+      'EVDisconnected',
+      'Local',
+      'PowerQuality',
+      'HardReset',
+    )
+    .map((r) => () => ended(50 * SEC, 'tx-1', r)),
+  fc.constantFrom('SuspendedEV', 'SuspendedEVSE', null).map((s) => () => chargingState(45 * SEC, 'tx-1', s)),
+  fc
+    .constantFrom('Reset', 'RemoteStop', 'ChangeAvailability')
+    .map((c) => () => command(35 * SEC, c as 'Reset')),
+);
+const reasonArb = fc.constantFrom(
+  'AuthorizationRejected',
+  'AuthorizationTimeout',
+  'NoTransaction',
+  'ConnectorFaulted',
+  'StoppedBeforeThreshold',
+  'NoEnergyDelivered',
+  'StationRebooted',
+  'DecisionWindowExpired',
+);
 
+describe('attribution/v1: properties over any evidence', () => {
   it('one domain, or Unknown exactly with a reason; a code or a reason for none; only facts it was given', async () => {
     await fc.assert(
       fc.property(reasonArb, fc.array(factArb, { maxLength: 8 }), (reason, makers) => {
@@ -352,6 +353,135 @@ describe('attribution/v1: properties over any evidence', () => {
         );
         expect(attribute(attempt(reason), shuffled)).toEqual(attribute(attempt(reason), facts));
       }),
+    );
+  });
+});
+
+describe('attribution/v2: a supply exhausted by back-to-back sessions (power.supply-exhausted)', () => {
+  /** A 2.0.1 session that delivered nothing: the charger held energy back until the driver gave up. */
+  const heldBack = () => [
+    started(10 * SEC, 1),
+    chargingState(20 * SEC, 'tx-1', 'SuspendedEVSE'),
+    ended(60 * SEC, 'tx-1', 'Local'),
+  ];
+  const endOf = (facts: EvidenceFact[]) => facts.find((f) => f.kind === 'TransactionEnded') as EvidenceFact;
+  const v2 = (reason: string, facts: EvidenceFact[], verdict: SupplyVerdict | null, evidence?: number[]) => {
+    const supplies = verdict === null ? [] : [supplyOf(endOf(facts), verdict, evidence)];
+    return attribute(attempt(reason), facts, { supplies });
+  };
+  const brief = (a: ReturnType<typeof attribute>) => [
+    a.domain,
+    a.rule,
+    a.mrec.code ?? a.mrec.unmappedReason,
+    a.nextAction,
+    a.confidence,
+  ];
+
+  it("answers Power by pattern when nothing flowed and the charger held energy back: the site's evidence, not the charger's", () => {
+    const facts = heldBack();
+    // The verdict rests on the chain: earlier sessions' lowest readings and ends, then this one's.
+    const a = v2('NoEnergyDelivered', facts, 'Exhausted', [101, 102, 140, 141, endOf(facts).seq]);
+    expect(brief(a)).toEqual([
+      'Power',
+      'power.supply-exhausted',
+      'NoCodeForCause',
+      'CheckSiteSupply',
+      'pattern',
+    ]);
+    expect(a.unknownReason).toBeNull();
+    expect(a.used).toEqual([endOf(facts).seq, 101, 102, 140, 141].sort((x, y) => x - y));
+  });
+
+  it('answers Power when nothing said who held energy back (OCPP 1.6), where v1 answered Unknown', () => {
+    const facts = [started(10 * SEC, 1), ended(60 * SEC, 'tx-1', 'Local')];
+    expect(brief(v2('NoEnergyDelivered', facts, 'Exhausted'))).toEqual([
+      'Power',
+      'power.supply-exhausted',
+      'NoCodeForCause',
+      'CheckSiteSupply',
+      'pattern',
+    ]);
+    expect(v2('NoEnergyDelivered', facts, null).unknownReason).toBe('NoSuspensionDetail');
+  });
+
+  it.each(['Full', 'Limited', 'Depleting', 'Unknown'] as const)(
+    "a supply judged %s leaves v1's answer: only an exhausted one is a pattern",
+    (verdict) => {
+      expect(brief(v2('NoEnergyDelivered', heldBack(), verdict))).toEqual(
+        brief(v2('NoEnergyDelivered', heldBack(), null)),
+      );
+      expect(v2('NoEnergyDelivered', heldBack(), verdict).rule).toBe('charger.suspended-evse');
+    },
+  );
+
+  it("never when the car's side explains it: the car held back, stopped, or both sides did", () => {
+    const evHeld = [
+      started(10 * SEC, 1),
+      chargingState(20 * SEC, 'tx-1', 'SuspendedEV'),
+      ended(60 * SEC, 'tx-1', 'Local'),
+    ];
+    expect(v2('NoEnergyDelivered', evHeld, 'Exhausted').rule).toBe('vehicle.suspended-ev');
+    resetSeq();
+    const evStopped = [started(10 * SEC, 1), ended(60 * SEC, 'tx-1', 'StoppedByEV')];
+    expect(v2('NoEnergyDelivered', evStopped, 'Exhausted').rule).toBe('vehicle.stopped-by-ev');
+    resetSeq();
+    const both = [
+      ...heldBack().slice(0, 2),
+      chargingState(30 * SEC, 'tx-1', 'SuspendedEV'),
+      ended(60 * SEC, 'tx-1', 'Local'),
+    ];
+    expect(v2('NoEnergyDelivered', both, 'Exhausted').unknownReason).toBe('ConflictingEvidence');
+  });
+
+  it('only when nothing flowed: a session that stopped early is still either side', () => {
+    const facts = [started(10 * SEC, 1), ended(60 * SEC, 'tx-1', 'EVDisconnected')];
+    expect(v2('StoppedBeforeThreshold', facts, 'Exhausted').unknownReason).toBe('EitherSideCanStop');
+  });
+
+  it('direct evidence outranks the pattern: a power stop reason, a charger fault code, a restart', () => {
+    const cut = [started(10 * SEC, 1), ended(60 * SEC, 'tx-1', 'PowerLoss')];
+    expect(v2('NoEnergyDelivered', cut, 'Exhausted').rule).toBe('power.stop-reason');
+    resetSeq();
+    const hot = [
+      started(10 * SEC, 1),
+      status(30 * SEC, 1, 'Faulted', { errorCode: 'HighTemperature' }),
+      ended(60 * SEC, 'tx-1', 'Local'),
+    ];
+    expect(v2('NoEnergyDelivered', hot, 'Exhausted').rule).toBe('charger.fault-code');
+    resetSeq();
+    const crash = [started(10 * SEC, 1), booted(50 * SEC, 'Watchdog'), ended(60 * SEC, 'tx-1', 'Reboot')];
+    expect(v2('NoEnergyDelivered', crash, 'Exhausted').rule).toBe('charger.restart');
+  });
+
+  it('an authorization failure or expired evidence is decided before any verdict is read', () => {
+    expect(v2('AuthorizationRejected', heldBack(), 'Exhausted').rule).toBe('service.authorization-refused');
+    const a = attribute(attempt('NoEnergyDelivered'), heldBack(), {
+      evidenceExpired: true,
+      supplies: [supplyOf(endOf(heldBack()), 'Exhausted')],
+    });
+    expect(a.rule).toBe('unknown.evidence-expired');
+  });
+
+  it('differs from v1 only where the pattern decides, and uses only the facts and verdicts it was given', async () => {
+    const verdictArb = fc.constantFrom<SupplyVerdict>('Full', 'Limited', 'Depleting', 'Exhausted', 'Unknown');
+    await fc.assert(
+      fc.property(reasonArb, fc.array(factArb, { maxLength: 8 }), verdictArb, (reason, makers, verdict) => {
+        resetSeq();
+        const facts = makers.map((m) => m());
+        const supplies: SessionSupply[] = facts
+          .filter((f) => f.kind === 'TransactionEnded')
+          .map((f) => supplyOf(f, verdict, [f.seq, 900, 901]));
+        const withVerdicts = attribute(attempt(reason), facts, { supplies });
+        const without = attribute(attempt(reason), facts);
+        if (withVerdicts.rule === 'power.supply-exhausted') {
+          expect(withVerdicts).toMatchObject({ domain: 'Power', confidence: 'pattern' });
+          expect(reason).toBe('NoEnergyDelivered');
+          expect(verdict).toBe('Exhausted');
+        } else expect(withVerdicts).toEqual(without);
+        const seqs = new Set([...facts.map((f) => f.seq), ...supplies.flatMap((x) => x.evidence)]);
+        expect(withVerdicts.used.every((x) => seqs.has(x))).toBe(true);
+      }),
+      { numRuns: 1000 },
     );
   });
 });

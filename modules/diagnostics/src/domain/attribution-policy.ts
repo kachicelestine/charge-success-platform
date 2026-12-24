@@ -11,25 +11,33 @@ import type {
 } from './attribution.ts';
 import type { EvidenceFact } from './fact.ts';
 import { type FaultCodeMeaning, isNoFault, meaningOf } from './mrec.ts';
+import type { SessionSupply } from './supply.ts';
 
 /**
  * AttributionPolicy — the single authority on who a failed attempt belongs to
  * (`docs/specs/fault-attribution.md`). Pure and versioned: every failure case records the version
  * that decided it, so a new version never silently rewrites history. Rules, not a model (ADR 0012).
  *
- * v1 reads only the attempt and the facts of its own window. The first rule that matches decides,
- * in this order: authorization; evidence too old; power; operator commands; charger faults and
- * restarts; fault codes that blame no single side; who held energy back; otherwise Unknown with the
- * reason the failure itself suggests. Errors are not symmetric, so v1 answers Unknown whenever its
- * direct evidence doesn't name one side.
+ * The first rule that matches decides, in this order: authorization; evidence too old; power;
+ * operator commands; charger faults and restarts; fault codes that blame no single side; who held
+ * energy back; otherwise Unknown with the reason the failure itself suggests. Errors are not
+ * symmetric, so a policy answers Unknown whenever its evidence doesn't name one side.
+ *
+ * v1 reads only the attempt and the facts of its own window. v2 also reads charger-health's verdict
+ * on the supply of the attempt's own transactions (`signals.v1`, ADR 0021), and adds one pattern
+ * rule: a supply `Exhausted` by back-to-back sessions answers Power when nothing flowed and nothing
+ * on the car's side explains it. It sits after the direct evidence, because a pattern is weaker than
+ * a code or a stop reason, and before the charger's own suspension, which is what a drained site
+ * looks like from the charger.
  */
 export type AttributionPolicy = {
   readonly version: string;
   /** Facts this long after the decision still belong to the attempt: a stop reason sent after a reboot. */
   readonly postDecisionMs: number;
   /**
-   * Evidence and classified cases are kept this long behind the slower of the two input topics, so
-   * late facts can still reclassify and a lagging attempts topic still finds its evidence.
+   * Evidence and classified cases are kept this long behind the slower of charger events and
+   * attempts, so late facts can still reclassify and a lagging attempts topic still finds its
+   * evidence. Supply verdicts don't move this horizon; a case waiting for one holds it instead.
    */
   readonly retentionMs: number;
   /**
@@ -38,6 +46,11 @@ export type AttributionPolicy = {
    * read that far ahead on charger events before the attempts that need them arrive.
    */
   readonly maxRetentionMs: number;
+  /**
+   * How long past a complete window an attempt whose transaction ended waits for that transaction's
+   * supply verdict (ADR 0022). Null: the policy reads no supply verdicts and never waits (v1).
+   */
+  readonly supplyWaitMs: number | null;
 };
 
 export const ATTRIBUTION_POLICY_V1: AttributionPolicy = {
@@ -45,6 +58,14 @@ export const ATTRIBUTION_POLICY_V1: AttributionPolicy = {
   postDecisionMs: Duration.minutes(2),
   retentionMs: Duration.hours(6),
   maxRetentionMs: Duration.days(30),
+  supplyWaitMs: null,
+};
+
+/** v1 plus the supply verdicts on `signals.v1` and the pattern rule that reads them. */
+export const ATTRIBUTION_POLICY_V2: AttributionPolicy = {
+  ...ATTRIBUTION_POLICY_V1,
+  version: 'attribution/v2',
+  supplyWaitMs: Duration.minutes(10),
 };
 
 const AUTH_REFUSED = new Set(['AuthorizationRejected', 'RemoteStartRejected']);
@@ -111,13 +132,14 @@ const mrecOf = (faults: readonly Fault[]): Mrec => {
 
 /**
  * Attributes one failed attempt. `facts` are the attempt's window: its EVSE's facts, the station's,
- * and its transactions', from its start until shortly after the decision. Pure and deterministic:
- * the answer depends on the set of facts, never on the order they arrived in.
+ * and its transactions', from its start until shortly after the decision. `supplies` are the supply
+ * verdicts of the transactions that ended in it (none under v1). Pure and deterministic: the answer
+ * depends on the set of facts and verdicts, never on the order they arrived in.
  */
 export const attribute = (
   attempt: FailedAttempt,
   facts: readonly EvidenceFact[],
-  opts: { readonly evidenceExpired: boolean } = { evidenceExpired: false },
+  opts: { readonly evidenceExpired?: boolean; readonly supplies?: readonly SessionSupply[] } = {},
 ): Attribution => {
   const reason = attempt.failureReason;
   if (AUTH_REFUSED.has(reason))
@@ -136,7 +158,7 @@ export const attribute = (
       none('NoCodeForCause'),
       [],
     );
-  if (opts.evidenceExpired) return unknown('EvidenceExpired', 'unknown.evidence-expired', []);
+  if (opts.evidenceExpired === true) return unknown('EvidenceExpired', 'unknown.evidence-expired', []);
 
   const stops = facts.filter(
     (f): f is Extract<EvidenceFact, { kind: 'TransactionEnded' }> => f.kind === 'TransactionEnded',
@@ -204,6 +226,19 @@ export const attribute = (
   const byCar = [...suspended('SuspendedEV'), ...stopped('StoppedByEV')];
   if (byCharger.length && byCar.length)
     return unknown('ConflictingEvidence', 'unknown.conflicting-evidence', [...byCharger, ...byCar]);
+
+  // A pattern across sessions (v2): back-to-back sessions drained the site, so nothing flowed. Only
+  // when nothing on the car's side explains it; the verdict's evidence is the chain behind it.
+  const exhausted = (opts.supplies ?? []).filter((x) => x.verdict === 'Exhausted');
+  if (reason === 'NoEnergyDelivered' && byCar.length === 0 && exhausted.length)
+    return decided(
+      'Power',
+      'power.supply-exhausted',
+      'CheckSiteSupply',
+      none('NoCodeForCause'),
+      exhausted.flatMap((x) => x.evidence.map((seq) => ({ seq }))),
+      'pattern',
+    );
   if (byCharger.length)
     return decided('Charger', 'charger.suspended-evse', 'RemoteReset', none('NoFaultReported'), byCharger);
   const stoppedByEv = stopped('StoppedByEV');

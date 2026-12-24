@@ -4,7 +4,10 @@ import { type AttemptId, err, type Instant, ok, type Result } from '@csp/shared-
 export type FaultDomain = 'Vehicle' | 'Charger' | 'Power' | 'Service';
 export type Domain = FaultDomain | 'Unknown';
 
-/** `direct`: the evidence names the cause. `pattern`: inferred across attempts (not in v1). */
+/**
+ * `direct`: the attempt's own evidence names the cause. `pattern`: inferred across sessions, from a
+ * verdict on the station's history (v2's `power.supply-exhausted`). `none`: Unknown.
+ */
 export type Confidence = 'direct' | 'pattern' | 'none';
 
 export type UnknownReason =

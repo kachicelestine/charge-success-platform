@@ -2,6 +2,7 @@ import {
   type AttemptEventV1,
   type ChargerEventV1,
   createContractValidator,
+  type SignalEventV1,
   TOPIC_RETENTION_MS,
 } from '@csp/event-contracts';
 import { ok } from '@csp/shared-kernel';
@@ -9,10 +10,11 @@ import { describe, expect, it } from 'vitest';
 import {
   createDiagnosisAttemptsHandler,
   createDiagnosisChargerEventsHandler,
+  createDiagnosisSignalsHandler,
 } from '../../src/adapters/inbound/batch-handlers.ts';
-import { toFact, toFailedAttempt } from '../../src/adapters/inbound/fact-mapper.ts';
+import { toFact, toFailedAttempt, toSupply } from '../../src/adapters/inbound/fact-mapper.ts';
 import type { Diagnose } from '../../src/application/commands/diagnose.ts';
-import { ATTRIBUTION_POLICY_V1 } from '../../src/domain/attribution-policy.ts';
+import { ATTRIBUTION_POLICY_V1, ATTRIBUTION_POLICY_V2 } from '../../src/domain/attribution-policy.ts';
 
 const at = '2026-03-02T08:00:00.000Z';
 const envelope = {
@@ -152,6 +154,57 @@ describe('toFailedAttempt: attempts.v1', () => {
   });
 });
 
+const signal = (over: Partial<SignalEventV1['session']> = {}, seq = 3): SignalEventV1 => ({
+  id: `CP-1:power:${seq}`,
+  chargerId: 'CP-1',
+  seq,
+  occurredAt: '2026-03-02T08:01:00.000Z',
+  type: 'SessionPowerSummarised',
+  session: {
+    transactionRef: 'tx-1',
+    evseId: 1,
+    startedAt: at,
+    endedAt: '2026-03-02T08:01:00.000Z',
+    supply: 'Exhausted',
+    lowestOfferedW: 0,
+    meanOfferedW: 0,
+    meanDrawnW: 0,
+    referenceW: 50_000,
+    chain: 4,
+    evidence: { chargerEventSeqs: [41, 12, 30, 12] },
+    sourceSeq: 41,
+    policyVersion: 'power/v1',
+    ...over,
+  },
+});
+
+describe('toSupply: signals.v1', () => {
+  it("a session summary becomes the verdict on its transaction end, matched by that end's seq", () => {
+    expect(toSupply(signal())).toEqual({
+      kind: 'Supply',
+      seq: 3,
+      supply: {
+        sourceSeq: 41,
+        endedAt: Date.parse('2026-03-02T08:01:00.000Z'),
+        verdict: 'Exhausted',
+        evidence: [12, 30, 41],
+      },
+    });
+  });
+
+  it("a verdict this context doesn't know reads as Unknown, which no rule acts on", () => {
+    const later = signal({ supply: 'Brownout' as SignalEventV1['session']['supply'] });
+    expect(toSupply(later)).toMatchObject({ supply: { verdict: 'Unknown' } });
+  });
+
+  it('a summary whose end time cannot be read is refused, not guessed', () => {
+    expect(toSupply(signal({ endedAt: 'yesterday' }))).toEqual({
+      kind: 'Invalid',
+      reason: 'UnparseableTime',
+    });
+  });
+});
+
 describe('the batch handlers', () => {
   const contracts = createContractValidator();
   const capture = () => {
@@ -190,6 +243,23 @@ describe('the batch handlers', () => {
     ]);
   });
 
+  it('signals: a summary that breaks the contract is counted; the rest reach their station in order', async () => {
+    const { calls, apply } = capture();
+    const invalid: string[] = [];
+    const handle = createDiagnosisSignalsHandler({ apply, contracts, onInvalid: (r) => invalid.push(r) });
+    const broken = { ...signal({}, 4), session: { ...signal().session, sourceSeq: -1 } };
+    const r = await handle([
+      { key: 'CP-1', value: JSON.stringify(signal()) },
+      { key: 'CP-1', value: JSON.stringify(broken) },
+      { key: 'CP-1', value: JSON.stringify(signal({ sourceSeq: 57, supply: 'Full' }, 5)) },
+    ]);
+    expect(r).toEqual({ emitted: 0, invalid: 1, chargers: 1 });
+    expect(calls[0]?.inputs).toMatchObject([
+      { kind: 'Supply', seq: 3, supply: { sourceSeq: 41, verdict: 'Exhausted' } },
+      { kind: 'Supply', seq: 5, supply: { sourceSeq: 57, verdict: 'Full' } },
+    ]);
+  });
+
   it('attempts: an unprovable failure is counted, not applied', async () => {
     const { calls, apply } = capture();
     const handle = createDiagnosisAttemptsHandler({ apply, contracts });
@@ -206,10 +276,9 @@ describe('the batch handlers', () => {
 });
 
 describe('retention against the input topics', () => {
-  it('keeps evidence as long as Kafka keeps both inputs, so a consumer catching up still finds it', () => {
-    expect(ATTRIBUTION_POLICY_V1.maxRetentionMs).toBeGreaterThanOrEqual(
-      TOPIC_RETENTION_MS['charger-events.v1'],
-    );
-    expect(ATTRIBUTION_POLICY_V1.maxRetentionMs).toBeGreaterThanOrEqual(TOPIC_RETENTION_MS['attempts.v1']);
+  it('keeps evidence as long as Kafka keeps every input, so a consumer catching up still finds it', () => {
+    for (const p of [ATTRIBUTION_POLICY_V1, ATTRIBUTION_POLICY_V2])
+      for (const topic of ['charger-events.v1', 'attempts.v1', 'signals.v1'] as const)
+        expect(p.maxRetentionMs).toBeGreaterThanOrEqual(TOPIC_RETENTION_MS[topic]);
   });
 });

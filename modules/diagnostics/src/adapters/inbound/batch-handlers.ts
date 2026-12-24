@@ -3,7 +3,7 @@ import { ChargerId } from '@csp/shared-kernel';
 import type { Diagnose } from '../../application/commands/diagnose.ts';
 import type { ConcurrencyConflict } from '../../application/ports/diagnosis-store.ts';
 import type { DiagnosisInput } from '../../domain/station-diagnosis.ts';
-import { toFact, toFailedAttempt } from './fact-mapper.ts';
+import { toFact, toFailedAttempt, toSupply } from './fact-mapper.ts';
 
 type UseCase = (
   cmd: Diagnose,
@@ -73,6 +73,14 @@ export const createDiagnosisChargerEventsHandler = handler(
     return fact ? { chargerId: e.chargerId, input: { kind: 'Fact', fact } } : { invalid: 'UnparseableTime' };
   },
 );
+
+/** Inbound adapter for `signals.v1`: charger-health's supply verdicts (attribution/v2 reads them). */
+export const createDiagnosisSignalsHandler = handler('signals.v1', (e: Parameters<typeof toSupply>[0]) => {
+  const mapped = toSupply(e);
+  return mapped.kind === 'Supply'
+    ? { chargerId: e.chargerId, input: { kind: 'Supply', seq: mapped.seq, supply: mapped.supply } }
+    : { invalid: mapped.reason };
+});
 
 /** Inbound adapter for `attempts.v1`: the failures to explain. */
 export const createDiagnosisAttemptsHandler = handler(

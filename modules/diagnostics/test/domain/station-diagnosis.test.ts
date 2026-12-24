@@ -2,7 +2,11 @@ import type { ChargerId, Instant } from '@csp/shared-kernel';
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { FailedAttempt } from '../../src/domain/attribution.ts';
-import { ATTRIBUTION_POLICY_V1 } from '../../src/domain/attribution-policy.ts';
+import {
+  ATTRIBUTION_POLICY_V1,
+  ATTRIBUTION_POLICY_V2,
+  type AttributionPolicy,
+} from '../../src/domain/attribution-policy.ts';
 import type { EvidenceFact, Fact } from '../../src/domain/fact.ts';
 import {
   applyInput,
@@ -12,6 +16,7 @@ import {
   type StationDiagnosis,
   windowOf,
 } from '../../src/domain/station-diagnosis.ts';
+import type { SessionSupply, SupplyVerdict } from '../../src/domain/supply.ts';
 import {
   at,
   attempt,
@@ -24,6 +29,7 @@ import {
   SEC,
   started,
   status,
+  supplyOf,
   tick,
 } from '../support.ts';
 
@@ -31,16 +37,21 @@ const P = ATTRIBUTION_POLICY_V1;
 const CP = 'CP-1' as ChargerId;
 beforeEach(() => resetSeq());
 
-const run = (inputs: readonly DiagnosisInput[], from: StationDiagnosis = emptyStationDiagnosis(CP)) => {
+const runWith = (
+  policy: AttributionPolicy,
+  inputs: readonly DiagnosisInput[],
+  from: StationDiagnosis = emptyStationDiagnosis(CP),
+) => {
   let state = from;
   const events: NumberedEvent[] = [];
   for (const i of inputs) {
-    const r = applyInput(state, i, P);
+    const r = applyInput(state, i, policy);
     state = r.state;
     events.push(...r.events);
   }
   return { state, events };
 };
+const run = (inputs: readonly DiagnosisInput[], from?: StationDiagnosis) => runWith(P, inputs, from);
 const fact = (f: Fact): DiagnosisInput => ({ kind: 'Fact', fact: f });
 let attemptSeq = 0;
 const failed = (a: FailedAttempt, atMs = a.decidedAt - at(0)): DiagnosisInput => ({
@@ -303,6 +314,7 @@ describe('StationDiagnosis: properties', () => {
     'unplug',
     'leave',
     'refused',
+    'quiet',
   ] as const;
   type Kind = (typeof KINDS)[number];
   const day = (kinds: readonly { kind: Kind; evse: number; late: boolean }[], gap = false) => {
@@ -360,6 +372,11 @@ describe('StationDiagnosis: properties', () => {
           break;
         case 'unplug':
           own.push(started(t0 + 5 * SEC, evse, tx), ended(t0 + 60 * SEC, tx, 'EVDisconnected'));
+          break;
+        case 'quiet':
+          // Nothing flowed and nothing said who held it back (OCPP 1.6).
+          own.push(started(t0 + 5 * SEC, evse, tx), ended(t0 + 60 * SEC, tx, 'Local'));
+          reason = 'NoEnergyDelivered';
           break;
         case 'leave':
           reason = 'NoTransaction';
@@ -438,6 +455,58 @@ describe('StationDiagnosis: properties', () => {
     );
   });
 
+  /** charger-health's verdict on every transaction end, in the order it saw them: by seq. */
+  const VERDICTS: readonly SupplyVerdict[] = ['Full', 'Limited', 'Depleting', 'Exhausted', 'Unknown'];
+  const supplyInputs = (facts: readonly Fact[], verdicts: readonly SupplyVerdict[]) =>
+    facts
+      .filter((f): f is EvidenceFact => f.kind === 'TransactionEnded')
+      .map(
+        (f, n): DiagnosisInput => ({
+          kind: 'Supply',
+          seq: n + 1,
+          supply: supplyOf(f, verdicts[n % verdicts.length] ?? 'Full', [f.seq]),
+        }),
+      );
+  /** Three ordered streams, interleaved by the picks. */
+  const merge3 = (streams: readonly (readonly DiagnosisInput[])[], picks: readonly number[]) => {
+    const at = streams.map(() => 0);
+    const out: DiagnosisInput[] = [];
+    let k = 0;
+    while (streams.some((x, i) => (at[i] ?? 0) < x.length)) {
+      let c = (picks[k++ % picks.length] ?? 0) % streams.length;
+      while ((at[c] ?? 0) >= (streams[c]?.length ?? 0)) c = (c + 1) % streams.length;
+      out.push(streams[c]?.[at[c] ?? 0] as DiagnosisInput);
+      at[c] = (at[c] ?? 0) + 1;
+    }
+    return out;
+  };
+
+  it('under v2 the final answers do not depend on how the three topics interleave, late facts and verdicts included', async () => {
+    const P2 = ATTRIBUTION_POLICY_V2;
+    await fc.assert(
+      fc.property(
+        dayArb,
+        fc.boolean(),
+        fc.array(fc.constantFrom(...VERDICTS), { minLength: 1, maxLength: 12 }),
+        fc.array(fc.nat(2), { minLength: 120, maxLength: 120 }),
+        (kinds, gap, verdicts, picks) => {
+          const { facts, attempts } = day(kinds, gap);
+          const f = facts.map((x): DiagnosisInput => ({ kind: 'Fact', fact: x }));
+          const a = attemptInputs(attempts);
+          const v = supplyInputs(facts, verdicts);
+          const flush: DiagnosisInput = { kind: 'Flush' };
+          // Verdicts before the attempts: nothing waits. Verdicts last: every wait runs out first.
+          const base = latest(runWith(P2, [...f, ...v, ...a, flush]).events);
+          expect(latest(runWith(P2, [...a, ...f, ...v, flush]).events)).toEqual(base);
+          expect(latest(runWith(P2, [...v, ...a, ...f, flush]).events)).toEqual(base);
+          expect(latest(runWith(P2, [...merge3([f, a, v], picks), flush]).events)).toEqual(base);
+          expect(base.size).toBe(attempts.length);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
   it('every failed attempt gets exactly one case; revisions count up by one; event seqs have no gaps', async () => {
     await fc.assert(
       fc.property(dayArb, (kinds) => {
@@ -466,5 +535,192 @@ describe('StationDiagnosis: properties', () => {
       }),
       { numRuns: 200 },
     );
+  });
+});
+
+describe("StationDiagnosis under attribution/v2: the supply verdict of the attempt's own transaction", () => {
+  const P2 = ATTRIBUTION_POLICY_V2;
+  const WAIT = P2.supplyWaitMs ?? 0;
+  let supplySeq = 0;
+  beforeEach(() => {
+    supplySeq = 0;
+  });
+  const verdict = (x: SessionSupply, seq = ++supplySeq): DiagnosisInput => ({
+    kind: 'Supply',
+    seq,
+    supply: x,
+  });
+  /** A 2.0.1 driver turned away by a drained site: the charger held energy back and nothing flowed. */
+  const drained = (t0 = 0, id = 'a-d') => {
+    const occupied = status(t0, 1, 'Occupied');
+    const facts = [
+      occupied,
+      started(t0 + 5 * SEC, 1, `tx-${id}`),
+      chargingState(t0 + 20 * SEC, `tx-${id}`, 'SuspendedEVSE'),
+      ended(t0 + 60 * SEC, `tx-${id}`, 'Local'),
+      status(t0 + 90 * SEC, 1, 'Available'),
+    ];
+    const end = facts[3] as EvidenceFact;
+    const a = attempt('NoEnergyDelivered', {
+      id,
+      startedMs: t0,
+      decidedMs: t0 + 60 * SEC,
+      evidence: [occupied.seq],
+    });
+    return { facts: facts.map(fact), end, a, windowEndMs: t0 + 60 * SEC + 2 * MIN };
+  };
+  const classified = (events: readonly NumberedEvent[]) =>
+    events.map((e) => [e.type, e.failure.attribution.rule, e.failure.revision]);
+
+  it('waits for the verdict once its window is complete, then answers by it', () => {
+    const d = drained();
+    const waiting = runWith(P2, [...d.facts, failed(d.a), fact(tick(d.windowEndMs + MIN))]);
+    expect(waiting.events).toEqual([]);
+    expect(waiting.state.pending).toHaveLength(1);
+    const exhausted = supplyOf(d.end, 'Exhausted', [3, 7, d.end.seq]);
+    const { events, state } = runWith(P2, [verdict(exhausted)], waiting.state);
+    expect(classified(events)).toEqual([['FailureClassified', 'power.supply-exhausted', 1]]);
+    expect(events[0]?.failure).toMatchObject({ awaitingSupply: [], policyVersion: 'attribution/v2' });
+    expect(events[0]?.failure.attribution.confidence).toBe('pattern');
+    // The verdict's chain is in the evidence bundle, next to the attempt's own seq.
+    expect(events[0]?.failure.evidence).toEqual([1, 3, 7, d.end.seq].sort((x, y) => x - y));
+    expect(state.pending).toEqual([]);
+  });
+
+  it('decides with what is at hand once the wait runs out; the late verdict appends a revision', () => {
+    const d = drained();
+    const before = runWith(P2, [...d.facts, failed(d.a), fact(tick(d.windowEndMs + WAIT - 1))]);
+    expect(before.events).toEqual([]);
+    const decided = runWith(P2, [fact(tick(d.windowEndMs + WAIT))], before.state);
+    expect(classified(decided.events)).toEqual([['FailureClassified', 'charger.suspended-evse', 1]]);
+    expect(decided.events[0]?.failure.awaitingSupply).toEqual([d.end.seq]);
+    const late = runWith(P2, [verdict(supplyOf(d.end, 'Exhausted'))], decided.state);
+    expect(classified(late.events)).toEqual([['FailureReclassified', 'power.supply-exhausted', 2]]);
+    expect(late.events[0]).toMatchObject({
+      at: d.end.at,
+      previous: { domain: 'Charger', rule: 'charger.suspended-evse', revision: 1 },
+    });
+    expect(late.state.cases[0]?.awaitingSupply).toEqual([]);
+  });
+
+  it('a late verdict that changes nothing emits nothing, and the case stops waiting', () => {
+    const d = drained();
+    const decided = runWith(P2, [...d.facts, failed(d.a), fact(tick(d.windowEndMs + WAIT))]);
+    const late = runWith(P2, [verdict(supplyOf(d.end, 'Full'))], decided.state);
+    expect(late.events).toEqual([]);
+    expect(late.state.cases[0]).toMatchObject({ revision: 1, awaitingSupply: [] });
+    expect(late.state.cases[0]?.evidence).toEqual(decided.state.cases[0]?.evidence);
+  });
+
+  it('an attempt with no transaction never waits; neither does any attempt under v1', () => {
+    const occupied = status(0, 1, 'Occupied');
+    const leave = attempt('NoTransaction', { startedMs: 0, decidedMs: 60 * SEC, evidence: [occupied.seq] });
+    const noTx = runWith(P2, [fact(occupied), failed(leave), fact(tick(3 * MIN))]);
+    expect(classified(noTx.events)).toEqual([['FailureClassified', 'unknown.no-cause', 1]]);
+    resetSeq();
+    const d = drained();
+    const v1 = runWith(P, [...d.facts, failed(d.a), fact(tick(d.windowEndMs))]);
+    expect(classified(v1.events)).toEqual([['FailureClassified', 'charger.suspended-evse', 1]]);
+    expect(v1.state.cases[0]?.awaitingSupply).toEqual([]);
+  });
+
+  it('a verdict may arrive before its transaction end and before the attempt; each signal is applied once', () => {
+    const d = drained();
+    const x = supplyOf(d.end, 'Exhausted');
+    const first = runWith(P2, [verdict(x, 1), ...d.facts, failed(d.a), fact(tick(d.windowEndMs))]);
+    expect(classified(first.events)).toEqual([['FailureClassified', 'power.supply-exhausted', 1]]);
+    // A redelivered signal, and a second verdict on the same transaction end, change nothing.
+    const again = runWith(P2, [verdict(x, 1), verdict({ ...x, verdict: 'Full' }, 2)], first.state);
+    expect(again.events).toEqual([]);
+    expect(again.state.supplies).toEqual([x]);
+    expect(again.state.lastSupplySeq).toBe(2);
+    // A signal of a kind diagnostics doesn't read still moves the high-water mark.
+    expect(runWith(P2, [{ kind: 'Supply', seq: 3, supply: null }], again.state).state.lastSupplySeq).toBe(3);
+  });
+
+  it('a case waiting for its verdict keeps its window past the retention, so the verdict still counts', () => {
+    const d = drained();
+    const decided = runWith(P2, [...d.facts, failed(d.a), fact(tick(d.windowEndMs + WAIT))]);
+    // Seven hours on both topics: without the hold, the case and its facts would be pruned by now.
+    const later = runWith(
+      P2,
+      [fact(tick(7 * 60 * MIN)), { kind: 'Attempt', seq: 99, at: at(7 * 60 * MIN), failed: null }],
+      decided.state,
+    );
+    expect(later.state.cases.map((c) => c.attempt.attemptId)).toEqual([d.a.attemptId]);
+    expect(later.state.prunedBefore).toBe(d.a.startedAt);
+    const late = runWith(P2, [verdict(supplyOf(d.end, 'Exhausted'))], later.state);
+    expect(classified(late.events)).toEqual([['FailureReclassified', 'power.supply-exhausted', 2]]);
+    // Once it has its verdict, the hold lifts at the next prune step.
+    const pruned = runWith(P2, [fact(tick(7 * 60 * MIN + 10 * MIN))], late.state);
+    expect(pruned.state.cases).toEqual([]);
+  });
+
+  it('past the hard cap a case stops waiting, and a verdict that comes later counts for nothing', () => {
+    const d = drained();
+    const decided = runWith(P2, [...d.facts, failed(d.a), fact(tick(d.windowEndMs + WAIT))]);
+    const capped = runWith(
+      P2,
+      [fact(tick(d.a.startedAt - at(0) + P2.maxRetentionMs + 10 * MIN))],
+      decided.state,
+    );
+    expect(capped.state.cases).toEqual([]);
+    const late = runWith(P2, [verdict(supplyOf(d.end, 'Exhausted'))], capped.state);
+    expect(late.events).toEqual([]);
+    expect(late.state.supplies).toEqual([]);
+  });
+
+  it('a case whose window straddles the hard cap stops waiting: its verdict never re-runs a cut window', () => {
+    // Decided three hours after it started: the cap can pass its start while its window is still held.
+    const occupied = status(0, 1, 'Occupied');
+    const facts = [
+      occupied,
+      started(5 * SEC, 1, 'tx-long'),
+      chargingState(20 * SEC, 'tx-long', 'SuspendedEVSE'),
+      ended(3 * 60 * MIN, 'tx-long', 'Local'),
+    ];
+    const end = facts[3] as EvidenceFact;
+    const a = attempt('NoEnergyDelivered', {
+      id: 'a-long',
+      decidedMs: 3 * 60 * MIN,
+      evidence: [occupied.seq],
+    });
+    const windowEndMs = 3 * 60 * MIN + 2 * MIN;
+    const decided = runWith(P2, [...facts.map(fact), failed(a), fact(tick(windowEndMs + WAIT))]);
+    expect(decided.state.cases[0]?.awaitingSupply).toEqual([end.seq]);
+    const capped = runWith(P2, [fact(tick(P2.maxRetentionMs + 60 * MIN))], decided.state);
+    expect(capped.state.prunedBefore).toBe(at(60 * MIN));
+    expect(capped.state.cases[0]).toMatchObject({ revision: 1, awaitingSupply: [] });
+    expect(runWith(P2, [verdict(supplyOf(end, 'Exhausted'))], capped.state).events).toEqual([]);
+  });
+
+  it('a flush decides an attempt still waiting; its verdict can still reclassify it', () => {
+    const d = drained();
+    const flushed = runWith(P2, [...d.facts, failed(d.a), { kind: 'Flush' }]);
+    expect(classified(flushed.events)).toEqual([['FailureClassified', 'charger.suspended-evse', 1]]);
+    const late = runWith(P2, [verdict(supplyOf(d.end, 'Exhausted'))], flushed.state);
+    expect(classified(late.events)).toEqual([['FailureReclassified', 'power.supply-exhausted', 2]]);
+  });
+
+  it("a late transaction end that counts makes its case wait for that end's verdict", () => {
+    const d = drained();
+    const [occupied, start, hold, , free] = d.facts;
+    // The end was queued offline: the case is decided without it. It reaches the stream later, with
+    // the next seq, and its verdict follows it.
+    const decided = runWith(P2, [
+      occupied as DiagnosisInput,
+      start as DiagnosisInput,
+      hold as DiagnosisInput,
+      free as DiagnosisInput,
+      failed(d.a),
+      fact(tick(d.windowEndMs + WAIT)),
+    ]);
+    expect(decided.state.cases[0]?.awaitingSupply).toEqual([]);
+    const end = ended(60 * SEC, 'tx-a-d', 'Local');
+    const withEnd = runWith(P2, [fact(end)], decided.state);
+    expect(withEnd.events).toEqual([]);
+    expect(withEnd.state.cases[0]?.awaitingSupply).toEqual([end.seq]);
+    const late = runWith(P2, [verdict(supplyOf(end, 'Exhausted'))], withEnd.state);
+    expect(classified(late.events)).toEqual([['FailureReclassified', 'power.supply-exhausted', 2]]);
   });
 });

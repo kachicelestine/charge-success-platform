@@ -1,7 +1,8 @@
-import type { AttemptEventV1, ChargerEventV1 } from '@csp/event-contracts';
+import type { AttemptEventV1, ChargerEventV1, SignalEventV1 } from '@csp/event-contracts';
 import { AttemptId, Instant } from '@csp/shared-kernel';
 import { type FailedAttempt, failedAttempt } from '../../domain/attribution.ts';
 import type { Fact, Suspension } from '../../domain/fact.ts';
+import type { SessionSupply, SupplyVerdict } from '../../domain/supply.ts';
 
 const suspension = (s: string | null): Suspension | null =>
   s === 'SuspendedEV' || s === 'SuspendedEVSE' ? s : null;
@@ -69,6 +70,39 @@ export const toFact = (e: ChargerEventV1): Fact | null => {
     default:
       return { ...base, kind: 'TimeAdvanced' };
   }
+};
+
+const VERDICTS: ReadonlySet<string> = new Set<SupplyVerdict>([
+  'Full',
+  'Limited',
+  'Depleting',
+  'Exhausted',
+  'Unknown',
+]);
+
+export type MappedSupply =
+  | { readonly kind: 'Supply'; readonly seq: number; readonly supply: SessionSupply | null }
+  | { readonly kind: 'Invalid'; readonly reason: string };
+
+/**
+ * Translates `signals.v1`. Only `SessionPowerSummarised` carries a supply verdict; any other kind
+ * still moves the seq high-water mark. The verdict is an extensible enum: one this context doesn't
+ * know reads as `Unknown`, which no rule acts on.
+ */
+export const toSupply = (e: SignalEventV1): MappedSupply => {
+  if (e.type !== 'SessionPowerSummarised') return { kind: 'Supply', seq: e.seq, supply: null };
+  const endedAt = Instant.parse(e.session.endedAt);
+  if (!endedAt.ok) return { kind: 'Invalid', reason: 'UnparseableTime' };
+  return {
+    kind: 'Supply',
+    seq: e.seq,
+    supply: {
+      sourceSeq: e.session.sourceSeq,
+      endedAt: endedAt.value,
+      verdict: VERDICTS.has(e.session.supply) ? (e.session.supply as SupplyVerdict) : 'Unknown',
+      evidence: [...new Set(e.session.evidence.chargerEventSeqs)].sort((x, y) => x - y),
+    },
+  };
 };
 
 export type MappedAttempt =

@@ -1,6 +1,7 @@
 import type { AttemptId, Instant } from '@csp/shared-kernel';
 import type { FailedAttempt } from '../src/domain/attribution.ts';
 import type { EvidenceFact, Fact } from '../src/domain/fact.ts';
+import type { SessionSupply } from '../src/domain/supply.ts';
 
 export const T0 = Date.parse('2026-03-02T08:00:00.000Z');
 export const SEC = 1_000;
@@ -102,3 +103,10 @@ export const attempt = (
   failureReason,
   evidence: o.evidence ?? [1],
 });
+
+/** charger-health's verdict on the session a transaction end closed, matched to it by its seq. */
+export const supplyOf = (
+  end: EvidenceFact,
+  verdict: SessionSupply['verdict'],
+  evidence: readonly number[] = [end.seq],
+): SessionSupply => ({ sourceSeq: end.seq, endedAt: end.at, verdict, evidence });

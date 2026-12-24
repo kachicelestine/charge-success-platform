@@ -1,4 +1,4 @@
-export { BASELINE, MIXED_FAULTS, SCENARIOS, SMOKE } from './catalog.ts';
+export { BASELINE, MIXED_FAULTS, POWER_LIMITED, SCENARIOS, SMOKE } from './catalog.ts';
 export {
   checkCompleteness,
   type EvidenceRow,
@@ -15,4 +15,5 @@ export {
   runOffline,
   type ScenarioReport,
 } from './offline-pipeline.ts';
+export { SITE_BATTERY, SiteBattery } from './site-battery.ts';
 export type { ScenarioSpec } from './spec.ts';

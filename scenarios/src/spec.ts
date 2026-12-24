@@ -20,4 +20,16 @@ export type ScenarioSpec = {
   readonly behaviors: Readonly<Partial<Record<Behavior, number>>>;
   /** Probability that a charger has a reported outage in a given week, and its length in hours. */
   readonly outage: { readonly weeklyProbability: number; readonly hours: readonly [number, number] };
+  /**
+   * Power-limited sites (`site-battery.ts`). Absent: every charger offers its rating, and the fleet
+   * plays exactly as it did before this field existed.
+   */
+  readonly power?: {
+    /** Share of chargers that run off an on-site battery behind a small grid connection. */
+    readonly batteryShare: number;
+    /** Probability, per charger and day, of a queue: drivers arriving back to back. */
+    readonly queueDailyProbability: number;
+    /** How many drivers a queue holds: uniform in [min, max]. */
+    readonly queueDrivers: readonly [number, number];
+  };
 };

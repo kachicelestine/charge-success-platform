@@ -71,8 +71,39 @@ export const MIXED_FAULTS: ScenarioSpec = {
   },
 };
 
+/**
+ * Power-limited sites: half the chargers run off an on-site battery behind a small grid connection
+ * (`site-battery.ts`), and on about half the days a queue forms. Back-to-back sessions drain a
+ * battery: the charger offers less each time, then turns drivers away until it refills. The other
+ * half see the same queues at full power, so a falling offer that only battery sites show is the
+ * signal, and a queue alone is not. Charger and car faults that look like an empty site in one
+ * session (a failed power module, a car that draws nothing) run at the same rates on both halves.
+ */
+export const POWER_LIMITED: ScenarioSpec = {
+  ...BASELINE,
+  name: 'power-limited',
+  description: 'Battery-buffered chargers drained by queues, beside the same queues at full power.',
+  seed: 7,
+  chargers: 20,
+  behaviors: {
+    success: 64,
+    tapFirstSuccess: 8,
+    authRejected: 4,
+    authTimeout: 2,
+    connectorFault: 3,
+    powerModuleFailure: 4,
+    noEnergy: 4,
+    evRefusal: 3,
+    earlyStop: 2,
+    powerLoss: 2,
+    undervoltage: 2,
+  },
+  power: { batteryShare: 0.5, queueDailyProbability: 0.5, queueDrivers: [3, 7] },
+};
+
 export const SCENARIOS: Readonly<Record<string, ScenarioSpec>> = {
   baseline: BASELINE,
   smoke: SMOKE,
   'mixed-faults': MIXED_FAULTS,
+  'power-limited': POWER_LIMITED,
 };

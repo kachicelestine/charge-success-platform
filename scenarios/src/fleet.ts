@@ -1,8 +1,16 @@
 import type { Rng } from '@csp/shared-kernel';
 import { seededRng } from '@csp/shared-kernel';
-import { type Behavior, type BehaviorContext, perform, type VirtualCharger } from '@csp/testing';
+import {
+  type Behavior,
+  type BehaviorContext,
+  perform,
+  STARTS_TRANSACTION,
+  type VirtualCharger,
+} from '@csp/testing';
+import { SiteBattery } from './site-battery.ts';
 import type { ScenarioSpec } from './spec.ts';
 
+const MIN = 60_000;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const SLOT = 30 * 60_000;
@@ -25,6 +33,8 @@ export type ChargerPlan = {
   readonly chargerId: string;
   readonly version: '1.6' | '2.0.1';
   readonly seed: number;
+  /** Runs off an on-site battery (`site-battery.ts`). Simulation truth: the pipeline never sees it. */
+  readonly battery: boolean;
 };
 
 /**
@@ -44,10 +54,14 @@ export type ManifestEntry = {
 /** Deterministic charger list for a scenario. */
 export const planFleet = (spec: ScenarioSpec): ChargerPlan[] => {
   const rng = seededRng(spec.seed);
+  // Its own stream, so a scenario without power-limited sites draws exactly the numbers it always did.
+  const power = spec.power;
+  const powerRng = power ? seededRng(spec.seed ^ 0x5bd1e995) : null;
   return Array.from({ length: spec.chargers }, (_, i) => ({
     chargerId: `SIM-${String(i + 1).padStart(3, '0')}`,
     version: rng.next() < spec.share201 ? '2.0.1' : '1.6',
     seed: rng.int(1, 2 ** 31 - 1),
+    battery: powerRng !== null && power !== undefined && powerRng.next() < power.batteryShare,
   }));
 };
 
@@ -79,6 +93,30 @@ export const playCharger = async (
   };
 
   charger.clock.set(start as never);
+  // A battery site's charging behaviours draw from its battery; it refills from the grid.
+  const battery = plan.battery ? new SiteBattery(() => charger.clock.now()) : null;
+  if (battery) for (const c of ctx.values()) c.supply = battery;
+  // Power decisions (queues) use their own stream, so other scenarios' draws don't move.
+  const power = spec.power;
+  const powerRng = power ? seededRng(plan.seed ^ 0x2545f491) : null;
+
+  /** One driver. A battery site with nothing left turns away anyone who came to charge. */
+  const drive = async (evse: number, planned: Behavior) => {
+    const behavior: Behavior =
+      battery && STARTS_TRANSACTION.has(planned) && !battery.accepting() ? 'siteDepleted' : planned;
+    intents += behavior === 'retryAfterRejection' ? 2 : 1;
+    const from = charger.nowIso();
+    await perform(charger, evse, behavior, ctx.get(evse) ?? { meterWh: 0, n: 0 });
+    manifest.push({
+      chargerId: plan.chargerId,
+      version: plan.version,
+      evseId: evse,
+      behavior,
+      from,
+      to: charger.nowIso(),
+    });
+  };
+
   await charger.connect();
   await charger.boot();
   for (const e of evses) await charger.status(e, 'Available');
@@ -97,23 +135,23 @@ export const playCharger = async (
     const events: { at: number; run: () => Promise<void> }[] = [...slots].map((slot) => {
       const evse = evses[rng.int(0, evses.length - 1)] ?? 1;
       const behavior = pick(rng, spec.behaviors);
-      return {
-        at: dayStart + slot * SLOT + rng.int(0, 10) * 60_000,
-        run: async () => {
-          intents += behavior === 'retryAfterRejection' ? 2 : 1;
-          const from = charger.nowIso();
-          await perform(charger, evse, behavior, ctx.get(evse) ?? { meterWh: 0, n: 0 });
-          manifest.push({
-            chargerId: plan.chargerId,
-            version: plan.version,
-            evseId: evse,
-            behavior,
-            from,
-            to: charger.nowIso(),
-          });
-        },
-      };
+      return { at: dayStart + slot * SLOT + rng.int(0, 10) * 60_000, run: () => drive(evse, behavior) };
     });
+    // A queue: drivers back to back, one to two minutes apart, taking the EVSEs in turn.
+    if (power && powerRng && powerRng.next() < power.queueDailyProbability) {
+      const at = dayStart + powerRng.int(FIRST_SLOT, LAST_SLOT - 4) * SLOT + powerRng.int(0, 10) * MIN;
+      const size = powerRng.int(power.queueDrivers[0], power.queueDrivers[1]);
+      const gaps = Array.from({ length: size }, () => powerRng.int(1, 2) * MIN);
+      events.push({
+        at,
+        run: async () => {
+          for (let q = 0; q < size; q++) {
+            if (q > 0) charger.advance(gaps[q] ?? MIN);
+            await drive(evses[q % evses.length] ?? 1, 'success');
+          }
+        },
+      });
+    }
     if (outage) {
       const o = outage;
       events.push({
@@ -128,6 +166,7 @@ export const playCharger = async (
     events.sort((a, b) => a.at - b.at);
     for (const ev of events) {
       if (outage && ev.at > outage.from && ev.at < outage.to) continue; // drivers see a faulted station
+      if (power && ev.at < charger.clock.now()) continue; // arrived while a queue was being served
       await moveTo(ev.at);
       await ev.run();
     }

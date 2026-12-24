@@ -29,6 +29,15 @@ export const portLabel = (evseId: number) => (evseId === 0 ? '—' : String(evse
 
 /** The fault domains in the order the product names them: the car, the charger, the power, the service. */
 export const DOMAINS = ['Vehicle', 'Charger', 'Power', 'Service', 'Unknown'] as const;
+
+/** The "who failed" bars, largest first; none when nothing failed, so the chart shows its empty state. */
+export const domainRows = (a: {
+  readonly failures: number;
+  readonly byDomain: Readonly<Record<(typeof DOMAINS)[number], number>>;
+}): { label: string; value: number }[] =>
+  a.failures === 0
+    ? []
+    : DOMAINS.map((d) => ({ label: d, value: a.byDomain[d] })).sort((x, y) => y.value - x.value);
 export const ACTIONS: Record<string, string> = {
   CheckAuthorization: 'Check authorization',
   CheckSiteSupply: 'Check the site supply',

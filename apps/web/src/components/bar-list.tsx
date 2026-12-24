@@ -5,24 +5,28 @@ import { useState } from 'react';
  * Ranked horizontal bars, one hue (the parts are compared, not identified). Bars are 16px thick
  * with a 4px rounded data end, square at the baseline, value at the tip. Each row is a button:
  * hover, focus or a tap (touch screens have no hover) shows the share. The table view carries
- * every value.
+ * every value. Shares are of `total` when given (rows that are only the top of a longer list),
+ * otherwise of the rows' sum.
  */
 export function BarList({
   rows,
   unit,
   caption,
   labelHeading = 'Reason',
+  total: whole,
 }: {
   rows: { label: string; value: number }[];
   unit: string;
   caption: string;
   /** The table view's first column heading. */
   labelHeading?: string;
+  /** What shares are of, when the rows leave some out. */
+  total?: number;
 }) {
   const [active, setActive] = useState<number | null>(null);
   const max = Math.max(1, ...rows.map((r) => r.value));
-  const total = rows.reduce((s, r) => s + r.value, 0);
-  if (rows.length === 0) return <p className="muted">No failures in this range.</p>;
+  const total = whole ?? rows.reduce((s, r) => s + r.value, 0);
+  if (rows.length === 0 || total === 0) return <p className="muted">No failures in this range.</p>;
   return (
     <div>
       <ul aria-label={caption} style={{ listStyle: 'none', margin: 0, padding: 0 }}>

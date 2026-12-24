@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { BarList } from '../components/bar-list.tsx';
 import { LineChart } from '../components/line-chart.tsx';
 import { api, loadShown, type Range, rangeFrom, settleAll } from '../lib/api.ts';
-import { addDays, DOMAINS, dayLabel, gapPts, int, pct, pctOf100, reasonLabel } from '../lib/format.ts';
+import { addDays, dayLabel, domainRows, gapPts, int, pct, pctOf100, reasonLabel } from '../lib/format.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -150,22 +150,21 @@ export default async function Dashboard({ searchParams }: Props) {
             caption="Failed attempts by who failed"
             unit="failed attempts"
             labelHeading="Who failed"
-            rows={[...DOMAINS]
-              .map((d) => ({ label: d, value: who.byDomain[d] }))
-              .sort((a, b) => b.value - a.value)}
+            rows={domainRows(who)}
           />
         </div>
         <div className="card">
           <h2>Which rule answered</h2>
           <p className="desc">
-            Each answer names the rule that gave it. Open a charger to see each failure's code, next action
-            and evidence.
+            Each answer names the rule that gave it. The eight most used, as shares of every failed attempt.
+            Open a charger to see each failure's code, next action and evidence.
           </p>
           <BarList
             caption="Failed attempts by the rule that answered"
             unit="failed attempts"
             labelHeading="Rule"
             rows={who.byRule.slice(0, 8).map((r) => ({ label: r.rule, value: r.count }))}
+            total={who.failures}
           />
         </div>
       </section>

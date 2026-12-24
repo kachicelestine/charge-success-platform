@@ -29,19 +29,24 @@ const time = (iso: string) =>
 /** Diagnostics' answer for one failed attempt, or why there is none yet. */
 function WhoFailed({ failure }: { failure: Failure | undefined }) {
   if (!failure) return <span className="muted">waiting for diagnosis</span>;
-  const detail = [
-    `rule ${failure.rule}`,
-    `${failure.policyVersion}, revision ${failure.revision}`,
-    `evidence ${failure.evidence.join(', ')}`,
-  ].join(' · ');
+  // A disclosure, not a title tooltip: keyboard and touch users can open it too.
   return (
-    <span title={detail}>
-      {answerLabel(failure)}
-      <br />
-      <span className="muted" style={{ fontSize: 12 }}>
-        {actionLabel(failure.nextAction)}
-      </span>
-    </span>
+    <details className="answer">
+      <summary>
+        {answerLabel(failure)}
+        <br />
+        <span className="muted" style={{ fontSize: 12 }}>
+          {actionLabel(failure.nextAction)}
+        </span>
+      </summary>
+      <p className="muted">
+        rule <code>{failure.rule}</code>
+        <br />
+        {failure.policyVersion}, revision {failure.revision}
+        <br />
+        evidence <code>{failure.evidence.join(', ')}</code>
+      </p>
+    </details>
   );
 }
 
@@ -112,7 +117,7 @@ export default async function ChargerPage({ params, searchParams }: Props) {
         <p className="desc">
           Newest first. Evidence lists the charger-event sequence numbers that decided each outcome; the raw
           frames are kept in the ingestion evidence store. Who failed is diagnostics' answer for each failed
-          attempt, with the next action; hover it for the rule, revision and the evidence behind it.
+          attempt, with the next action; open it for the rule, revision and the evidence behind it.
         </p>
         <table>
           <thead>

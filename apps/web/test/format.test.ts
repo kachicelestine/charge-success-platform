@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTIONS, actionLabel, answerLabel, portLabel, reasonLabel } from '../src/lib/format.ts';
+import { ACTIONS, actionLabel, answerLabel, domainRows, portLabel, reasonLabel } from '../src/lib/format.ts';
 
 describe('reasonLabel', () => {
   it('names the missing transaction, not a plug-in or an absence of charging', () => {
@@ -54,5 +54,19 @@ describe('actionLabel', () => {
       expect(ACTIONS[a]).toBeDefined();
     expect(actionLabel('RemoteResetThenTechnician')).toBe('Remote reset, then a technician');
     expect(actionLabel('SomethingNew')).toBe('SomethingNew');
+  });
+});
+
+describe('domainRows', () => {
+  const none = { Vehicle: 0, Charger: 0, Power: 0, Service: 0, Unknown: 0 };
+
+  it('gives no rows when nothing failed, so the chart shows its empty state instead of 0 of 0', () => {
+    expect(domainRows({ failures: 0, byDomain: none })).toEqual([]);
+  });
+
+  it('gives every domain, largest first, zeros included, when something failed', () => {
+    const rows = domainRows({ failures: 3, byDomain: { ...none, Power: 2, Vehicle: 1 } });
+    expect(rows.map((r) => r.label)).toEqual(['Power', 'Vehicle', 'Charger', 'Service', 'Unknown']);
+    expect(rows.map((r) => r.value)).toEqual([2, 1, 0, 0, 0]);
   });
 });

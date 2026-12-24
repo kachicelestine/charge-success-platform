@@ -65,6 +65,8 @@ td { padding: 7px 8px; border-bottom: 1px solid var(--grid); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 details.tableview { margin-top: 8px; font-size: 13px; }
 details.tableview summary { color: var(--text-2); cursor: pointer; }
+details.answer summary { cursor: pointer; }
+details.answer p { font-size: 12px; margin: 4px 0 0; }
 .legend { display: flex; gap: 16px; color: var(--text-2); font-size: 13px; margin-bottom: 6px; }
 .legend .key { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; border-radius: 1px; }
 .tooltip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); white-space: nowrap; z-index: 2; }

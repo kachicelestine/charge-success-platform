@@ -1,15 +1,18 @@
 # Attribution spec: who failed
 
-- Status: **v1, in force** · 2026-12-23
-- Policy: `attribution/v1`
+- Status: **v2, in force** · 2026-12-24. v1 (2026-12-23) is superseded: its rules are v2's without
+  rule 11a, and cases it decided keep `attribution/v1`.
+- Policy: `attribution/v2`
 - Code: [`attribution-policy.ts`](../../modules/diagnostics/src/domain/attribution-policy.ts) (the
   rules), [`station-diagnosis.ts`](../../modules/diagnostics/src/domain/station-diagnosis.ts) (the
-  window, classification timing, reclassification, retention),
-  [`mrec.ts`](../../modules/diagnostics/src/domain/mrec.ts) (fault codes)
+  window, classification timing, reclassification, retention, waiting for supply verdicts),
+  [`mrec.ts`](../../modules/diagnostics/src/domain/mrec.ts) (fault codes),
+  [`supply.ts`](../../modules/diagnostics/src/domain/supply.ts) (supply verdicts)
 - Owner: `diagnostics` (core domain)
 - Design: [design doc 0002](../design/0002-m2-why-charging-fails.md) §4.2 · decisions: ADR 0012
-  (rules, not a model), ADR 0020 (the per-station aggregate) · codes:
-  [MREC mapping spec](mrec-mapping.md)
+  (rules, not a model), ADR 0020 (the per-station aggregate), ADR 0022 (waiting for supply
+  verdicts) · codes: [MREC mapping spec](mrec-mapping.md) · supply verdicts:
+  [power-signals spec](power-signals.md)
 
 This document is the contract for what "who failed" means in `failures.v1`, the API and the case
 study. Code that disagrees with it is a bug. Changing a rule means a new policy version and a new
@@ -23,16 +26,17 @@ Each failed attempt (an `AttemptFailed` on `attempts.v1`) gets one **failure cas
 |---|---|
 | `domain` | `Vehicle`, `Charger`, `Power` or `Service`: who the failure belongs to. Or `Unknown` |
 | `unknownReason` | Set exactly when `domain` is Unknown: why the evidence names no single side (§5) |
-| `confidence` | `direct`: the attempt's own evidence names the cause. `none`: Unknown. `pattern` (inferred across attempts) is reserved; v1 never gives it |
+| `confidence` | `direct`: the attempt's own evidence names the cause. `pattern`: inferred across sessions, from charger-health's verdict on the station's supply (rule 11a). `none`: Unknown |
 | `mrec` | A ChargeX MREC code, or none with the reason: `NoCodeForCause`, `CodeNotInMrec` or `NoFaultReported` |
 | `rule` | The rule that decided, for example `power.stop-reason` |
 | `nextAction` | What an operator should do next (§6) |
 | `evidence` | The attempt's own charger-event seqs plus the facts the rule used. Never empty |
-| `policyVersion`, `revision` | `attribution/v1`; 1, then one more per reclassification (§4) |
+| `policyVersion`, `revision` | `attribution/v2` (a case v1 decided keeps `attribution/v1`); 1, then one more per reclassification (§4) |
 
 **Errors are not symmetric.** Blaming the car hides a broken charger, and blaming the charger sends
-a wasted truck. v1 answers Unknown whenever the attempt's direct evidence doesn't name one side.
-It never picks the more likely side.
+a wasted truck. The policy answers Unknown whenever its evidence doesn't name one side. It never
+picks the more likely side. Its one pattern rule (11a) names a side from a verdict on the station's
+own history, not from how likely that side is.
 
 ## 2. The evidence an attempt sees (its window)
 
@@ -46,6 +50,12 @@ An attempt's window starts at the attempt's start and holds:
 |---|---|
 | Its own transactions' (a transaction started on its EVSE between the attempt's start and its decision) | Two minutes after the decision (`postDecisionMs`). A charger that loses power sends the stop reason after it restarts |
 | Its EVSE's and the whole station's other facts | The first `Available` status on its EVSE at or after the decision, so the next driver's facts never leak in. At the latest, two minutes after the decision |
+
+**Supply verdicts.** Each transaction that ended in the window brings charger-health's verdict on
+its session's supply (`signals.v1`, [power-signals spec](power-signals.md)), matched by the seq of
+the transaction end it judges. A verdict counts exactly when its transaction end counts, never by
+when it arrived. A window cut by the retention reads no verdicts. A verdict this policy doesn't know
+reads as `Unknown`.
 
 An attempt on EVSE 0 (a card refused before any plug-in) sees only the station's facts. A decision
 dated before its start (a charger clock that stepped back; `attempts.v1` doesn't order the two
@@ -70,9 +80,10 @@ The first rule that matches decides.
 | 10 | A fault code the policy doesn't know | Unknown: `UnrecognisedFaultCode` | `unknown.fault-code` | none: `CodeNotInMrec` | `WatchForRepeats` |
 | 10a | A known fault code that blames no single side (`GroundFailure`, `EmergencyStop`, `WeakSignal`…) | Unknown: `FaultCodeEitherSide` | `unknown.fault-code` | its code | `WatchForRepeats` |
 | 11 | The charger held energy back (`SuspendedEVSE`) and the car also did (`SuspendedEV` or stop reason `StoppedByEV`) | Unknown: `ConflictingEvidence` | `unknown.conflicting-evidence` | none | `WatchForRepeats` |
-| 11a | The charger held energy back (`SuspendedEVSE`), nothing else | Charger | `charger.suspended-evse` | none: `NoFaultReported` | `RemoteReset` |
-| 11b | The car stopped the transaction (`StoppedByEV`) | Vehicle | `vehicle.stopped-by-ev` | none: `NoCodeForCause` | `NoChargerAction` |
-| 11c | The car held energy back (`SuspendedEV`) | Vehicle | `vehicle.suspended-ev` | none: `NoCodeForCause` | `NoChargerAction` |
+| 11a | Nothing flowed (`NoEnergyDelivered`), a verdict on the attempt's own transaction says its supply was `Exhausted`, and nothing on the car's side explains it (no `SuspendedEV`, no `StoppedByEV`) | Power, confidence `pattern` | `power.supply-exhausted` | none: `NoCodeForCause` | `CheckSiteSupply` |
+| 11b | The charger held energy back (`SuspendedEVSE`), nothing else | Charger | `charger.suspended-evse` | none: `NoFaultReported` | `RemoteReset` |
+| 11c | The car stopped the transaction (`StoppedByEV`) | Vehicle | `vehicle.stopped-by-ev` | none: `NoCodeForCause` | `NoChargerAction` |
+| 11d | The car held energy back (`SuspendedEV`) | Vehicle | `vehicle.suspended-ev` | none: `NoCodeForCause` | `NoChargerAction` |
 | 12 | Nothing names a side | Unknown, with the reason the failure suggests (§5) | `unknown.no-cause` | none: `NoFaultReported` | `WatchForRepeats` |
 
 A fault code is a 2.0.1 problem the charger reported (not cleared, and either the `Problem`
@@ -97,6 +108,16 @@ none: a later fault with a code is treated as a symptom of the first.
   hints at a supply cut; v1 doesn't choose.
 - **Fault codes before suspension.** A code is the charger's own diagnosis. Suspension says only
   who held energy back.
+- **The pattern after every direct rule, before the charger's suspension (11a).** A verdict on the
+  station's history is weaker than a code or a stop reason, so those still decide. But a charger
+  with nothing to offer holds energy back, so `SuspendedEVSE` is what a drained site looks like from
+  the charger: the verdict explains it, and rule 11b no longer blames the charger for it. On OCPP 1.6
+  nothing is reported at all, and the verdict is the only evidence.
+  - Only `Exhausted` counts. A `Depleting` site still offered up to half its best, so a session
+    that drew nothing there points at the car or the charger.
+  - Only `NoEnergyDelivered`. A session that drew something and then stopped can be either side's.
+  - No MREC code. MREC has none for a site with nothing left to offer, and CX015 (PowerLoss) is a
+    cut supply, which this isn't: the charger stayed powered.
 
 ## 4. When a case is classified, and reclassification
 
@@ -118,13 +139,29 @@ none: a later fault with a code is treated as a symptom of the first.
   at the reboot, and the queued stop reason follows the boot notification, before the window
   completes. Facts in a pending attempt's window are never pruned, so an attempt decided hours
   after it started keeps its start.
-- The answer depends on which facts count, not on the order the two topics arrived in. A property
-  test plays the same station through random interleavings of `charger-events.v1` and
-  `attempts.v1`, with late facts, some of them past the retention, and checks that the final
-  answers agree.
+- The answer depends on which facts count, not on the order the topics arrived in. A property test
+  plays the same station through random interleavings of `charger-events.v1` and `attempts.v1`,
+  with late facts, some of them past the retention, and checks that the final answers agree. Under
+  v2 a second property adds `signals.v1` as a third stream, with a random verdict on every
+  transaction end.
+
+**Waiting for the supply verdict (v2, ADR 0022).**
+- Once its window is complete, an attempt whose window holds a transaction end waits for that end's
+  verdict until charger time passes the window by 10 minutes (`supplyWaitMs`). Then it is decided
+  with what is at hand, which is v1's answer. A flush decides at once.
+- A case decided without a verdict lists the transaction ends it waits for. Each verdict's arrival
+  re-runs the rules on it: a different answer appends a revision, the same answer emits nothing.
+- A case still waiting keeps its window: it is never pruned until its verdicts arrive, up to the
+  hard cap. Past the cap it stops waiting, and a verdict that comes later counts for nothing.
+- A verdict can arrive before its transaction end, or before the attempt. It is held until the
+  transaction end counts for a case, and pruned with the facts of that end's instant.
+- In production a verdict arrives within the relay's latency, long before the wait runs out. The
+  wait matters when charger-health is down: then a drained driver's case reads v1's answer first,
+  and Power as revision 2 once the verdict comes.
 
 **Retention.** Facts and classified cases are kept for 6 hours (`retentionMs`) behind the slower
-of the two topics, so a consumer catching up on one topic never prunes what the other still needs.
+of charger events and attempts, so a consumer catching up on one topic never prunes what the other
+still needs. Supply verdicts don't move this horizon; a case waiting for one holds it instead (below).
 A hard cap of 30 days (`maxRetentionMs`) behind the charger's own events applies when attempts stop
 arriving or fall far behind. An attempt that arrives after its window was pruned is Unknown with
 `EvidenceExpired` (rule 3), never guessed.
@@ -135,11 +172,12 @@ need them, because charging-sessions has to process the same events before it pu
 attempts. The cap was first 7 days. Replaying a 14-day run with every attempt delivered after every
 charger event showed what that costs: 227 of 978 baseline failures answered `EvidenceExpired`, for
 evidence Kafka still held. With the cap at 30 days the answers match the normal run exactly, in both
-scenarios, and a 10-day version of that replay is now a test.
+scenarios, and a 10-day version of that replay is now a test. A case still waiting for a supply
+verdict also holds its window back, up to the cap (§4).
 
-**Live.** In the pipeline, one consumer group reads both topics with the range assignor, so one
-consumer owns a station on both (ADR 0020). The pipeline checks at startup that the two topics have
-the same partition count. `verify` replays the stored evidence through the same rules in memory and
+**Live.** In the pipeline, one consumer group reads all three topics with the range assignor, so
+one consumer owns a station on all of them (ADR 0020, ADR 0022). The pipeline checks at startup that
+the three topics have the same partition count. `verify` replays the stored evidence through the same rules in memory and
 compares each failure's answer with the live read model: domain, reason, confidence, MREC code,
 rule, next action and policy version must match. The revision and the evidence list may differ,
 because live delivery can interleave the topics differently and reclassify on the way; `verify`
@@ -175,26 +213,34 @@ where the replay doesn't: that shows up as a mismatch, not a silent guess.
 | `RemoteResetThenTechnician` | Remote reset; if the fault repeats, send a technician with the fault code |
 | `ReviewOperatorCommand` | An operator command caused it: review whether it was planned |
 | `NoChargerAction` | The car's side. Nothing to fix on the charger; it may count towards an excluded outage |
-| `WatchForRepeats` | No single cause. Act if it repeats (pattern rules come later) |
+| `WatchForRepeats` | No single cause. Act if it repeats |
 
 `failures.v1` consumers must treat an action they don't know as `WatchForRepeats`. The list is
 extensible.
 
-## 7. What v1 doesn't do
+## 7. What v2 doesn't do
 
-- **No pattern rules.** Every EVSE at a site failing in the same minute, or derating that tracks
-  back-to-back sessions (a depleting on-site battery), needs `charger-health`'s power signals on
-  `signals.v1`. They come with `charger-health`'s power signals; `confidence: pattern` is reserved
-  for them.
+- **One pattern rule, not all of them.** Every EVSE at a site failing in the same minute needs to
+  know which stations share a site, which the platform doesn't yet ([power-signals
+  spec](power-signals.md) §9). The supply verdict is per station too.
+- **A falling charging profile reads as a drained site.** A CSMS that lowers a station's limit
+  session after session produces the same falling offer, so charger-health judges it `Depleting`
+  and then `Exhausted`, and rule 11a answers Power. Telling them apart needs the profile
+  (power-signals spec §9).
+- **The pattern needs its verdict.** If charger-health is down for more than 10 minutes, a drained
+  driver's case reads v1's answer (Charger on 2.0.1, Unknown on 1.6) until the verdict comes and
+  appends Power as revision 2. A consumer acting on revision 1 in that window would act on v1's
+  answer.
 - **No meter values.** Voltage and power readings aren't read. The simulator's undervoltage is
   decided by its fault code, not by its 196 V reading.
 - **No trigger reasons.** `charger-events.v1` doesn't carry 2.0.1 `triggerReason`. No v1 rule
   needs it: `EVCommunicationLost` can be either side, so it would answer Unknown anyway.
 - **A `SuspendedEVSE` may not be the charger's fault.** A site power cap or a smart-charging limit
-  from the CSMS also suspends at the charger. v1 can't see charging profiles, so it blames the
-  charger (rule 11a) and recommends a remote reset. This is the rule most likely to be wrong on
-  real chargers. Reading `SetChargingProfile` and site limits is future work; until then the rule
-  stays `direct` only because the charger said it held energy back.
+  from the CSMS also suspends at the charger. The policy can't see charging profiles, so unless the
+  site was drained (rule 11a) it blames the charger (rule 11b) and recommends a remote reset. This is
+  the rule most likely to be wrong on real chargers. Reading `SetChargingProfile` and site limits is
+  future work; until then the rule stays `direct` only because the charger said it held energy
+  back.
 - **The CX001 domain is unverified.** The [MREC mapping spec](mrec-mapping.md) records the codes
   still to check against INL's published table.
 
@@ -208,40 +254,68 @@ simulator checks consistency, not real-world accuracy. The guards
   are identical on the wire.
 - **No rule keys on incidental amounts.** v1 reads reasons, codes and states only: no energy, power,
   duration or time-of-day threshold. Twins share their amounts anyway, and a rule that used them
-  would be a defect.
+  would be a defect. v2 reads one amount, through charger-health's verdict: the power the charger
+  offered. That is the supply being judged, not an incidental amount. The OCPP 1.6 twins (`noEnergy`
+  and `powerModuleFailure`) offer the same power, so they stay twins, and the test that proves their
+  frames identical still passes.
 - The outside check is a real charger stack: EVerest behind the gateway (slice 6).
 
 ## 9. Measured (simulated data, offline)
 
 `make accuracy` (mixed-faults, seed 20) and `make accuracy SCENARIO=baseline` (seed 42), 40 chargers
-over 14 days each, half on each protocol version:
+over 14 days each, half on each protocol version; `power-limited` (seed 7), 20 chargers over 14
+days, half of them behind a simulated on-site battery. The v1 row is
+`node scenarios/src/cli/accuracy.ts power-limited --policy=attribution/v1`:
 
 | | Failed attempts | Right answer | Precision, every domain | Recall: Vehicle · Charger · Power · Service | Unknown | Power blamed on the charger |
 |---|---|---|---|---|---|---|
 | `mixed-faults` | 1,475 | 1,475 (100%) | 100% | 84.3% · 92.3% · 100% · 100% | 5.2% (the twins' floor) | 0% |
 | `baseline` | 978 | 978 (100%) | 100% | 16.6% · 100% · n/a · 100% | 28.2% (the twins' floor) | n/a |
-| `power-limited` (seed 7, 20 chargers) | 543 | 468 (86.2%) | Charger 75.8%, the others 100% | 59.4% · 74.1% · 49.7% · 100% | 25.8% (floor 17.9%) | **21.1%** |
+| `power-limited` | 543 | 542 (99.8%) | Charger 99.0%, the others 100% | 59.4% · 74.1% · **100%** · 100% | 17.9% (the twins' floor) | **0%** |
+| `power-limited` under v1 (before) | 543 | 468 (86.2%) | Charger 75.8%, the others 100% | 59.4% · 74.1% · 49.7% · 100% | 25.8% | 21.1% |
 
 - **Targets** (design doc 0002 §7, criterion 4, set before measuring) are met on mixed-faults.
   Baseline's 28% Unknown is its evidence floor: its failure mix leans on plug-and-leave and early
   stops, whose twins no rule can place. The CLI reports targets there without enforcing them.
-- **Recall below 100% is the twins**, on mixed-faults and baseline: every Vehicle and Charger failure
-  answered Unknown there is a twin.
-- **`power-limited` is what v1 can't see** (slice 4c, [power-signals spec](power-signals.md) §8). Its
-  74 drivers turned away by a drained on-site battery are truly Power. On OCPP 2.0.1, 31 of them
-  are blamed on the charger by `charger.suspended-evse`; on 1.6, 43 are Unknown. The rest of its
-  Unknowns are twins. One car failure reads Charger: a reported outage was due while that car was
-  charging, so the simulator reports it the moment the session ends, inside the attempt's window. These numbers are the "before" for `attribution/v2`, which reads the power
-  signals; v1 is unchanged.
-- **No reclassifications** in either run: the offline relay delivers each batch's facts before the
-  attempts it decided, and the two-minute post-decision window covers the stop reason sent after a
-  power-cut reboot.
+- **Recall below 100% is the twins**, in every scenario: every Vehicle and Charger failure answered
+  Unknown is a twin.
+- **What v2 changed on `power-limited`.** Its 74 drivers turned away by a drained on-site battery are
+  truly Power. v1 blamed 31 of them on the charger (OCPP 2.0.1, `charger.suspended-evse`) and
+  answered 43 Unknown (OCPP 1.6). v2 answers all 74 Power by `power.supply-exhausted`, and every one
+  of its pattern answers is right: 74 of 74. The accuracy CLI fails on any pattern answer that names
+  the wrong domain.
+- **The one wrong answer** is a car failure read as Charger: a reported outage was due while that car
+  was charging, so the simulator reports it the moment the session ends, inside the attempt's
+  window. Both policies give it.
+- **Nothing else moved.** `mixed-faults` and `baseline` give the same answer, revision and evidence
+  for every failure under v1 and v2 (1,475 and 978, compared failure by failure): every verdict there
+  is `Full`, so rule 11a never decides.
+- **No reclassifications** in any run: the offline relay delivers each batch's facts, then its supply
+  verdicts, before the attempts it decided, so no attempt waits, and the two-minute post-decision
+  window covers the stop reason sent after a power-cut reboot. Delivered the other way round, every
+  verdict after every attempt, each of `power-limited`'s pattern answers is a revision 2 and the final
+  answers are the same (a test).
 - **Live equals replay** (CI e2e, Kafka and Postgres, 14 days replayed in about 35 s): every
   failure's answer, revision and evidence match the in-memory replay of the stored evidence, 1,376
   failures in baseline and 23 in smoke. The live count differs from the offline 978 because a
   compressed run dates Authorize by the receive clock (metric spec §9).
 
 ## 10. How this was checked
+
+**attribution/v2 (slice 4d).**
+- 10 more policy examples and a property: v2 differs from v1 only where rule 11a decides, and uses
+  only the facts and verdicts it was given. 10 more aggregate specs (the wait, the late verdict, the
+  hold, the hard cap, a verdict before its transaction end) and the three-stream property.
+- **Mutations by hand**, each killed by at least one test: no re-run when a verdict arrives; no hold
+  on a waiting case; no release of the hold at the hard cap; no wait at all.
+- **The properties were checked by mutation too, and that found a defect in the test suite.**
+  fast-check 5's `assert` returns a promise, and 26 property tests across the repo didn't await it.
+  A failing property surfaced only as an unhandled error after its test had passed. Vitest still
+  exits non-zero on one, so CI would not have gone green, but the failure named no test. Every
+  property now awaits its assertion, and the two mutations above fail the three-stream property by
+  name.
+
+**attribution/v1 (slice 4).**
 
 - 43 policy examples (each rule, each precedence edge, the order of facts not mattering), 19
   aggregate specs and properties, use-case and adapter tests, and the mixed-faults run end to end

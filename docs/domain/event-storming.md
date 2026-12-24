@@ -94,17 +94,20 @@ the connector (ADR 0008).
 | status, connection, boot, heartbeat events | `ApplyHealthEvent` | [aggregate] `StationHealth` (ports inside) | port state changed (`Up`, `Down`, `Offline`, `Unknown`) | [policy] NEVI port uptime: minutes up ÷ minutes in the period; EVSE 0 faults take every port down |
 | — | — | — | — | [read model] per-port, per-UTC-day uptime → fleet uptime |
 
-### diagnostics: who failed (process level, M2 slice 4)
+### diagnostics: who failed (process level, M2 slices 4 and 4d)
 
 | Trigger | Command | Aggregate | Events | Policy |
 |---|---|---|---|---|
 | charger events (statuses, problems, boots, transactions, charging states, accepted commands) | `Diagnose` (fact) | [aggregate] `StationDiagnosis` (failure cases inside, ADR 0020) | `FailureReclassified` when a late fact changes an answer | [policy] the attempt window: its EVSE until it is available again, its transactions until two minutes after the decision |
-| `AttemptFailed` on `attempts.v1` | `Diagnose` (attempt) | `StationDiagnosis` | `FailureClassified` once charger time passes the decision plus two minutes | [policy] `attribution/v1`: first matching rule; Unknown with a reason when nothing names one side (ADR 0012) |
+| `AttemptFailed` on `attempts.v1` | `Diagnose` (attempt) | `StationDiagnosis` | `FailureClassified` once charger time passes the decision plus two minutes, or, when its transaction ended, once that session's supply verdict is in or 10 more minutes have passed | [policy] `attribution/v2`: first matching rule; Unknown with a reason when nothing names one side (ADR 0012); the pattern rule `power.supply-exhausted` after every direct rule (ADR 0022) |
+| `SessionPowerSummarised` on `signals.v1` | `Diagnose` (supply) | `StationDiagnosis` | `FailureReclassified` when a verdict that came after the wait changes an answer | [policy] a verdict is matched to its transaction end by that end's `seq`, never by arrival; the first verdict per end wins |
 | the end of an offline run | `FlushAll` | every `StationDiagnosis` | `FailureClassified` for whatever is pending | — |
 | — | — | — | — | [read model] latest revision per failure → counts by domain, rule and Unknown share |
 
 Hot spot, resolved in the design: the attempt and its evidence arrive on two topics with no order
-between them. Facts are kept behind the slower topic, so either may come first.
+between them. Facts are kept behind the slower topic, so either may come first. Slice 4d adds a
+third topic: a supply verdict is computed after its transaction ends, so a case waits for it, and
+a verdict that comes after the wait is a late fact like any other (ADR 0022).
 
 ### Not yet stormed in detail (M2–M4)
 

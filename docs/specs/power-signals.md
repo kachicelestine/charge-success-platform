@@ -110,12 +110,12 @@ Each summary lists the charger-event seqs its verdict rests on, never empty:
 
 - **The read model** `health.session_power` (one row per summary) serves `powerQueries`: sessions
   by end time and charger, and a summary with counts per verdict and the offered-power ratio (§6).
-- **Diagnostics, from slice 4d** (not yet: the diagnostics side is the next pull request). A failed
-  attempt whose own transaction has ended will wait for that transaction's summary before it is
-  classified (with a fallback if the summary never comes), and a pattern rule
-  `power.supply-exhausted` (confidence `pattern`) will answer Power when the supply was `Exhausted`,
-  no energy was delivered and nothing on the car's side explains it. That rule is a new attribution
-  policy (`attribution/v2`) with its own revision of the attribution spec.
+- **Diagnostics** (`attribution/v2`, ADR 0022). A failed attempt whose own transaction has ended
+  waits for that transaction's summary, matched by `sourceSeq`, for up to 10 minutes of charger
+  time past its window; a summary that comes later reclassifies it. The pattern rule
+  `power.supply-exhausted` (confidence `pattern`) answers Power when the supply was `Exhausted`,
+  no energy was delivered and nothing on the car's side explains it
+  ([attribution spec](fault-attribution.md) §3, rule 11a).
 
 ## 6. The offered-power ratio, and the delivered-power ratio it isn't
 
@@ -175,11 +175,17 @@ which the pipeline never sees: which chargers have a battery, and which drivers 
 
 The accuracy CLI fails on any Depleting or Exhausted verdict at a grid-only site.
 
-**What attribution/v1 does with the same failures (the "before" for slice 4d).** On
-`power-limited`, 147 failed attempts are truly Power. attribution/v1 answers 73 Power, 31 Charger
-and 43 Unknown: recall 49.7%, and 21.1% of Power failures blamed on the charger (the design doc's
-limit is 2%). The 31 are drained-battery sessions on OCPP 2.0.1, where `SuspendedEVSE` reads as the
-charger holding energy back. The same sessions on 1.6 are Unknown.
+**What diagnostics does with the verdicts.** On `power-limited`, 147 failed attempts are truly
+Power:
+
+| | Answered Power · Charger · Unknown | Power recall | Power blamed on the charger |
+|---|---|---|---|
+| `attribution/v1` (before: no verdicts) | 73 · 31 · 43 | 49.7% | 21.1% (the design doc's limit is 2%) |
+| `attribution/v2` (reads the verdicts) | 147 · 0 · 0 | 100% | 0% |
+
+Under v1 the 31 were drained-battery sessions on OCPP 2.0.1, where `SuspendedEVSE` reads as the
+charger holding energy back, and the 43 the same sessions on 1.6. Under v2 all 74 drained-battery
+drivers are answered by `power.supply-exhausted`, and the rule answers nothing else.
 
 ## 9. Limits
 

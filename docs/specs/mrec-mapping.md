@@ -3,7 +3,7 @@
 - Status: **v1, in force; partly unverified** · 2026-12-23
 - Code: [`mrec.ts`](../../modules/diagnostics/src/domain/mrec.ts)
 - Owner: `diagnostics` (core domain)
-- Used by: [fault-attribution spec](fault-attribution.md), rules 5, 8, 10 and 10a
+- Used by: [fault-attribution spec](fault-attribution.md), rules 5, 8, 10 and 10a, in `attribution/v1` and `attribution/v2` alike
 
 ChargeX's Minimum Required Error Codes (MREC) are a common list of charger error codes, published
 by Idaho National Laboratory for the ChargeX consortium. Chargers carry them in OCPP 1.6
@@ -30,11 +30,11 @@ not INL's. Items marked *unverified* wait for a read of INL's published table (�
 
 | Code | Name | Domain in v1 | Why | Status |
 |---|---|---|---|---|
-| CX001 | ConnectorLockFailure | Charger | OCPP's `ConnectorLockFailure` is the charger's own lock | *unverified*: one excerpt describes the failure on the vehicle side. If INL's table says so, v2 moves it to either side |
+| CX001 | ConnectorLockFailure | Charger | OCPP's `ConnectorLockFailure` is the charger's own lock | *unverified*: one excerpt describes the failure on the vehicle side. If INL's table says so, the next policy version moves it to either side |
 | CX002 | GroundFailure | either side | The car's insulation or the charger's can fault | name only |
 | CX003 | HighTemperature | Charger | OCPP: the temperature inside the charger is too high | name only |
 | CX005 | OverVoltage | Power | The supply voltage is out of range | name only |
-| CX006 | UnderVoltage | Power | The supply voltage sagged | *unverified*: one excerpt describes the voltage to the vehicle dropping, which could be the charger's output. If so, v2 reconsiders |
+| CX006 | UnderVoltage | Power | The supply voltage sagged | *unverified*: one excerpt describes the voltage to the vehicle dropping, which could be the charger's output. If so, the next policy version reconsiders |
 | CX007 | WeakSignal | either side | The charger's wireless link is weak: the site's coverage or the modem | name only |
 | CX008 | EmergencyStop | nobody | Someone pressed the stop | name only |
 | CX009 | AuthorizationTimeout | nobody | Excerpts describe a driver who doesn't authorize in time after plugging in | *unverified*; see §2.1 |
@@ -57,7 +57,14 @@ authorization in time after plugging in. That's a different cause. So:
 - the `authTimeout` label's MREC code changed from CX009 to none (the
   [ground-truth spec](ground-truth.md) §2). The label was written before this check.
 
-If INL's table says CX009 covers a backend timeout too, rule 2 reports CX009 in v2.
+If INL's table says CX009 covers a backend timeout too, rule 2 reports CX009 in the next policy version.
+
+### 2.2 A drained site has no code
+
+`attribution/v2` reads the tables above unchanged. Its one new rule, `power.supply-exhausted`
+(rule 11a), answers Power from charger-health's supply verdict, not from a fault code: the charger
+reported nothing wrong. It reports **no code**, `NoCodeForCause`. MREC lists faults a charger
+reports; a site battery that ran out isn't one.
 
 ## 3. OCPP error codes
 
@@ -86,7 +93,7 @@ Against INL's published MREC table, when it can be read:
 3. CX009: whether a backend timeout is included.
 4. The names of every code above, and whether INL assigns a responsible party per code.
 
-A change is a new policy version (`attribution/v2`), a new revision of this spec, and an update to
+A change is a new policy version (the next after `attribution/v2`), a new revision of this spec, and an update to
 the labels where they cite a code.
 
 ## 5. Sources

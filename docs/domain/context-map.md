@@ -11,7 +11,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
  ocpp-ingestion [ACL] ──charger-events.v1──▶ charging-sessions (core) ──attempts.v1, sessions.v1──┐
                       └─charger-events.v1──▶ charger-health (core) ◀── status-observations.v1 ─┐  │
  open-data-ingestion [ACL] ────────────────────────────────────────────────────────────────────┘  │
- charger-health ── signals.v1 (4d) ──▶ diagnostics (core) ◀── charger-events.v1, attempts.v1 ─────┤
+ charger-health ── signals.v1 ──────▶ diagnostics (core) ◀── charger-events.v1, attempts.v1 ─────┤
  payment events ──[ACL]──▶ payment-assurance (core, M2) ◀─────────────────────────────────────────┘
  diagnostics ── failures.v1 ──▶ compliance, dashboards   payment-assurance ── payment-findings.v1 ──▶ dashboards
  sessions · failures · status time · data quality · uptime ──(Conformist)──▶ compliance: UK, AFIR packs, open-data report (NEVI, M2) ── OHS + PL ──▶ reports
@@ -28,7 +28,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | ocpp-ingestion → every other context | **Anti-corruption layer** + Open Host Service | `charger-events.v1` | implemented |
 | ocpp-ingestion → charging-sessions | Customer/Supplier | `charger-events.v1` | implemented |
 | ocpp-ingestion → charger-health | Customer/Supplier | `charger-events.v1` | implemented |
-| charging-sessions → diagnostics | Customer/Supplier | `attempts.v1` | implemented: diagnostics opens a failure case per `AttemptFailed`; one consumer group reads both topics, co-partitioned (ADR 0020) |
+| charging-sessions → diagnostics | Customer/Supplier | `attempts.v1` | implemented: diagnostics opens a failure case per `AttemptFailed`; one consumer group reads its three input topics, co-partitioned (ADR 0020, ADR 0022) |
 | ocpp-ingestion → diagnostics | Customer/Supplier | `charger-events.v1` | implemented: the evidence each failure case is decided from |
 | charging-sessions → payment-assurance, compliance, dashboards | Customer/Supplier | `attempts.v1`, `sessions.v1` | published; consumers planned (M2) |
 | UK OCPI feeds → open-data-ingestion | **Anti-corruption layer** | OCPI 2.2.1 Locations | implemented: the collector polls, archives and logs status facts (ADR 0014) |
@@ -36,7 +36,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | open-data-ingestion → charger-health | Customer/Supplier | `status-observations.v1` | implemented: relayed from the collector's poll log (ADR 0016); charger-health keeps status time per EVSE (`docs/specs/status-time.md`) |
 | payment provider → payment-assurance | **Anti-corruption layer** (inside the module) | provider webhooks, OCPI CDRs | planned (M2) |
 | diagnostics → compliance, dashboards; later recovery | Customer/Supplier | `failures.v1` | published (`docs/specs/fault-attribution.md`); consumers planned (M2; recovery M3) |
-| charger-health → diagnostics | Customer/Supplier | `signals.v1` | published: one supply verdict per transaction end (`docs/specs/power-signals.md`, ADR 0021); diagnostics reads it in slice 4d |
+| charger-health → diagnostics | Customer/Supplier | `signals.v1` | implemented: one supply verdict per transaction end (`docs/specs/power-signals.md`, ADR 0021); attribution/v2 waits for the verdict on a failed attempt's transaction and reads it (ADR 0022) |
 | charger-health → compliance | Customer/Supplier | `uptime.v1` | planned (M2) |
 | charger-health → compliance | Conformist | status time, through `statusTimeQueries` (public API, in process) | implemented: `uk-pcpr-2023-reg7@v1` and `eu-afir-art20-data@v1` (`docs/specs/uk-reliability.md`, `docs/specs/eu-afir-data.md`) |
 | open-data-ingestion → compliance | Conformist | data quality and what each poll did, through `summariseDataQuality` (public API, in process; wired by `apps/open-data-report`) | implemented: `unobserved-cause@v1` and the anonymised open-data report (`docs/specs/open-data-quality.md`) |
@@ -54,7 +54,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | `sessions.v1` | chargerId | charging-sessions (outbox) | compliance (planned) | `sessions.v1.ts` |
 | `status-observations.v1` | feedId | open-data-ingestion (relay from the poll log, ADR 0016) | charger-health (compliance reads its status time, not the topic) | `status-observations.v1.ts` |
 | `failures.v1` | chargerId | diagnostics (outbox) | compliance, dashboards (planned); recovery (M3) | `failures.v1.ts` |
-| `signals.v1` | chargerId | charger-health (outbox) | charger-health's read model; diagnostics (slice 4d); recovery (M3) | `signals.v1.ts` |
+| `signals.v1` | chargerId | charger-health (outbox) | charger-health's read model; diagnostics; recovery (M3) | `signals.v1.ts` |
 
 Planned in M2: `payment-findings.v1` (payment-assurance). It joins this table, the contract
 baseline and `pnpm contracts:check` in the pull request that first publishes it.

@@ -93,12 +93,16 @@ are consistent with the evidence, not that they're right about real chargers.
 A site can run out of power without any fault code. For every charging session, the platform also
 says whether the site could give it power: from the power the charger *offered* (never what the car
 drew), against the most that charger has offered, and whether back-to-back sessions drained it
-([spec](docs/specs/power-signals.md)). In a scenario where half the chargers run off a simulated
-on-site battery that queues drain, all 74 drivers a drained battery turned away are judged
-`Exhausted`, and no charger without a battery is ever judged to be running dry
-(`make accuracy SCENARIO=power-limited`). The attribution rules don't read these signals yet: on that
-scenario they still blame the charger for 21% of the true power failures. Feeding the signals into
-attribution is the next step, measured against that number.
+([spec](docs/specs/power-signals.md)). Attribution reads that verdict: a driver who got no energy,
+with nothing from the car, at a site judged `Exhausted` is blamed on the power. The answer is marked
+`confidence: pattern`, because it comes from the station's earlier sessions, not the attempt's own
+messages ([ADR 0022](docs/adr/0022-diagnostics-waits-for-supply-verdicts.md)). In a scenario where
+half the chargers run off a simulated on-site battery that queues drain, all 74 drivers a drained
+battery turned away are judged `Exhausted`, no charger without a battery is ever judged to be
+running dry, and every true power failure is blamed on the power: power recall went from 49.7% to
+100%, and power failures blamed on the charger from 21% to 0% (542 of 543 failed attempts right;
+`make accuracy SCENARIO=power-limited`). The other scenarios' answers didn't change, failure by
+failure.
 
 ## Quickstart
 
@@ -163,12 +167,12 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | No acknowledged frame lost | WAL tests (torn tails, fsync-only reads); one `MirrorGap` per refusal; live completeness |
 | Live equals domain | Every `docker compose up` that loads data runs `verify` (also the CI e2e job) |
 | Each attempt matches what the driver did | `make accuracy`: attempts graded against the simulator's per-intent record (3,656 of 3,656 baseline, 3,598 of 3,598 mixed-faults), with 16 mutations killed |
-| Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline); property tests for one answer per failure whatever the message order; 39 hand mutations of the rules, 37 killed and 2 equivalent |
-| Power signals point at the drained sites | `make accuracy SCENARIO=power-limited`: 74 of 74 turned-away drivers judged `Exhausted`; no `Depleting` or `Exhausted` verdict at a charger without a battery in any scenario (the check fails the build) |
+| Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline; 542 of 543 power-limited, the miss explained in the [spec](docs/specs/fault-attribution.md) §9); property tests for one answer per failure whatever the order of the three input topics; 39 hand mutations of the rules, 37 killed and 2 equivalent, and 4 of the wait for supply verdicts, all killed |
+| Power signals point at the drained sites | `make accuracy SCENARIO=power-limited`: 74 of 74 turned-away drivers judged `Exhausted`, and all 74 blamed on the power; no `Depleting` or `Exhausted` verdict at a charger without a battery in any scenario, and no wrong answer inferred across sessions (each check fails the build) |
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: seven topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 598 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 626 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 
 **Bugs the verification caught,** each fixed with a regression test:
@@ -188,11 +192,15 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
 - **Attribution is graded on simulated faults only.** The simulator emits the stop reasons and
   codes the rules read, so the score checks consistency, not real-world accuracy. The rule most
   likely to be wrong on real chargers blames the charger when it holds energy back, which a site
-  power cap would also cause: on the simulated battery sites it does, for 21% of the power failures. Three MREC codes are still unverified against INL's table
+  power cap would also cause. A drained site battery is now caught first, from the supply verdicts,
+  but a cap set by a CSMS is still blamed on the charger. Three MREC codes are still unverified
+  against INL's table
   ([mapping spec](docs/specs/mrec-mapping.md)).
 - **Power signals are tuned on simulated batteries.** They need chargers that report the power
   they offer, and a charging profile that lowers a site's limit session after session would look
-  like a draining battery ([spec](docs/specs/power-signals.md) §9).
+  like a draining battery, so attribution would blame the power ([spec](docs/specs/power-signals.md)
+  §9). If the verdicts run more than 10 minutes late, a drained driver's first answer is the one
+  without them, corrected by a revision when the verdict arrives.
 - **A single-node Compose stack**, for development and demos, not a production deployment.
 
 ## Status
@@ -210,7 +218,7 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
 |---|---|
 | [Design doc](docs/design/0001-charge-success-platform.md) · [M2 plan](docs/design/0002-m2-why-charging-fails.md) | Problem, goals, design, alternatives, risks, rollout · M2: did it fail, who failed, who pays |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, modules, deployables, enforced rules, where each rule lives |
-| [ADRs](docs/adr/README.md) | 11 decisions, from the in-path gateway to the supply chain |
+| [ADRs](docs/adr/README.md) | 22 decisions, from the in-path gateway to waiting for supply verdicts |
 | [FTCSR spec](docs/specs/metric-ftcsr.md) · [NEVI uptime spec](docs/specs/nevi-uptime.md) | Versioned metric definitions, worked examples, known biases |
 | [Status time](docs/specs/status-time.md) · [UK reliability](docs/specs/uk-reliability.md) · [EU AFIR data](docs/specs/eu-afir-data.md) · [Open-data quality](docs/specs/open-data-quality.md) | Real open data: what the feeds published, the rule packs that read it, and whose doing the gaps were |
 | [Ground truth](docs/specs/ground-truth.md) | Who really failed in each simulated fault, the faults only Unknown answers rightly, and how attribution is graded without grading our own exam |

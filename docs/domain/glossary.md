@@ -30,7 +30,7 @@ in code. Terms that mean different things in different places are named apart.
 | Station power | charger-health | The aggregate for one station's supply: its reference, its open transactions and its current chain (`docs/specs/power-signals.md`) |
 | Reference power | charger-health | The most a station has offered in any reading. It only grows; every supply verdict is a share of it |
 | Chain | charger-health | Back-to-back sessions at one station: each started within 15 minutes of the previous one's end (`power/v1`). A session with no offered-power reading breaks it |
-| Supply verdict | charger-health | What the site could give one session: `Full`, `Limited`, `Depleting`, `Exhausted` (a depleting chain with nothing left) or `Unknown`, by `power/v1`. Published per session on `signals.v1` |
+| Supply verdict | charger-health | What the site could give one session: `Full`, `Limited`, `Depleting`, `Exhausted` (a depleting chain with nothing left) or `Unknown`, by `power/v1`. Published per session on `signals.v1`; diagnostics matches it to the transaction end it summarises by that end's `seq` (ADR 0022) |
 | Offered-power ratio | charger-health | Power offered ÷ reference power, weighted by session time: how much of its best a site offered. Reported in place of the delivered-power ratio, which OCPP can't give |
 | Delivered-power ratio | charger-health | Power delivered vs the lesser of the vehicle's request and the dispenser's rating. Needs the vehicle's request, which OCPP doesn't carry, so it isn't computed (power-signals spec §6) |
 | Observed availability | charger-health (M2) | What sessions show about a connector. A mismatch with reported status is a **status discrepancy** |
@@ -45,13 +45,15 @@ in code. Terms that mean different things in different places are named apart.
 | Size band | compliance | A network's EVSE count as a report shows it: none, under 100, 100–999, 1,000–4,999, 5,000 or more |
 | Fault domain | diagnostics, verifier | Who a failure belongs to: Vehicle, Charger, Power or Service, or Unknown with a reason. Never guessed |
 | Failure case | diagnostics | One failed attempt's diagnosis: its attribution, the policy version that decided it, its revision and its evidence bundle. One per failed attempt, inside `StationDiagnosis` (ADR 0020) |
-| Attribution policy | diagnostics | The versioned rules that decide a failure case (`attribution/v1`, `docs/specs/fault-attribution.md`). The first rule that matches decides; rules, not a model (ADR 0012) |
+| Attribution policy | diagnostics | The versioned rules that decide a failure case (`attribution/v2` live, `attribution/v1` kept for comparison; `docs/specs/fault-attribution.md`). The first rule that matches decides; rules, not a model (ADR 0012) |
 | Unknown reason | diagnostics | Why the evidence names no single side: `EitherSideCanStop`, `ConflictingEvidence`, `EvidenceExpired`… Set exactly when the domain is Unknown |
-| Confidence | diagnostics | `direct` (the attempt's own evidence names the cause), `pattern` (inferred across attempts; reserved, not in v1) or `none` (Unknown) |
+| Confidence | diagnostics | `direct` (the attempt's own evidence names the cause), `pattern` (inferred across sessions: in v2, a supply verdict that reads the station's earlier sessions) or `none` (Unknown) |
 | Next action | diagnostics | What an operator should do about a failure: `CheckSiteSupply`, `RemoteResetThenTechnician`, `CheckAuthorization`, `NoChargerAction`… |
 | MREC code | diagnostics | A ChargeX Minimum Required Error Code (`CX001`…), or none with the reason: no code for the cause, a code not in MREC, or no fault reported (`docs/specs/mrec-mapping.md`) |
 | Evidence bundle | diagnostics | A failure case's evidence: the attempt's own charger-event `seq`s plus the facts the rule used. Never empty |
 | Attempt window | diagnostics | The facts that belong to a failed attempt: from its start until its EVSE is available again, and its own transactions' facts until two minutes after the decision |
+| Pattern rule | diagnostics | A rule whose evidence comes from outside the attempt's own facts. In `attribution/v2` there is one, `power.supply-exhausted`: no energy, nothing from the car, and an `Exhausted` verdict blame the power. It runs after every direct rule, so direct evidence always wins (ADR 0022) |
+| Waiting for supply | diagnostics | A failed attempt whose transaction ended is held for that session's supply verdict, up to 10 minutes of charger time. Without one it is decided anyway; a verdict that arrives later can append a revision (ADR 0022) |
 | Reclassification | diagnostics | A late fact that changes a case's answer: a new revision and a `FailureReclassified` event. Never an overwrite |
 | Ground truth | verifier (`scenarios`) | Who really failed in a simulated fault: one label per failing behaviour (true domain, cause, MREC code). Only the verifier may import it (`no-peeking-at-ground-truth`; `docs/specs/ground-truth.md`) |
 | Run manifest | verifier (`scenarios`) | One entry per behaviour the simulator played: charger, protocol version, EVSE, behaviour, start and end. Returned to the caller, never given to the pipeline |

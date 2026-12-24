@@ -210,9 +210,18 @@ evidence decides when it is not; otherwise the answer is Unknown.**
   - **The "before" for slice 4d.** attribution/v1 answers 49.7% of `power-limited`'s Power failures
     correctly, and blames the charger for 21.1% (the limit is 2%): drained-battery sessions on OCPP
     2.0.1 read as the charger holding energy back.
-- **Still to come (slice 4d).** Diagnostics reads `signals.v1`: a failed attempt waits for its own
-  transaction's summary, and a pattern rule in `attribution/v2` answers Power for an exhausted
-  supply. Measured before and after on `power-limited`.
+- **Slice 4d (2026-12-24), [spec](../specs/fault-attribution.md) v2.** Diagnostics reads
+  `signals.v1` as a third input of `StationDiagnosis` (ADR 0022). A failed attempt whose
+  transaction ended waits for that transaction's verdict, matched by the end's seq, for up to 10
+  minutes of charger time; a verdict that comes later reclassifies. `attribution/v2` adds the first
+  pattern rule, `power.supply-exhausted`: Power when the supply was `Exhausted`, nothing flowed and
+  nothing on the car's side explains it.
+  - **Measured** on `power-limited`: Power recall 49.7% → 100%, Power blamed on the charger 21.1% →
+    0%, right answers 86.2% → 99.8%, and 74 of 74 pattern answers right. `mixed-faults` and
+    `baseline` give the same answer, revision and evidence for every failure.
+  - **Where it differs from the plan above.** Only the supply pattern: site-wide simultaneity still
+    needs site data. The rule is limited to sessions that delivered nothing; a drained site that cuts
+    a session short still reads as either side.
 
 ### 4.3 Stretch: car × charger incompatibilities
 If slices 2–4 finish early: a read model counting first-attempt outcomes per vehicle cohort ×

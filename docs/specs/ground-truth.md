@@ -98,8 +98,9 @@ doesn't depend on whether the twin occurs in a given scenario: the evidence alon
 
 **The limit.** Twins are defined by exact equality. Two behaviours that differ only in incidental
 detail would count as decidable, and a rule could learn that detail. That's why incidental amounts
-are shared. A rule that keys on them is a defect; `attribution/v1` keys on none
-([fault-attribution spec](fault-attribution.md) §8). The outside check is the EVerest job (slice 6).
+are shared. A rule that keys on them is a defect; neither `attribution/v1` nor `attribution/v2`
+keys on any. v2 reads offered power only through charger-health's supply verdict, which judges the
+supply itself, and the 1.6 twins offer the same power ([fault-attribution spec](fault-attribution.md) §8). The outside check is the EVerest job (slice 6).
 
 ## 4. The run manifest and how attempts are graded
 
@@ -220,7 +221,7 @@ listed values. Ingestion still accepts any string for 2.0.1 reasons, as before.
 
 The trigger reasons the simulator gives its faults are plausible choices, not taken from a certified
 charger: `AbnormalCondition` for faults and reboots, `ChargingStateChanged` for the car's stop.
-`charger-events.v1` doesn't carry `triggerReason`. `attribution/v1` doesn't need it
+`charger-events.v1` doesn't carry `triggerReason`. Neither attribution policy needs it
 ([fault-attribution spec](fault-attribution.md) §7), so it stays out until a rule does.
 
 ## 8. How this was checked

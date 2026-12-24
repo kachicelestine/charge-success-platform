@@ -47,3 +47,11 @@ allowBuilds:
   cpu-features: false
   protobufjs: false
   ssh2: false
+# Patched versions of two dependencies that Stryker (a dev tool, never shipped) pins with known
+# advisories: minimatch 10.2.6 through @stryker-mutator/core (GHSA-c859-jr93-m5j4,
+# GHSA-g3hv-75wg-m249; no 10.x release has the fix) and qs 6.15.1 through typed-rest-client
+# (GHSA-4mjr-xmp4-gh2g, GHSA-6pq8-jhm2-2vcw, GHSA-q8mj-m7cp-5q26, GHSA-x5fp-wj9c-mxmx).
+# Drop each once its parent's range admits a fixed version.
+overrides:
+  "@stryker-mutator/core>minimatch": 11.0.19
+  "typed-rest-client>qs": 6.16.3

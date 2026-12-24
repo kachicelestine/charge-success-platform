@@ -313,6 +313,32 @@ const expectedReport = summariseFailures(replayFailures.filter(inRun));
 const fleet = await get<{ chargers: { chargerId: string }[] }>(`/v1/chargers?from=${from}&to=${to}`);
 const onlyThisRun =
   fleet.chargers.length === ids.length && fleet.chargers.every((c) => idSet.has(c.chargerId));
+// The NEVI report (compliance, ADR 0023): the live API's against the same pack over the replay's
+// outage segments and failure cases, every field, under the same condition as the report above.
+const neviPath = `/v1/compliance/nevi?from=${from}&to=${to}`;
+const expectedNevi = await (async () => {
+  const r = await replay.queries.nevi.uptime({ fromDay: from, toDay: to });
+  if (!r.ok) throw new Error(`the replay's NEVI report was refused: ${r.error.kind}`);
+  const { fromDay, toDay, ...report } = r.value;
+  return {
+    simulated: true,
+    from: fromDay,
+    to: toDay,
+    ...report,
+    exclusions: report.exclusions.map((e) => ({
+      ...e,
+      from: new Date(e.from).toISOString(),
+      to: new Date(e.to).toISOString(),
+    })),
+  };
+})();
+type Nevi = typeof expectedNevi;
+/** The live NEVI report when it differs from the replay's; null when it matches or isn't checked. */
+const compareNevi = async (): Promise<Nevi | null> => {
+  if (!onlyThisRun) return null;
+  const live = await get<Nevi>(neviPath);
+  return isDeepStrictEqual(live, expectedNevi) ? null : live;
+};
 /** The fleet's report when it differs from the replay's; null when it matches or isn't checked. */
 const compareReport = async (): Promise<Attribution | null> => {
   if (!onlyThisRun) return null;
@@ -331,20 +357,28 @@ const compareStart = Date.now();
 let { failureMismatches, historyDiffers, liveFailures } = await compareFailures();
 let powerMismatches = await comparePower();
 let reportMismatch = await compareReport();
+let neviMismatch = await compareNevi();
 while (
-  (failureMismatches.length > 0 || powerMismatches.length > 0 || reportMismatch !== null) &&
+  (failureMismatches.length > 0 ||
+    powerMismatches.length > 0 ||
+    reportMismatch !== null ||
+    neviMismatch !== null) &&
   Date.now() < failuresDeadline
 ) {
   await new Promise((r) => setTimeout(r, 3_000));
   ({ failureMismatches, historyDiffers, liveFailures } = await compareFailures());
   powerMismatches = await comparePower();
   reportMismatch = await compareReport();
+  neviMismatch = await compareNevi();
 }
 await db.close();
 const waited = Math.round((Date.now() - compareStart) / 1000);
 if (waited >= 3)
   console.log(
-    failureMismatches.length === 0 && powerMismatches.length === 0 && reportMismatch === null
+    failureMismatches.length === 0 &&
+      powerMismatches.length === 0 &&
+      reportMismatch === null &&
+      neviMismatch === null
       ? `   (diagnostics and power summaries caught up after ${waited} s more)`
       : `   (still different after ${waited} s of retries)`,
   );
@@ -388,10 +422,25 @@ console.log(
   `   session power (charger-health): ${powerMismatches.length === 0 ? `${replayPower.length} identical` : `${powerMismatches.length} differ`}${replayPower.length > 0 ? ` (${supplyText})` : ''}`,
 );
 for (const m of powerMismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
+const neviLine = (n: Nevi) => {
+  const f = n.fleet;
+  const p = (x: number | null) => (x === null ? 'n/a' : `${x.toFixed(3)}%`);
+  return `uptime ${p(f.uptimePct)}, ${p(f.uptimeWithExclusionsPct)} with ${n.exclusions.length} exclusions (${Math.round(f.excludedMs / 60_000)} min)`;
+};
+if (!onlyThisRun) console.log('   (the NEVI report is not checked: the store holds other chargers too)');
+else if (neviMismatch !== null)
+  console.log(
+    `   ✗ NEVI report (${expectedNevi.pack}) differs: live ${neviLine(neviMismatch)}; replay ${neviLine(expectedNevi)}`,
+  );
+else
+  console.log(
+    `   NEVI report (${expectedNevi.pack}, GET /v1/compliance/nevi) matches the replay's: ${neviLine(expectedNevi)}`,
+  );
 const equivalent =
   mismatches.length === 0 &&
   failureMismatches.length === 0 &&
   !reportDiffers &&
+  neviMismatch === null &&
   powerMismatches.length === 0 &&
   rowsEq.every(([, e, l]) => e === l);
 

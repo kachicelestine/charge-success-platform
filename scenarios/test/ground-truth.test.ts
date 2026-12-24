@@ -1,7 +1,9 @@
 import {
-  ATTRIBUTION_POLICY_V1,
+  ATTRIBUTION_POLICY_V2,
+  type AttributionPolicy,
   createDiagnosisAttemptsHandler,
   createDiagnosisChargerEventsHandler,
+  createDiagnosisSignalsHandler,
   diagnose,
   diagnosisQueries,
   flushAll,
@@ -401,11 +403,11 @@ describe('gradeAttribution: who failed, against the labels', () => {
     answer,
     mrec: null,
   });
-  const seen = (attemptId: string, domain: ObservedFailure['domain']): ObservedFailure => ({
-    attemptId,
-    domain,
-    rule: 'test',
-  });
+  const seen = (
+    attemptId: string,
+    domain: ObservedFailure['domain'],
+    confidence: ObservedFailure['confidence'] = domain === 'Unknown' ? 'none' : 'direct',
+  ): ObservedFailure => ({ attemptId, domain, rule: 'test', confidence });
 
   it('checks targets on exact counts, not rounded ratios: 9 of 449 is over 2%, 9 of 450 is not', () => {
     const power = (n: number, asCharger: number) => {
@@ -477,8 +479,8 @@ describe('gradeAttribution: who failed, against the labels', () => {
   });
 });
 
-describe('power-limited, end to end: charger-health against the simulated batteries', () => {
-  it('judges every driver a drained battery turned away Exhausted, and finds no pattern at grid-only sites', async () => {
+describe('power-limited, end to end: charger-health against the simulated batteries, diagnostics reading them', () => {
+  it('judges every driver a drained battery turned away Exhausted, finds no pattern at grid-only sites, and answers each Power', async () => {
     const spec = { ...POWER_LIMITED, chargers: 8, days: 5 };
     const { pipeline, manifest } = await playOffline(spec);
     const to = new Date(Date.parse(spec.start) + spec.days * 86_400_000).toISOString();
@@ -500,8 +502,72 @@ describe('power-limited, end to end: charger-health against the simulated batter
     expect(grade.battery.Depleting).toBeGreaterThan(0);
     // Every session that ended has one summary, and every attempt still matches.
     const attempts = await pipeline.queries.charging.attempts({ from: spec.start, to, limit: 1_000_000 });
-    expect(checkAttempts(manifest, attempts).accuracy).toMatchObject({ wrong: 0, missing: 0, unexpected: 0 });
+    const { accuracy, truth } = checkAttempts(manifest, attempts);
+    expect(accuracy).toMatchObject({ wrong: 0, missing: 0, unexpected: 0 });
     expect(sessions.length).toBe(pipeline.stores.power.outbox.length);
+    // Who failed, under attribution/v2: every driver a drained battery turned away is Power, by the
+    // pattern, on both protocol versions; the pattern names nothing else; no power failure is blamed
+    // on the charger.
+    const failures = await pipeline.queries.diagnosis.failures({ from: spec.start, to, limit: 1_000_000 });
+    const byId = new Map(failures.map((f) => [f.attemptId, f]));
+    const depleted = truth.filter((t) => t.behavior === 'siteDepleted');
+    expect(new Set(depleted.map((t) => t.version))).toEqual(new Set(['1.6', '2.0.1']));
+    for (const t of depleted)
+      expect(byId.get(t.attemptId ?? '')).toMatchObject({
+        domain: 'Power',
+        rule: 'power.supply-exhausted',
+        confidence: 'pattern',
+        nextAction: 'CheckSiteSupply',
+        policyVersion: 'attribution/v2',
+      });
+    const who = gradeAttribution(truth, failures);
+    expect(who.pattern).toEqual({ answered: depleted.length, correct: depleted.length });
+    expect(who.powerAsCharger).toBe(0);
+    expect(who.byDomain.Power.recall).toBe(1);
+  }, 180_000);
+
+  it('gives the same answers when the verdicts arrive after everything else: each pattern answer is a revision', async () => {
+    // The worst order for diagnostics: charger events, then attempts, then charger-health's verdicts.
+    // Every wait runs out, so each drained driver is first answered without its verdict and then
+    // reclassified when it comes. The final answers must match the normal run's.
+    const spec = { ...POWER_LIMITED, chargers: 6, days: 4 };
+    const { pipeline } = await playOffline(spec);
+    const contracts = createContractValidator();
+    const store = new InMemoryDiagnosisStore();
+    const policy: AttributionPolicy = ATTRIBUTION_POLICY_V2;
+    const apply = diagnose({ uow: store, policy });
+    const relay = async (
+      handle: (m: { key: string; value: string }[]) => Promise<unknown>,
+      records: readonly { key: string; value: unknown }[],
+    ) => {
+      for (let i = 0; i < records.length; i += 500)
+        await handle(records.slice(i, i + 500).map((m) => ({ key: m.key, value: JSON.stringify(m.value) })));
+    };
+    await relay(
+      createDiagnosisChargerEventsHandler({ apply, contracts }),
+      pipeline.stores.ingestion.outbox.map((e) => ({ key: e.chargerId, value: toChargerEventV1(e) })),
+    );
+    await relay(
+      createDiagnosisAttemptsHandler({ apply, contracts }),
+      pipeline.stores.sessions.outbox.filter((m) => m.topic === 'attempts.v1'),
+    );
+    await relay(createDiagnosisSignalsHandler({ apply, contracts }), pipeline.stores.power.outbox);
+    expect((await flushAll({ uow: store, policy })()).ok).toBe(true);
+
+    const window = {
+      from: spec.start,
+      to: new Date(Date.parse(spec.start) + 30 * 86_400_000).toISOString(),
+      limit: 1e6,
+    };
+    const answer = (f: Awaited<ReturnType<typeof pipeline.queries.diagnosis.failures>>[number]) =>
+      [f.attemptId, f.domain, f.unknownReason, f.confidence, f.mrecCode, f.rule, f.nextAction].join('|');
+    const normal = await pipeline.queries.diagnosis.failures(window);
+    const late = await diagnosisQueries(store).failures(window);
+    expect(late.map(answer).sort()).toEqual(normal.map(answer).sort());
+    const patterns = late.filter((f) => f.rule === 'power.supply-exhausted');
+    expect(patterns.length).toBeGreaterThan(0);
+    expect(patterns.every((f) => f.revision === 2)).toBe(true);
+    expect(normal.every((f) => f.revision === 1)).toBe(true);
   }, 180_000);
 });
 
@@ -538,16 +604,18 @@ describe('mixed-faults, end to end through the real bounded contexts', () => {
   }, 180_000);
 
   it('gives the same answers when every attempt arrives after every charger event (a consumer catching up)', async () => {
-    // A fresh diagnostics consumer reads charger-events.v1 while charging-sessions is still working
-    // through the same events, so the attempts can arrive days of charger time behind. Ten days is
-    // longer than the hard cap once was (7 days), which answered EvidenceExpired here.
+    // A fresh diagnostics consumer reads charger-events.v1 while charging-sessions and charger-health
+    // are still working through the same events, so attempts and verdicts can arrive days of charger
+    // time behind. Ten days is longer than the hard cap once was (7 days), which answered
+    // EvidenceExpired here.
     const spec = { ...MIXED_FAULTS, chargers: 4, days: 10 };
     const { pipeline } = await playOffline(spec);
     const contracts = createContractValidator();
     const store = new InMemoryDiagnosisStore();
-    const apply = diagnose({ uow: store, policy: ATTRIBUTION_POLICY_V1 });
+    const apply = diagnose({ uow: store, policy: ATTRIBUTION_POLICY_V2 });
     const evidence = createDiagnosisChargerEventsHandler({ apply, contracts });
     const attempts = createDiagnosisAttemptsHandler({ apply, contracts });
+    const signals = createDiagnosisSignalsHandler({ apply, contracts });
     const events = pipeline.stores.ingestion.outbox;
     for (let i = 0; i < events.length; i += 500)
       await evidence(
@@ -558,7 +626,10 @@ describe('mixed-faults, end to end through the real bounded contexts', () => {
     const decided = pipeline.stores.sessions.outbox.filter((m) => m.topic === 'attempts.v1');
     for (let i = 0; i < decided.length; i += 500)
       await attempts(decided.slice(i, i + 500).map((m) => ({ key: m.key, value: JSON.stringify(m.value) })));
-    expect((await flushAll({ uow: store, policy: ATTRIBUTION_POLICY_V1 })()).ok).toBe(true);
+    const verdicts = pipeline.stores.power.outbox;
+    for (let i = 0; i < verdicts.length; i += 500)
+      await signals(verdicts.slice(i, i + 500).map((m) => ({ key: m.key, value: JSON.stringify(m.value) })));
+    expect((await flushAll({ uow: store, policy: ATTRIBUTION_POLICY_V2 })()).ok).toBe(true);
 
     const window = {
       from: spec.start,

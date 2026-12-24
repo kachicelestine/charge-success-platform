@@ -6,7 +6,7 @@
  *   ocpp.frames.v1 ─▶ ocpp-ingestion ─outbox▶ charger-events.v1 ─┬▶ charging-sessions ─outbox▶ attempts.v1, sessions.v1
  *                                                               ├▶ charger-health: uptime (read models only)
  *                                                               ├▶ charger-health: power ─outbox▶ signals.v1
- *                              charger-events.v1 + attempts.v1 ─┴▶ diagnostics ─outbox▶ failures.v1
+ *                 charger-events.v1 + attempts.v1 + signals.v1 ─┴▶ diagnostics ─outbox▶ failures.v1
  *   status-observations.v1 (open-data collector) ──────────────────▶ charger-health (status time)
  */
 import {
@@ -33,9 +33,10 @@ import {
   PostgresChargingStore,
 } from '@csp/charging-sessions';
 import {
-  ATTRIBUTION_POLICY_V1,
+  ATTRIBUTION_POLICY_V2,
   createDiagnosisAttemptsHandler,
   createDiagnosisChargerEventsHandler,
+  createDiagnosisSignalsHandler,
   DIAGNOSTICS_MIGRATIONS,
   DIAGNOSTICS_SCHEMA,
   diagnose,
@@ -99,14 +100,13 @@ await kafka.ensureTopics(
     config: { 'retention.ms': String(TOPIC_RETENTION_MS[topic]), 'min.insync.replicas': '1' },
   })),
 );
-// diagnostics owns a station on both of its input topics (ADR 0020): their partitions must line up.
-const [eventPartitions, attemptPartitions] = await Promise.all([
-  kafka.partitionCount('charger-events.v1'),
-  kafka.partitionCount('attempts.v1'),
-]);
-if (eventPartitions !== attemptPartitions)
+// diagnostics owns a station on all three of its input topics (ADR 0020, ADR 0022): their
+// partitions must line up, or the range assignor gives one station's topics to different consumers.
+const DIAGNOSTICS_INPUTS = ['charger-events.v1', 'attempts.v1', 'signals.v1'] as const;
+const inputPartitions = await Promise.all(DIAGNOSTICS_INPUTS.map((t) => kafka.partitionCount(t)));
+if (new Set(inputPartitions).size !== 1)
   throw new Error(
-    `charger-events.v1 has ${eventPartitions} partitions and attempts.v1 has ${attemptPartitions}: diagnostics needs them equal`,
+    `diagnostics needs equal partition counts on its inputs: ${DIAGNOSTICS_INPUTS.map((t, i) => `${t} has ${inputPartitions[i]}`).join(', ')}`,
   );
 const producer = await kafka.producer();
 
@@ -124,7 +124,7 @@ const health = new PostgresHealthStore(db);
 const power = new PostgresPowerStore(db);
 const statusTime = new PostgresStatusTimeStore(db);
 const diagnostics = new PostgresDiagnosisStore(db);
-const diagnosis = diagnose({ uow: diagnostics, policy: ATTRIBUTION_POLICY_V1 });
+const diagnosis = diagnose({ uow: diagnostics, policy: ATTRIBUTION_POLICY_V2 });
 const statusGaps = metrics.counter(
   'status_observation_gaps_total',
   "Jumps in a feed's status-observations.v1 sequence: facts charger-health never saw, by feed",
@@ -177,6 +177,14 @@ const handlers = {
     contracts,
     onInvalid: () => invalid.inc({ topic: 'charger-events.v1' }),
   }),
+  diagnosisSignals: createDiagnosisSignalsHandler({
+    apply: diagnosis,
+    contracts,
+    onInvalid: (reason) => {
+      invalid.inc({ topic: 'signals.v1' });
+      log.warn({ reason }, 'signals.v1 record diagnostics cannot use');
+    },
+  }),
   diagnosisAttempts: createDiagnosisAttemptsHandler({
     apply: diagnosis,
     contracts,
@@ -228,10 +236,12 @@ const consumers: BatchConsumer[] = [
   await consume('csp-charger-health', { 'charger-events.v1': handlers.health }),
   await consume('csp-charger-health-power', { 'charger-events.v1': handlers.power }),
   await consume('csp-charger-health-status-time', { 'status-observations.v1': handlers.statusTime }),
-  // One group on both topics, so a station's evidence and attempts reach one writer (ADR 0020).
+  // One group on all three topics, so a station's evidence, attempts and supply verdicts reach one
+  // writer (ADR 0020, ADR 0022).
   await consume('csp-diagnostics', {
     'charger-events.v1': handlers.diagnosisEvidence,
     'attempts.v1': handlers.diagnosisAttempts,
+    'signals.v1': handlers.diagnosisSignals,
   }),
 ];
 const relays = [

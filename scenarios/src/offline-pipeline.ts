@@ -17,9 +17,11 @@ import {
   InMemoryChargingStore,
 } from '@csp/charging-sessions';
 import {
-  ATTRIBUTION_POLICY_V1,
+  ATTRIBUTION_POLICY_V2,
+  type AttributionPolicy,
   createDiagnosisAttemptsHandler,
   createDiagnosisChargerEventsHandler,
+  createDiagnosisSignalsHandler,
   diagnose,
   diagnosisQueries,
   flushAll,
@@ -43,11 +45,12 @@ import type { ScenarioSpec } from './spec.ts';
 /**
  * The production topology, in memory: gateway mirror → ocpp-ingestion → charger-events.v1 →
  * charging-sessions, charger-health (uptime and power signals) and diagnostics; charging-sessions →
- * attempts.v1 → diagnostics; charger-health → signals.v1.
+ * attempts.v1 → diagnostics; charger-health → signals.v1 → diagnostics.
  * Every hop serialises to JSON and is validated against the published contract, exactly as over
- * Kafka. Used by tests, the CLI and the case study.
+ * Kafka. Used by tests, the CLI and the case study. `policy` picks the attribution policy, so the
+ * accuracy CLI can still measure v1 (the "before" of attribution/v2).
  */
-export const createOfflinePipeline = () => {
+export const createOfflinePipeline = (opts: { readonly policy?: AttributionPolicy } = {}) => {
   const contracts = createContractValidator();
   const ingestion = new InMemoryIngestionStore();
   const sessions = new InMemoryChargingStore(DEFAULT_POLICIES.success.version);
@@ -77,11 +80,12 @@ export const createOfflinePipeline = () => {
     contracts,
   });
   let signalsRelayed = 0;
-  const diagnosis = { uow: diagnostics, policy: ATTRIBUTION_POLICY_V1 };
+  const diagnosis = { uow: diagnostics, policy: opts.policy ?? ATTRIBUTION_POLICY_V2 };
   const evidenceToDiagnostics = createDiagnosisChargerEventsHandler({
     apply: diagnose(diagnosis),
     contracts,
   });
+  const signalsToDiagnostics = createDiagnosisSignalsHandler({ apply: diagnose(diagnosis), contracts });
   const attemptsToDiagnostics = createDiagnosisAttemptsHandler({ apply: diagnose(diagnosis), contracts });
 
   return {
@@ -104,14 +108,16 @@ export const createOfflinePipeline = () => {
         await toSessions(out);
         await toHealth(out);
         await toPower(out);
-        // signals.v1 has no consumer here yet; each summary is still checked against its contract.
-        for (const m of power.outbox.slice(signalsRelayed)) {
-          const checked = contracts.check('signals.v1', JSON.parse(JSON.stringify(m.value)));
-          if (!checked.ok)
-            throw new Error(`signals.v1 broke its contract: ${checked.error.errors.join('; ')}`);
-        }
-        signalsRelayed = power.outbox.length;
         await evidenceToDiagnostics(out);
+        // Each batch's summaries reach diagnostics before the attempts decided in it, as they do
+        // live when charger-health's relay keeps up: no attempt here waits for its verdict.
+        const signals = power.outbox
+          .slice(signalsRelayed)
+          .map((m) => ({ key: m.key, value: JSON.stringify(m.value) }));
+        signalsRelayed = power.outbox.length;
+        const relayedSignals = await signalsToDiagnostics(signals);
+        if (relayedSignals.invalid > 0)
+          throw new Error(`${relayedSignals.invalid} signals.v1 event(s) broke the contract`);
         const attempts = sessions.outbox
           .slice(attemptsRelayed)
           .filter((m) => m.topic === 'attempts.v1')
@@ -150,8 +156,8 @@ const DAY = 86_400_000;
  * Plays a scenario's whole fleet through the in-memory pipeline. Deterministic. The manifest is
  * returned to the caller and never given to the pipeline.
  */
-export const playOffline = async (spec: ScenarioSpec) => {
-  const pipeline = createOfflinePipeline();
+export const playOffline = async (spec: ScenarioSpec, opts: { readonly policy?: AttributionPolicy } = {}) => {
+  const pipeline = createOfflinePipeline(opts);
   let frames = 0;
   let intents = 0;
   const manifest: ManifestEntry[] = [];

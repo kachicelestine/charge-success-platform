@@ -1,11 +1,13 @@
-// Usage: node scenarios/src/cli/accuracy.ts [scenario=mixed-faults] [--seed=N]
+// Usage: node scenarios/src/cli/accuracy.ts [scenario=mixed-faults] [--seed=N] [--policy=attribution/v1]
 // Runs a scenario offline and grades the pipeline against the simulator's per-intent manifest and
 // the hidden fault labels: its attempts, then who it says failed. This CLI is the verifier: it may
 // read ground-truth/, and nothing it reads is ever given to the pipeline. Exits 1 if any attempt is
 // wrong, missing or extra, if a failed attempt has no diagnosis, if charger-health finds a draining
-// battery at a charger that has none, or, on mixed-faults, if attribution misses a target of design
-// doc 0002 §7. The targets were set for mixed-faults alone; other scenarios report them without
-// failing on them.
+// battery at a charger that has none, if a pattern answer names the wrong domain, or, on
+// mixed-faults, if attribution misses a target of design doc 0002 §7. The targets were set for
+// mixed-faults alone; other scenarios report them without failing on them. --policy runs an older
+// attribution policy, to measure the "before" of a change.
+import { ATTRIBUTION_POLICY_V1, ATTRIBUTION_POLICY_V2, type AttributionPolicy } from '@csp/diagnostics';
 import {
   ATTRIBUTION_TARGETS,
   checkAttempts,
@@ -17,9 +19,14 @@ import {
 import { planFleet, playOffline, SCENARIOS } from '../index.ts';
 
 const DAY = 86_400_000;
+const POLICIES: Readonly<Record<string, AttributionPolicy>> = {
+  [ATTRIBUTION_POLICY_V1.version]: ATTRIBUTION_POLICY_V1,
+  [ATTRIBUTION_POLICY_V2.version]: ATTRIBUTION_POLICY_V2,
+};
 const args = process.argv.slice(2);
 const seedFlag = args.find((a) => a.startsWith('--seed='));
-const [name = 'mixed-faults'] = args.filter((a) => a !== seedFlag);
+const policyFlag = args.find((a) => a.startsWith('--policy='));
+const [name = 'mixed-faults'] = args.filter((a) => a !== seedFlag && a !== policyFlag);
 const base = SCENARIOS[name];
 if (!base) {
   console.error(`Unknown scenario "${name}". Known: ${Object.keys(SCENARIOS).join(', ')}`);
@@ -30,9 +37,14 @@ if (seedArg !== undefined && !/^\d+$/.test(seedArg)) {
   console.error(`Invalid seed "${seedArg}". Use a whole number, e.g. --seed=42.`);
   process.exit(2);
 }
+const policy = POLICIES[policyFlag?.slice('--policy='.length) ?? ATTRIBUTION_POLICY_V2.version];
+if (!policy) {
+  console.error(`Unknown policy "${policyFlag}". Known: ${Object.keys(POLICIES).join(', ')}`);
+  process.exit(2);
+}
 const spec = { ...base, seed: seedArg === undefined ? base.seed : Number(seedArg) };
 const started = performance.now();
-const { pipeline, manifest } = await playOffline(spec);
+const { pipeline, manifest } = await playOffline(spec, { policy });
 const to = new Date(Date.parse(spec.start) + spec.days * DAY).toISOString();
 const observed = await pipeline.queries.charging.attempts({ from: spec.start, to, limit: 10_000_000 });
 const { accuracy: a, truth } = checkAttempts(manifest, observed);
@@ -74,7 +86,9 @@ const failures = await pipeline.queries.diagnosis.failures({ from: spec.start, t
 const g = gradeAttribution(truth, failures);
 const share = (x: number | null) => (x === null ? 'n/a' : `${(x * 100).toFixed(1)}%`);
 const answers = ['Vehicle', 'Charger', 'Power', 'Service', 'Unknown', 'Missing'] as const;
-console.log('\nWho failed: diagnostics graded against the hidden labels (rows: truth, columns: answer)');
+console.log(
+  `\nWho failed: diagnostics (${policy.version}) graded against the hidden labels (rows: truth, columns: answer)`,
+);
 console.log(
   `  ${'Truth'.padEnd(10)}${answers.map((x) => x.padStart(9)).join('')}${'Precision'.padStart(11)}${'Recall'.padStart(8)}`,
 );
@@ -94,6 +108,10 @@ row(
   `Power blamed on the charger (target at most ${share(ATTRIBUTION_TARGETS.powerAsCharger)}) `,
   share(g.powerAsCharger),
 );
+row(
+  'Inferred across sessions (confidence pattern): right ',
+  `${g.pattern.correct} of ${g.pattern.answered}${g.pattern.answered > g.pattern.correct ? ' (must be all)' : ''}`,
+);
 row('Diagnoses for attempts not expected to fail ', String(g.extra));
 row('Reclassified by a late fact (revision > 1) ', String(failures.filter((f) => f.revision > 1).length));
 console.log(
@@ -102,7 +120,7 @@ console.log(
 if (!targetsApply)
   console.log('  Reported, not enforced: the targets are set for mixed-faults (design doc 0002 §7).');
 console.log(
-  '  The simulator and attribution/v1 share an evidence vocabulary, so this checks consistency, not',
+  '  The simulator and the attribution policy share an evidence vocabulary, so this checks consistency, not',
 );
 console.log('  real-world accuracy; twins, where only Unknown is right, are the honest part of the test.');
 
@@ -141,6 +159,7 @@ process.exit(
   a.matched === a.expected &&
     a.unexpected === 0 &&
     g.missing === 0 &&
+    g.pattern.correct === g.pattern.answered &&
     pg.falsePatterns === 0 &&
     (g.meetsTargets || !targetsApply)
     ? 0

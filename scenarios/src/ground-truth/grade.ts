@@ -6,6 +6,8 @@ export type ObservedFailure = {
   readonly attemptId: string;
   readonly domain: FaultDomain | 'Unknown';
   readonly rule: string;
+  /** `pattern` when the answer was inferred across sessions rather than read off the attempt. */
+  readonly confidence: 'direct' | 'pattern' | 'none';
 };
 
 /**
@@ -49,6 +51,8 @@ export type AttributionGrade = {
   readonly powerAsCharger: number | null;
   /** True domain × answer. */
   readonly matrix: Readonly<Record<FaultDomain, Readonly<Record<Answer, number>>>>;
+  /** Answers inferred across sessions (confidence `pattern`), and how many named the true domain. */
+  readonly pattern: { readonly answered: number; readonly correct: number };
   readonly meetsTargets: boolean;
   /** Each missed target, in words. */
   readonly misses: readonly string[];
@@ -90,10 +94,16 @@ export const gradeAttribution = (
   let rightAnswer = 0;
   let missing = 0;
   let unknown = 0;
+  const pattern = { answered: 0, correct: 0 };
   for (const t of truth) {
     if (t.attemptId !== null) expectedIds.add(t.attemptId);
-    const got: Answer = (t.attemptId === null ? undefined : byId.get(t.attemptId))?.domain ?? 'Missing';
+    const observed = t.attemptId === null ? undefined : byId.get(t.attemptId);
+    const got: Answer = observed?.domain ?? 'Missing';
     matrix[t.domain][got]++;
+    if (observed?.confidence === 'pattern') {
+      pattern.answered++;
+      if (got === t.domain) pattern.correct++;
+    }
     if (got === 'Missing') missing++;
     if (got === 'Unknown') unknown++;
     if (got === t.answer) rightAnswer++;
@@ -140,6 +150,7 @@ export const gradeAttribution = (
     unknownShare,
     powerAsCharger,
     matrix,
+    pattern,
     meetsTargets: misses.length === 0,
     misses,
   };

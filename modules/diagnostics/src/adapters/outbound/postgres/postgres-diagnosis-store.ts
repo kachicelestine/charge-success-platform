@@ -2,6 +2,7 @@ import { appendOutbox, type Database, type Sql } from '@csp/platform';
 import { type ChargerId, err, ok, type Result } from '@csp/shared-kernel';
 import type {
   DiagnosisReadModel,
+  FailureCount,
   FailureFilter,
   FailureView,
 } from '../../../application/ports/diagnosis-read-model.ts';
@@ -184,6 +185,17 @@ export class PostgresDiagnosisStore implements DiagnosisUnitOfWork, DiagnosisRea
       'SELECT charger_id FROM diagnostics.station_diagnosis ORDER BY charger_id COLLATE "C"',
     );
     return rows.map((r) => r.charger_id);
+  }
+
+  async counts(f: Omit<FailureFilter, 'limit' | 'domain'>): Promise<readonly FailureCount[]> {
+    const { rows } = await this.db.query<FailureCount>(
+      `SELECT domain, rule, count(*) AS count FROM diagnostics.failures
+       WHERE started_at >= $1::timestamptz AND started_at < $2::timestamptz
+         AND ($3::text IS NULL OR charger_id = $3)
+       GROUP BY domain, rule ORDER BY domain COLLATE "C", rule COLLATE "C"`,
+      [f.from, f.to, f.chargerId ?? null],
+    );
+    return rows;
   }
 
   async failures(f: FailureFilter): Promise<readonly FailureView[]> {

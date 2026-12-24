@@ -31,6 +31,7 @@ export {
   type DiagnosisQueries,
   type DomainCounts,
   diagnosisQueries,
+  summariseCounts,
   summariseFailures,
 } from './application/queries/attribution-summary.ts';
 export type {

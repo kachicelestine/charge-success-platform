@@ -4,6 +4,7 @@ import { InMemoryDiagnosisStore } from '../../src/adapters/outbound/in-memory-di
 import { diagnose, flushAll } from '../../src/application/commands/diagnose.ts';
 import type { DiagnosisReadModel } from '../../src/application/ports/diagnosis-read-model.ts';
 import type { DiagnosisUnitOfWork } from '../../src/application/ports/diagnosis-store.ts';
+import { summariseCounts, summariseFailures } from '../../src/application/queries/attribution-summary.ts';
 import { ATTRIBUTION_POLICY_V1, ATTRIBUTION_POLICY_V2 } from '../../src/domain/attribution-policy.ts';
 import {
   applyInput,
@@ -236,6 +237,11 @@ export const diagnosisStoreContract = (name: string, harness: () => DiagnosisSto
           await oracle.failures({ ...r, domain: 'Charger', limit: 50 }),
         );
         expect(await h.store.failures({ ...r, limit: 2 })).toEqual(await oracle.failures({ ...r, limit: 2 }));
+        // The report is counted in the store, never by loading the rows; it must say what the rows say.
+        expect(await h.store.counts(r)).toEqual(await oracle.counts(r));
+        expect(summariseCounts(await h.store.counts(r))).toEqual(
+          summariseFailures(await h.store.failures({ ...r, limit: 50 })),
+        );
         // [from, to): an attempt that starts exactly at `to` is outside.
         const to = new Date(T0 + 20 * MIN).toISOString();
         expect(await h.store.failures({ ...r, to, limit: 50 })).toEqual(

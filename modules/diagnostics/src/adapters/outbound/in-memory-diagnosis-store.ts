@@ -1,6 +1,7 @@
 import { type ChargerId, err, ok, type Result } from '@csp/shared-kernel';
 import type {
   DiagnosisReadModel,
+  FailureCount,
   FailureFilter,
   FailureView,
 } from '../../application/ports/diagnosis-read-model.ts';
@@ -18,7 +19,7 @@ import {
 } from './contract-mapper.ts';
 
 /** Compared as instants, so "…00Z" and "…00.000Z" bounds behave the same. */
-const inRange = (t: string, f: FailureFilter) => {
+const inRange = (t: string, f: { readonly from: string; readonly to: string }) => {
   const ms = Date.parse(t);
   return ms >= Date.parse(f.from) && ms < Date.parse(f.to);
 };
@@ -79,6 +80,16 @@ export class InMemoryDiagnosisStore implements DiagnosisUnitOfWork, DiagnosisRea
 
   async stations(): Promise<readonly ChargerId[]> {
     return [...this.diagnoses.keys()].sort(byCode);
+  }
+
+  async counts(f: Omit<FailureFilter, 'limit' | 'domain'>): Promise<readonly FailureCount[]> {
+    const by = new Map<string, FailureCount>();
+    for (const v of this.views.values()) {
+      if (!inRange(v.startedAt, f) || (f.chargerId !== undefined && v.chargerId !== f.chargerId)) continue;
+      const k = `${v.domain}|${v.rule}`;
+      by.set(k, { domain: v.domain, rule: v.rule, count: (by.get(k)?.count ?? 0) + 1 });
+    }
+    return [...by.values()].sort((a, b) => byCode(a.domain, b.domain) || byCode(a.rule, b.rule));
   }
 
   async failures(f: FailureFilter): Promise<readonly FailureView[]> {

@@ -27,6 +27,15 @@ export type FailureFilter = {
   readonly limit: number;
 };
 
+/** How many failures one rule answered with one domain: the attribution report, counted in the store. */
+export type FailureCount = {
+  readonly domain: FailureView['domain'];
+  readonly rule: string;
+  readonly count: number;
+};
+
 export interface DiagnosisReadModel {
   failures(filter: FailureFilter): Promise<readonly FailureView[]>;
+  /** The latest revision of each failure in the range, counted by domain and rule; no rows are loaded. */
+  counts(range: Omit<FailureFilter, 'limit' | 'domain'>): Promise<readonly FailureCount[]>;
 }

@@ -11,8 +11,8 @@ import { type ChargerId, Duration, type Instant } from '@csp/shared-kernel';
  *
  * Invariants:
  *  - Each charger event is applied at most once (`lastSeq`).
- *  - Every transaction end gets exactly one session summary, with a verdict: even one whose start
- *    or readings this station never saw (`Unknown`). Diagnostics waits for it (power spec §5).
+ *  - Every transaction end gets exactly one session summary, with a verdict: even one this station
+ *    saw only at its end (`Unknown`). Diagnostics waits for it (power spec §5).
  *  - The reference only grows: it is the most this station has offered.
  *  - A verdict reads only the station's own past: the session and the chain of back-to-back
  *    sessions that ended before it. It never changes once published.
@@ -279,13 +279,12 @@ export const applyPowerObservation = (
             }
           : null;
       // A session joins the chain if it started within the gap after the last one ended. One with
-      // no reading can't be judged, and breaks the chain: nothing says the offer kept falling.
+      // no reading can't be judged, and breaks the chain: nothing says the offer kept falling. So
+      // does one this station never saw: a session ran, at an offer nobody knows.
       const last = s.chain[s.chain.length - 1];
       const chain =
         link === null
-          ? session
-            ? []
-            : s.chain
+          ? []
           : last !== undefined && link.startedAt <= last.endedAt + p.chainGapMs
             ? [...s.chain, link].slice(-p.maxChain)
             : [link];

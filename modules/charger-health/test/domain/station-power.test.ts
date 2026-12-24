@@ -238,8 +238,9 @@ describe('StationPower: what it cannot judge', () => {
       chain: 0,
       evidence: [events[3]?.session.sourceSeq],
     });
-    // It said nothing about the offer, so the chain before it still holds.
-    expect(events[4]?.session.supply).toBe('Exhausted');
+    // A session ran between them at an offer nobody saw, so the fall can't run through it: the
+    // next session starts a new chain, and a lone 0 W session is Limited, never Exhausted.
+    expect(events[4]?.session).toMatchObject({ supply: 'Limited', chain: 1 });
   });
 
   it('a reading with no transaction joins its EVSE’s only open transaction, and no other', () => {

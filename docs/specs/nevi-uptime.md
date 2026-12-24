@@ -66,10 +66,18 @@ Charger data can evidence two of the six permitted categories (design doc 0002 �
 | Vehicle fault | a failure case answered **Vehicle** on `direct` evidence | |
 
 **Outage segment** (charger-health). A maximal interval in which one port is in one outage state,
-`Down` or `Offline`, with the seq and instant that opened and closed it, the state the port went to
-next, and whether the whole station caused it (the connection dropped, or EVSE 0 reported
-`Faulted` or `Unavailable`). Segments are written in the same transaction as the time accruals, on
-the same clock, so a port's segments add up to its `down + offline` time exactly (property test).
+`Down` or `Offline`, with the seq and instant that opened and closed it, the state the port came
+from and the state it went to next, and whether the whole station caused it (the connection dropped,
+or EVSE 0 reported `Faulted` or `Unavailable`). Segments are written in the same transaction as the
+time accruals, on the same clock, so a port's segments add up to its `down + offline` time exactly
+(property test).
+
+Two releases can share the database for a while: a rolling deploy, or a rollback and roll forward.
+A release older than segments saves the aggregate without them. So each write records, per charger,
+the aggregate seq its segments reach (`health.outage_segment_marks`). When the aggregate has moved
+past that mark, the charger's open segments are dropped before new ones are written: their end was
+never seen, and closing them later would stretch them across time the port may have been up. The
+outage under way then stays counted with no segment to explain it, the conservative way.
 
 **Which failure cases are about a segment.** Same charger; the same port, or any port when the
 segment is station-wide; and the segment started between the attempt's start and its decision,
@@ -81,8 +89,9 @@ connection, which no failure case holds (ADR 0023).
 1. at least one failure case is about it;
 2. every case about it is `direct` and in the same excludable domain (Power → utility interruption,
    Vehicle → vehicle fault);
-3. it ended, and the port went from it straight to `Up`: that is what shows the port would otherwise
-   have worked.
+3. it ended; the port came to it from a state other than `Down` or `Offline`, and went from it
+   straight to `Up`. The segment is then the whole outage, and the port coming back by itself is what
+   shows it would otherwise have worked.
 
 Otherwise it stays counted, with one reason:
 
@@ -92,17 +101,21 @@ Otherwise it stays counted, with one reason:
 | `NotPowerOrVehicle` | The cases about it name another side, Unknown, or name Power or Vehicle only by `pattern`. |
 | `ConflictingAnswers` | Some cases evidence a category and others don't, or two cases evidence different categories. |
 | `StillOpen` | It hadn't ended when the data stops. |
-| `NotFollowedByUp` | The port went from it to another outage state. A power cut that leaves the charger faulted is two segments, and neither is excluded. |
+| `NotFollowedByUp` | The port went from it to another outage state. |
+| `AfterAnotherOutage` | The port came to it from another outage state: it continues an outage that its cases don't explain from the start. A power cut that leaves the charger faulted after it reboots is two segments, an `Offline` one that is `NotFollowedByUp` and a `Down` one that is `AfterAnotherOutage`, so neither is excluded. |
 
 An exclusion covers the part of its segment inside the report's window. Its record carries the
 category, the minutes, the segment's state, station-wide flag and opening and closing seqs, and every
 failure case behind it: attempt, rule, MREC code, attribution policy version, revision and evidence
 (charger-event seqs). The pack is pure and computed when a report is asked for: a reclassification in
-diagnostics changes the next report, and nothing is stored.
+diagnostics changes the next report, and nothing is stored. Each port's time and the segments are read
+from one snapshot (one read-only, repeatable-read transaction), so a segment that closed between two
+reads can't pair with port time from before it closed.
 
 **Invariants (property tests).** A port's excluded time never exceeds its outage time; exclusions on a
-port never overlap; every exclusion names at least one `direct` case of its category; every segment
-in the window is either excluded or counted with a reason; the result doesn't depend on input order.
+port never overlap; every exclusion names at least one `direct` case of its category; every excluded
+segment came from no other outage state and went straight back to `Up`; every segment in the window
+is either excluded or counted with a reason; the result doesn't depend on input order.
 
 ## 5. Worked example
 
@@ -150,6 +163,13 @@ of the side its category names.
   that category is exercised by unit tests only.
 - **A fault right after an attempt is decided stays counted.** Matching is by time, so a port that goes
   down seconds after a failed attempt was decided has no case about it.
+- **A report is only as current as diagnostics.** It joins the failure cases decided so far. While
+  diagnostics is behind, or before a reclassification, a report can count an outage that a later one
+  excludes. A filing should be drawn after the period has closed and the pipeline has caught up.
+- **The work grows with the range.** A report loads every segment and failure case in its range, then
+  matches each segment against its own charger's cases. The API is read-only and bound to 127.0.0.1;
+  it refuses a range over 400 days or one with one million or more failed attempts. A hosted API needs
+  a cap on segments as well.
 - **"Up" is reported, not proven.** A port that reports `Available` but fails every attempt counts as
   up. That is deliberate: it is the operator's number. The gap to FTCSR is the product's point.
   Detecting it per port (status-truth) is later work.

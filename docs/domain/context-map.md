@@ -39,7 +39,7 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | charger-health → diagnostics | Customer/Supplier | `signals.v1` | implemented: one supply verdict per transaction end (`docs/specs/power-signals.md`, ADR 0021); attribution/v2 waits for the verdict on a failed attempt's transaction and reads it (ADR 0022) |
 | charger-health → compliance | Customer/Supplier | `uptime.v1` | planned (M2) |
 | charger-health → compliance | Conformist | status time, through `statusTimeQueries` (public API, in process) | implemented: `uk-pcpr-2023-reg7@v1` and `eu-afir-art20-data@v1` (`docs/specs/uk-reliability.md`, `docs/specs/eu-afir-data.md`) |
-| charger-health → compliance | Conformist | port time and outage segments, through `healthQueries.byPort` and `healthQueries.outages` (public API, in process) | implemented: `us-nevi-680.116@v1` (`docs/specs/nevi-uptime.md`, ADR 0023) |
+| charger-health → compliance | Conformist | port time and outage segments, through `healthQueries.portTimeAndOutages`, one snapshot (public API, in process) | implemented: `us-nevi-680.116@v1` (`docs/specs/nevi-uptime.md`, ADR 0023) |
 | diagnostics → compliance | Conformist | failure cases, through `diagnosisQueries.failures` (public API, in process) | implemented: the evidence behind each NEVI exclusion (ADR 0023) |
 | open-data-ingestion → compliance | Conformist | data quality and what each poll did, through `summariseDataQuality` (public API, in process; wired by `apps/open-data-report`) | implemented: `unobserved-cause@v1` and the anonymised open-data report (`docs/specs/open-data-quality.md`) |
 | other upstream contexts → compliance | Conformist | the topics above, as they are | planned (M2) |

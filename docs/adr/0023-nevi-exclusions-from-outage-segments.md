@@ -27,25 +27,27 @@ counted. Four questions were left:
 
 1. **Outage segments, a charger-health read model.** A segment is a maximal interval in which one
    port is in one outage state, `Down` or `Offline`, with the seq and instant that opened and closed
-   it, the state the port went to next, and whether the whole station caused it (the connection
-   dropped, or EVSE 0 reported `Faulted` or `Unavailable`). `StationHealth` already derives every port
-   state change; its `PortStateChanged` event now carries the seq and the station-wide flag, and the
-   health store writes segments in the same transaction as the aggregate and the daily accruals. The
-   segments are on the same clock as the accruals, so a segment's milliseconds are exactly the
-   outage time the uptime figure counted for it.
+   it, the states the port came from and went to next, and whether the whole station caused it (the
+   connection dropped, or EVSE 0 reported `Faulted` or `Unavailable`). `StationHealth` already
+   derives every port state change; its `PortStateChanged` event now carries the seq and the
+   station-wide flag, and the health store writes segments in the same transaction as the aggregate
+   and the daily accruals. The segments are on the same clock as the accruals, so a segment's
+   milliseconds are exactly the outage time the uptime figure counted for it.
 2. **Matched by place and time.** A failure case is about a segment when it is at the same charger,
    on the same port or the segment is station-wide, and the segment started between the attempt's
    start and its decision, inclusive. A segment is excluded only when every case about it is `direct`
    and in the same excludable domain: Power gives `UtilityInterruption`, Vehicle gives
    `VehicleFault`. Any other case about it (Charger, Service, Unknown, a `pattern` answer, or the other
    excludable domain) is conflicting evidence, and the segment stays counted.
-3. **The port came back by itself.** A segment is excluded only when the port went straight from it
-   to `Up`. A power cut that leaves the charger faulted after it reboots is two segments; the first
-   isn't followed by `Up`, so neither is excluded, because nothing shows the port would have worked
-   once the power returned. An outage still open at the end of the data is never excluded.
+3. **The port came back by itself.** A segment is excluded only when it is the whole outage: the port
+   came to it from no other outage state and went straight from it to `Up`. A power cut that leaves
+   the charger faulted after it reboots is two segments; the first isn't followed by `Up` and the
+   second follows another outage, so neither is excluded, because nothing shows the port would have
+   worked once the power returned. An outage still open at the end of the data is never excluded.
 4. **Computed at query time, in compliance.** The pack `us-nevi-680.116@v1` is a pure function of the
    window, each port's time, the segments and the failure cases. Compliance reads charger-health and
    diagnostics through their public queries as a Conformist, with mirror types, and stores nothing.
+   Port time and segments come from one snapshot, so the two always agree.
    A reclassification in diagnostics changes the report the next time it is asked for, which is what
    an evidence-backed exclusion should do. The `OutageRecord` aggregate planned for compliance isn't
    needed: compliance decides nothing over time, so there is no state to guard.
@@ -60,8 +62,18 @@ counted. Four questions were left:
   attempt, is a later step.
 - Matching by time can only explain a segment that starts during an attempt. A fault that takes a
   port down a few seconds after the attempt was decided stays counted.
-- One more charger-health table (`health.outage_segments`, migration 0006) and query. Rows are never
-  updated except to close a segment.
+- Two more charger-health tables (`health.outage_segments` and `health.outage_segment_marks`,
+  migration 0006) and a query. Rows are never updated except to close a segment.
+- Two releases can share the database during a rolling deploy or a rollback, and an older one saves
+  the aggregate without segments. Each write records the aggregate seq its segments reach, per
+  charger; when the aggregate has moved past that mark, the charger's open segments are dropped
+  before new ones are written, so a stale one can neither block the next nor be closed across up time.
+  The outage under way at that moment stays counted, the conservative way.
+- A report is only as current as diagnostics: it joins the failure cases decided so far, so one asked
+  for while diagnostics is behind can count an outage that a later report excludes.
+- A report loads its range's segments and failure cases into memory and matches each segment against
+  its own charger's cases. The read-only, local API bounds that with its 400-day range guard and its
+  refusal of one million or more failed attempts; a hosted API needs a segment cap as well.
 - No backfill: segments exist from migration 0006 on. Outage time before it, and an outage already
   under way when it runs, stays counted in µ with no segment to explain it, so a report over that
   time has no exclusions. That errs the conservative way.

@@ -253,23 +253,48 @@ describe('checkAttempts: grading the pipeline against the manifest', () => {
     expect(accuracy).toMatchObject({ matched: 0, wrong: 1 });
   });
 
-  it('expects a new driver soon after a failure at the same station as a retry, as first-attempt/v1 counts it', () => {
-    const { accuracy } = checkAttempts(
-      [
-        entry({ behavior: 'overheat', from: T('08:00'), to: T('08:03') }),
-        // Another driver, 10 minutes after the failure ended, on the other EVSE: a retry by the spec.
-        entry({ behavior: 'authTimeout', evseId: 2, from: T('08:13'), to: T('08:15') }),
-        // Eleven minutes after that failure: a first attempt again.
-        entry({ behavior: 'success', from: T('08:26'), to: T('08:34') }),
-      ],
-      [
-        attempt({ startedAt: T('08:00'), failureReason: 'ConnectorFaulted' }),
-        attempt({ startedAt: T('08:13'), evseId: 2, failureReason: 'AuthorizationTimeout', first: false }),
-        attempt({ startedAt: T('08:26'), status: 'Succeeded', first: false }),
-      ],
-    );
-    expect(accuracy).toMatchObject({ expected: 3, matched: 2, retryBias: 1, wrong: 1 });
-    expect(accuracy.mismatches.map((m) => [m.behavior, m.expected?.first])).toEqual([['success', true]]);
+  describe('the first-attempt flag of a new driver after a failure at the same station', () => {
+    // A failed attempt is decided somewhere inside its behaviour; first-attempt/v1 counts any
+    // attempt within 10 minutes of that decision as a retry, whoever makes it (metric spec §5).
+    const after = (prior: ManifestEntry, from: string, first: boolean) =>
+      checkAttempts(
+        [
+          prior,
+          entry({ behavior: 'authTimeout', evseId: 2, from, to: from.replace(':00.000Z', ':59.000Z') }),
+        ],
+        [
+          ...(prior.behavior === 'retryAfterRejection'
+            ? [
+                attempt({ startedAt: prior.from, failureReason: 'AuthorizationRejected' }),
+                attempt({ startedAt: T('08:02'), status: 'Succeeded', first: false }),
+              ]
+            : [attempt({ startedAt: prior.from, failureReason: 'ConnectorFaulted' })]),
+          attempt({ startedAt: from, evseId: 2, failureReason: 'AuthorizationTimeout', first }),
+        ],
+      ).accuracy;
+    const overheat = entry({ behavior: 'overheat', from: T('08:00'), to: T('08:03') });
+
+    it("is a retry when even the failing behaviour's start is within the window", () => {
+      expect(after(overheat, T('08:10'), false)).toMatchObject({ wrong: 0, retryBias: 1, retryUnsure: 0 });
+      expect(after(overheat, T('08:10'), true)).toMatchObject({ wrong: 1 });
+    });
+
+    it("is a first attempt when even the failing behaviour's end is outside it", () => {
+      expect(after(overheat, T('08:14'), true)).toMatchObject({ wrong: 0, retryBias: 0, retryUnsure: 0 });
+      expect(after(overheat, T('08:14'), false)).toMatchObject({ wrong: 1 });
+    });
+
+    it("accepts either flag when the window's edge falls inside the failing behaviour", () => {
+      for (const first of [true, false])
+        expect(after(overheat, T('08:12'), first)).toMatchObject({ wrong: 0, retryUnsure: 1 });
+    });
+
+    it("never dates the decision by the behaviour's end: a rejection followed by a long charge", () => {
+      // The refusal was decided at 08:00; the behaviour ran on to 08:12 with the driver's own retry.
+      // A new driver at 08:14 is 2 minutes after its end but 14 after the decision: first fits.
+      const rejected = entry({ behavior: 'retryAfterRejection', from: T('08:00'), to: T('08:12') });
+      expect(after(rejected, T('08:14'), true)).toMatchObject({ wrong: 0, retryUnsure: 1 });
+    });
   });
 
   it('pairs a retry after a rejection in time order: refused first, then a later success', () => {

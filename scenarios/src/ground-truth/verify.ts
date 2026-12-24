@@ -48,6 +48,11 @@ export type AttemptAccuracy = {
    * window after someone else's failure at the same station (first-attempt/v1's known bias, §5).
    */
   readonly retryBias: number;
+  /**
+   * Of those matched, new drivers whose flag could rightly go either way: the window's edge falls
+   * inside the previous failing behaviour, where its decision lies, so either flag is accepted.
+   */
+  readonly retryUnsure: number;
   /** Observed in the span, in order, but with another status, reason or flag. */
   readonly wrong: number;
   /** Expected, but the pipeline counted no attempt for it. */
@@ -67,11 +72,15 @@ const same = (e: ExpectedAttempt, o: ObservedAttempt) =>
  * it is on the same charger and starts inside the behaviour's span, on the same EVSE or on EVSE 0:
  * a card refused before any plug-in never binds to a connector, so it is counted for the station.
  * A charger plays one behaviour at a time, so spans on one charger never overlap. Attempts and
- * expectations pair up in time order. Every behaviour is a new driver, but first-attempt/v1 is
- * station-wide: one that begins within `retryWindowMs` after a failing behaviour on the same charger
- * ended is expected as a retry, as the metric spec says (§5), and counted in `retryBias`. A
- * behaviour's end is just after its decision, so the window is checked from the end: an attempt that
- * waited out the window by seconds is the one case this can misjudge. Pure and deterministic.
+ * expectations pair up in time order.
+ *
+ * Every behaviour is a new driver, but first-attempt/v1 is station-wide: an attempt that starts
+ * within `retryWindowMs` after a failed attempt at the same station was decided is a retry (metric
+ * spec §5). The simulator doesn't know when the pipeline decides, only that a failed attempt is
+ * decided inside its behaviour's span, and that a behaviour's first attempt starts at its `from`.
+ * So against the last failing behaviour on the charger, a new driver is expected as a retry if even
+ * that behaviour's start is within the window, as a first attempt if even its end is outside it,
+ * and either way otherwise (`retryUnsure`). Pure and deterministic.
  */
 export const checkAttempts = (
   manifest: readonly ManifestEntry[],
@@ -91,9 +100,10 @@ export const checkAttempts = (
   let expectedCount = 0;
   let matched = 0;
   let retryBias = 0;
+  let retryUnsure = 0;
   let wrong = 0;
-  /** When the last behaviour with a failed attempt ended, per charger. */
-  const lastFailure = new Map<string, number>();
+  /** When the last behaviour with a failed attempt began and ended, per charger. */
+  const lastFailure = new Map<string, { readonly from: number; readonly to: number }>();
   let missing = 0;
   let unexpected = 0;
 
@@ -101,12 +111,20 @@ export const checkAttempts = (
     (a, b) => a.from.localeCompare(b.from) || a.chargerId.localeCompare(b.chargerId) || a.evseId - b.evseId,
   );
   for (const m of entries) {
-    const failedBefore = lastFailure.get(m.chargerId);
-    const biased = failedBefore !== undefined && Date.parse(m.from) - failedBefore <= retryWindowMs;
+    const start = Date.parse(m.from);
+    const prior = lastFailure.get(m.chargerId);
+    const window: 'first' | 'retry' | 'unsure' =
+      prior === undefined || start - prior.to > retryWindowMs
+        ? 'first'
+        : start - prior.from <= retryWindowMs
+          ? 'retry'
+          : 'unsure';
+    const newDriver = EXPECTED[m.behavior][0]?.first === true;
     const expected = EXPECTED[m.behavior].map((e, i) =>
-      biased && i === 0 && e.first ? { ...e, first: false } : e,
+      i === 0 && newDriver && window === 'retry' ? { ...e, first: false } : e,
     );
-    if (expected.some((e) => e.status === 'Failed')) lastFailure.set(m.chargerId, Date.parse(m.to));
+    if (expected.some((e) => e.status === 'Failed'))
+      lastFailure.set(m.chargerId, { from: start, to: Date.parse(m.to) });
     const inSpan = [
       ...(byPort.get(`${m.chargerId}#${m.evseId}`) ?? []),
       ...(byPort.get(`${m.chargerId}#0`) ?? []),
@@ -131,10 +149,12 @@ export const checkAttempts = (
     expected.forEach((e, i) => {
       const o = inSpan[i] ?? null;
       if (o) used.add(o.attemptId);
-      if (o && same(e, o)) {
+      const eitherFlag = i === 0 && newDriver && window === 'unsure';
+      if (o && (same(e, o) || (eitherFlag && e.status === o.status && e.reason === o.failureReason))) {
         matched++;
         tally.matched++;
-        if (biased && i === 0 && EXPECTED[m.behavior][0]?.first) retryBias++;
+        if (i === 0 && newDriver && window !== 'first' && !o.first) retryBias++;
+        if (eitherFlag) retryUnsure++;
       } else if (o) {
         wrong++;
         note(e, o);
@@ -171,6 +191,7 @@ export const checkAttempts = (
       observed: observed.length,
       matched,
       retryBias,
+      retryUnsure,
       wrong,
       missing,
       unexpected,

@@ -49,6 +49,7 @@ row('Behaviours played ', String(a.behaviors));
 row('Attempts expected / counted by the pipeline ', `${a.expected} / ${a.observed}`);
 row('Matched: status, failure reason, first flag ', `${a.matched} (${pct(a.matched, a.expected)})`);
 if (a.retryBias > 0) row('... new drivers counted as retries (spec §5 bias) ', String(a.retryBias));
+if (a.retryUnsure > 0) row('... new drivers either flag fits (window edge) ', String(a.retryUnsure));
 row('Wrong / missing / unexpected ', `${a.wrong} / ${a.missing} / ${a.unexpected}`);
 for (const m of a.mismatches.slice(0, 5))
   console.log(

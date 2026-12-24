@@ -103,4 +103,27 @@ export const HEALTH_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX session_power_ended ON health.session_power (ended_at);`,
   },
   { id: '0005_outbox', sql: outboxTableSql(HEALTH_SCHEMA) },
+  {
+    // ADR 0023. A row is written once when a port enters Down or Offline and updated once when it
+    // leaves; at most one row per port is open (ended_seq null).
+    id: '0006_outage_segments',
+    sql: `
+      CREATE TABLE health.outage_segments (
+        charger_id   text        NOT NULL,
+        evse_id      integer     NOT NULL,
+        started_seq  bigint      NOT NULL,
+        started_at   timestamptz NOT NULL,
+        state        text        NOT NULL CHECK (state IN ('Down', 'Offline')),
+        station_wide boolean     NOT NULL,
+        ended_seq    bigint,
+        ended_at     timestamptz,
+        next_state   text        CHECK (next_state IN ('Up', 'Down', 'Offline', 'Unknown')),
+        PRIMARY KEY (charger_id, evse_id, started_seq),
+        CHECK ((ended_seq IS NULL) = (ended_at IS NULL) AND (ended_seq IS NULL) = (next_state IS NULL)),
+        CHECK (ended_at IS NULL OR ended_at >= started_at)
+      );
+      CREATE UNIQUE INDEX outage_segments_one_open ON health.outage_segments (charger_id, evse_id)
+        WHERE ended_seq IS NULL;
+      CREATE INDEX outage_segments_started ON health.outage_segments (started_at);`,
+  },
 ];

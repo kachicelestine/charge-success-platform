@@ -39,6 +39,10 @@ export type HealthEvent = {
   readonly from: PortState;
   readonly to: PortState;
   readonly at: Instant;
+  /** The charger event that changed it: the reference an evidence trail carries. */
+  readonly seq: number;
+  /** The whole station put the port in this state: the connection dropped, or EVSE 0 is down. */
+  readonly stationWide: boolean;
 };
 
 export const emptyStationHealth = (chargerId: ChargerId): StationHealth => ({
@@ -135,7 +139,15 @@ export const applyHealthObservation = (state: StationHealth, obs: HealthObservat
   ports = ports.map((p) => {
     const next = derive({ online, stationDown }, p.reported);
     if (next !== p.state)
-      events.push({ type: 'PortStateChanged', evseId: p.evseId, from: p.state, to: next, at: now });
+      events.push({
+        type: 'PortStateChanged',
+        evseId: p.evseId,
+        from: p.state,
+        to: next,
+        at: now,
+        seq: obs.seq,
+        stationWide: next === 'Offline' || (next === 'Down' && stationDown),
+      });
     return { ...p, state: next };
   });
   return {

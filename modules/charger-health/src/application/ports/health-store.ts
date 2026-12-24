@@ -6,7 +6,8 @@ export type ConcurrencyConflict = { readonly kind: 'ConcurrencyConflict'; readon
 export interface HealthTransaction {
   loadHealth(chargerId: ChargerId): Promise<StationHealth | null>;
   saveHealth(state: StationHealth, expectedVersion: number): Promise<Result<void, ConcurrencyConflict>>;
-  /** Adds accrued time to the per-port daily read model and records current port states. */
+  /** Adds accrued time to the per-port daily read model, records current port states, and opens and
+   * closes outage segments from the port state changes. */
   project(
     chargerId: ChargerId,
     accruals: readonly Accrual[],

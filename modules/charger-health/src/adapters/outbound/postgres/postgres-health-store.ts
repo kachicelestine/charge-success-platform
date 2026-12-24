@@ -3,6 +3,8 @@ import { type ChargerId, err, Instant, ok, type Result } from '@csp/shared-kerne
 import type {
   DayRange,
   HealthReadModel,
+  InstantRange,
+  OutageSegmentView,
   PortStateView,
 } from '../../../application/ports/health-read-model.ts';
 import type {
@@ -10,6 +12,7 @@ import type {
   HealthTransaction,
   HealthUnitOfWork,
 } from '../../../application/ports/health-store.ts';
+import { segmentChanges } from '../../../domain/outage-segment.ts';
 import type { Accrual, StationHealth } from '../../../domain/station-health.ts';
 import { addTime, type PortTime } from '../../../domain/uptime.ts';
 
@@ -60,7 +63,7 @@ const transaction = (sql: Sql): HealthTransaction => ({
       : err({ kind: 'ConcurrencyConflict', chargerId: health.chargerId });
   },
 
-  async project(chargerId: ChargerId, accruals: readonly Accrual[], _events, state) {
+  async project(chargerId: ChargerId, accruals: readonly Accrual[], events, state) {
     // Pre-aggregate per (port, day): one upsert statement cannot touch the same row twice.
     const merged = new Map<string, Accrual>();
     for (const a of accruals) {
@@ -106,6 +109,29 @@ const transaction = (sql: Sql): HealthTransaction => ({
         ],
       );
     }
+    // In order: a change of one port closes its open segment before it opens the next. Outages are
+    // rare next to accruals, so one statement per change is cheap.
+    for (const c of segmentChanges(events)) {
+      if (c.kind === 'Close')
+        await sql.query(
+          `UPDATE health.outage_segments SET ended_seq = $3, ended_at = $4, next_state = $5
+           WHERE charger_id = $1 AND evse_id = $2 AND ended_seq IS NULL`,
+          [chargerId, c.evseId, c.endedSeq, Instant.toIso(c.endedAt), c.next],
+        );
+      else
+        await sql.query(
+          `INSERT INTO health.outage_segments (charger_id, evse_id, started_seq, started_at, state, station_wide)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            chargerId,
+            c.segment.evseId,
+            c.segment.startedSeq,
+            Instant.toIso(c.segment.startedAt),
+            c.segment.state,
+            c.segment.stationWide,
+          ],
+        );
+    }
   },
 });
 
@@ -146,6 +172,28 @@ export class PostgresHealthStore implements HealthUnitOfWork, HealthReadModel {
       [r.fromDay, r.toDay, r.chargerId ?? null],
     );
     return rows.map((row) => ({ day: row.day, time: toTime(row) }));
+  }
+
+  async portTimeByPort(r: DayRange) {
+    const { rows } = await this.db.query<PortTime & { chargerId: string; evseId: number }>(
+      `SELECT charger_id AS "chargerId", evse_id AS "evseId", ${SUMS} FROM health.port_daily WHERE ${WHERE_DAYS}
+       GROUP BY charger_id, evse_id ORDER BY charger_id COLLATE "C", evse_id`,
+      [r.fromDay, r.toDay, r.chargerId ?? null],
+    );
+    return rows.map((row) => ({ chargerId: row.chargerId, evseId: row.evseId, time: toTime(row) }));
+  }
+
+  async outageSegments(r: InstantRange): Promise<readonly OutageSegmentView[]> {
+    const { rows } = await this.db.query<OutageSegmentView>(
+      `SELECT charger_id AS "chargerId", evse_id AS "evseId", state, station_wide AS "stationWide",
+              started_at AS "startedAt", started_seq AS "startedSeq",
+              ended_at AS "endedAt", ended_seq AS "endedSeq", next_state AS "next"
+       FROM health.outage_segments
+       WHERE started_at < $2::timestamptz AND (ended_at IS NULL OR ended_at > $1::timestamptz) AND ($3::text IS NULL OR charger_id = $3)
+       ORDER BY charger_id COLLATE "C", evse_id, started_seq`,
+      [r.from, r.to, r.chargerId ?? null],
+    );
+    return rows;
   }
 
   async portStates(chargerId?: string): Promise<readonly PortStateView[]> {

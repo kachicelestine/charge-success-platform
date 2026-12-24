@@ -23,7 +23,13 @@ export {
   type ApplyStatusObservations,
   applyStatusObservations,
 } from './application/commands/apply-status-observations.ts';
-export type { DayRange, HealthReadModel, PortStateView } from './application/ports/health-read-model.ts';
+export type {
+  DayRange,
+  HealthReadModel,
+  InstantRange,
+  OutageSegmentView,
+  PortStateView,
+} from './application/ports/health-read-model.ts';
 export type {
   ConcurrencyConflict,
   HealthTransaction,

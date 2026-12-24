@@ -1,10 +1,17 @@
 import { type ChargerId, err, Instant, ok, type Result } from '@csp/shared-kernel';
-import type { DayRange, HealthReadModel, PortStateView } from '../../application/ports/health-read-model.ts';
+import type {
+  DayRange,
+  HealthReadModel,
+  InstantRange,
+  OutageSegmentView,
+  PortStateView,
+} from '../../application/ports/health-read-model.ts';
 import type {
   ConcurrencyConflict,
   HealthTransaction,
   HealthUnitOfWork,
 } from '../../application/ports/health-store.ts';
+import { type SegmentChange, segmentChanges } from '../../domain/outage-segment.ts';
 import type { StationHealth } from '../../domain/station-health.ts';
 import { addTime, type PortTime, zeroTime } from '../../domain/uptime.ts';
 
@@ -16,11 +23,14 @@ export class InMemoryHealthStore implements HealthUnitOfWork, HealthReadModel {
   readonly stations = new Map<ChargerId, StationHealth>();
   readonly rows = new Map<string, Row>();
   readonly states = new Map<string, PortStateView>();
+  /** Outage segments by `chargerId|evseId|startedSeq`. */
+  readonly segments = new Map<string, OutageSegmentView>();
 
   async run<T, E>(work: (tx: HealthTransaction) => Promise<Result<T, E>>): Promise<Result<T, E>> {
     const stations = new Map<ChargerId, StationHealth>();
     const rows: Row[] = [];
     const states: PortStateView[] = [];
+    const changes: { chargerId: string; change: SegmentChange }[] = [];
     const tx: HealthTransaction = {
       loadHealth: async (id) => stations.get(id) ?? this.stations.get(id) ?? null,
       saveHealth: async (s, expected): Promise<Result<void, ConcurrencyConflict>> => {
@@ -30,7 +40,8 @@ export class InMemoryHealthStore implements HealthUnitOfWork, HealthReadModel {
         stations.set(s.chargerId, { ...s, version: expected + 1 });
         return ok(undefined);
       },
-      project: async (chargerId, accruals, _events, state) => {
+      project: async (chargerId, accruals, events, state) => {
+        for (const change of segmentChanges(events)) changes.push({ chargerId, change });
         for (const a of accruals) rows.push({ chargerId, evseId: a.evseId, day: a.day, time: a.time });
         for (const p of state.ports) {
           states.push({
@@ -52,8 +63,29 @@ export class InMemoryHealthStore implements HealthUnitOfWork, HealthReadModel {
         this.rows.set(key, { ...r, time: addTime(prev?.time ?? zeroTime, r.time) });
       }
       for (const s of states) this.states.set(`${s.chargerId}|${s.evseId}`, s);
+      for (const { chargerId, change: c } of changes) this.applySegment(chargerId, c);
     }
     return result;
+  }
+
+  private applySegment(chargerId: string, c: SegmentChange): void {
+    if (c.kind === 'Open') {
+      this.segments.set(`${chargerId}|${c.segment.evseId}|${c.segment.startedSeq}`, {
+        chargerId,
+        evseId: c.segment.evseId,
+        state: c.segment.state,
+        stationWide: c.segment.stationWide,
+        startedAt: Instant.toIso(c.segment.startedAt),
+        startedSeq: c.segment.startedSeq,
+        endedAt: null,
+        endedSeq: null,
+        next: null,
+      });
+      return;
+    }
+    for (const [k, s] of this.segments)
+      if (s.chargerId === chargerId && s.evseId === c.evseId && s.endedSeq === null)
+        this.segments.set(k, { ...s, endedAt: Instant.toIso(c.endedAt), endedSeq: c.endedSeq, next: c.next });
   }
 
   private select(r: DayRange): Row[] {
@@ -80,6 +112,32 @@ export class InMemoryHealthStore implements HealthUnitOfWork, HealthReadModel {
     const by = new Map<string, PortTime>();
     for (const row of this.select(r)) by.set(row.day, addTime(by.get(row.day) ?? zeroTime, row.time));
     return [...by].sort(([a], [b]) => byCode(a, b)).map(([day, time]) => ({ day, time }));
+  }
+
+  async portTimeByPort(r: DayRange) {
+    const by = new Map<string, { chargerId: string; evseId: number; time: PortTime }>();
+    for (const row of this.select(r)) {
+      const k = `${row.chargerId}|${row.evseId}`;
+      const prev = by.get(k);
+      by.set(k, {
+        chargerId: row.chargerId,
+        evseId: row.evseId,
+        time: addTime(prev?.time ?? zeroTime, row.time),
+      });
+    }
+    return [...by.values()].sort((a, b) => byCode(a.chargerId, b.chargerId) || a.evseId - b.evseId);
+  }
+
+  async outageSegments(r: InstantRange): Promise<readonly OutageSegmentView[]> {
+    const [from, to] = [Date.parse(r.from), Date.parse(r.to)];
+    return [...this.segments.values()]
+      .filter(
+        (s) =>
+          (r.chargerId === undefined || s.chargerId === r.chargerId) &&
+          Date.parse(s.startedAt) < to &&
+          (s.endedAt === null || Date.parse(s.endedAt) > from),
+      )
+      .sort((a, b) => byCode(a.chargerId, b.chargerId) || a.evseId - b.evseId || a.startedSeq - b.startedSeq);
   }
 
   async portStates(chargerId?: string): Promise<readonly PortStateView[]> {

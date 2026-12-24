@@ -1,4 +1,4 @@
-import type { Migration } from '@csp/platform';
+import { type Migration, outboxTableSql } from '@csp/platform';
 
 export const HEALTH_SCHEMA = 'health';
 
@@ -71,4 +71,36 @@ export const HEALTH_MIGRATIONS: readonly Migration[] = [
         PRIMARY KEY (feed_id, from_at)
       );`,
   },
+  {
+    // Power signals (docs/specs/power-signals.md): the StationPower aggregate, and one read-model
+    // row per session summary, appended once each (the aggregate's seq high-water mark guarantees
+    // it; a redelivered batch changes nothing).
+    id: '0004_station_power',
+    sql: `
+      CREATE TABLE health.station_power (
+        charger_id text        PRIMARY KEY,
+        version    integer     NOT NULL CHECK (version > 0),
+        state      jsonb       NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE health.session_power (
+        charger_id       text        NOT NULL,
+        source_seq       bigint      NOT NULL,
+        transaction_ref  text        NOT NULL,
+        evse_id          integer,
+        started_at       timestamptz,
+        ended_at         timestamptz NOT NULL,
+        supply           text        NOT NULL,
+        lowest_offered_w double precision,
+        mean_offered_w   double precision,
+        mean_drawn_w     double precision,
+        reference_w      double precision,
+        chain            integer     NOT NULL CHECK (chain >= 0),
+        evidence         jsonb       NOT NULL CHECK (jsonb_array_length(evidence) > 0),
+        policy_version   text        NOT NULL,
+        PRIMARY KEY (charger_id, source_seq)
+      );
+      CREATE INDEX session_power_ended ON health.session_power (ended_at);`,
+  },
+  { id: '0005_outbox', sql: outboxTableSql(HEALTH_SCHEMA) },
 ];

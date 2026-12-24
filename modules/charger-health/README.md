@@ -10,8 +10,11 @@ product's headline.
 
 It also keeps **status time** for real open data: how long each EVSE of a UK or EU feed spent in
 each published status, and how long the collector didn't see the feed
-([spec](../../docs/specs/status-time.md)). The compliance rule packs read it. Status-truth and
-power-quality signals arrive later in M2.
+([spec](../../docs/specs/status-time.md)). The compliance rule packs read it.
+
+And it keeps **power signals**: for every transaction that ends, how much power the site could
+offer, against the most it has offered, and whether back-to-back sessions drained it
+([spec](../../docs/specs/power-signals.md), ADR 0021). Status truth arrives later in M2.
 
 ## Ubiquitous language
 
@@ -25,6 +28,12 @@ power-quality signals arrive later in M2.
 | Status time | Per EVSE, time in each published status, or *unobserved* |
 | Coverage | Time the collector saw the feed: from a complete poll until the next one, for at most 30 minutes |
 | Feed timeline | The `FeedTimeline` aggregate: one feed's open segments and coverage |
+| Power offered | The most a charger offered the car at a moment (OCPP `Power.Offered`). Never the power drawn, which the car decides |
+| Reference power | The most a station has offered in any reading; it only grows |
+| Chain | Back-to-back sessions at one station, each starting within 15 minutes of the last one's end |
+| Supply verdict | `Full`, `Limited`, `Depleting`, `Exhausted` or `Unknown`, for one session, by `power/v1` |
+| Station power | The `StationPower` aggregate: one station's reference, open transactions and chain |
+| Offered-power ratio | Power offered ÷ reference power, weighted by session time |
 
 ## Events
 
@@ -32,7 +41,10 @@ power-quality signals arrive later in M2.
   time-advancing events). Deduplicates on the per-charger `seq`.
 - **Consumes** `status-observations.v1` (open-data facts, key = feedId). Deduplicates on the per-feed
   `seq`, counts any jump as a gap, and ignores fact types it doesn't know without losing its place.
-- **Publishes** nothing yet. `signals.v1` and `uptime.v1` arrive with status-truth in M2.
+- **Consumes** `charger-events.v1` a second time, as its own consumer group
+  (`csp-charger-health-power`): transaction starts and ends and meter samples with power offered.
+- **Publishes** `signals.v1` (key = chargerId): one `SessionPowerSummarised` per transaction end,
+  through the outbox (`health.outbox`). `uptime.v1` arrives with status truth in M2.
 
 ## Ports
 
@@ -46,6 +58,10 @@ power-quality signals arrive later in M2.
 | `StatusTimeReadModel` | outbound (query) | the same two stores |
 | `applyStatusObservations` | command | `createStatusObservationsBatchHandler` |
 | `statusTimeQueries` | query | `compliance`'s rule packs (as its `StatusTimeSource`) |
+| `PowerUnitOfWork` / `PowerTransaction` | outbound | `InMemoryPowerStore`, `PostgresPowerStore` (schema `health`, with the outbox) |
+| `PowerReadModel` | outbound (query) | the same two stores |
+| `applyPowerEvents` | command | `createPowerBatchHandler` |
+| `powerQueries` | query | the scenarios' verifier; the API later |
 
 ## Invariants (StationHealth)
 
@@ -59,11 +75,21 @@ power-quality signals arrive later in M2.
 2. An EVSE's segments never overlap and are never empty; coverage segments never overlap.
 3. Observed + unobserved time = published time, for every EVSE and window.
 
+## Invariants (StationPower)
+
+1. Each charger event applies once (`lastSeq`).
+2. Every transaction end gets exactly one session summary, `Unknown` included, with evidence that
+   is never empty and never later than the end.
+3. The reference only grows.
+4. A verdict reads only the station's own past and never changes once published.
+5. The chain keeps at most 10 links, and a transaction silent for 2 days is dropped.
+
 ## Storage (schema `health`)
 
 `station_health` (aggregate JSON + `version`), `port_daily` (additive per-port, per-day time),
 `port_state` (current state). `feed_timeline` (aggregate JSON + `version`), `status_segment` and
-`coverage_segment` (closed segments, appended once each).
+`coverage_segment` (closed segments, appended once each). `station_power` (aggregate JSON +
+`version`), `session_power` (one row per summary, inserted once), `outbox` (`signals.v1`).
 
 ## Tests
 
@@ -74,3 +100,9 @@ Status time: worked examples of each rule; a property that every published milli
 exactly one interval; generated poll histories run through open-data-ingestion's real decider and
 contract and compared with a minute-by-minute model; batching and redelivery change nothing; the
 status-time store contract against in-memory and Postgres.
+
+Power signals: specifications for each verdict, chain breaks, sessions with missed starts, and
+evidence; properties that every end gets one summary, the reference is the running maximum,
+redelivery and batching change nothing, and the chain stays bounded; the power store contract
+(a draining queue through real ingestion on OCPP 1.6 and 2.0.1, compared with an oracle; outbox rows
+valid against `signals.v1`; rollback; concurrent saves) against in-memory and Postgres.

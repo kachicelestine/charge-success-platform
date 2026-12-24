@@ -1,6 +1,14 @@
 import Link from 'next/link';
-import { api, loadShown, rangeFrom } from '../../../lib/api.ts';
-import { addDays, dayLabel, int, portLabel, reasonLabel } from '../../../lib/format.ts';
+import { api, type Failure, loadShown, rangeFrom, settleAll } from '../../../lib/api.ts';
+import {
+  actionLabel,
+  addDays,
+  answerLabel,
+  dayLabel,
+  int,
+  portLabel,
+  reasonLabel,
+} from '../../../lib/format.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,16 +26,42 @@ const time = (iso: string) =>
     timeZone: 'UTC',
   });
 
+/** Diagnostics' answer for one failed attempt, or why there is none yet. */
+function WhoFailed({ failure }: { failure: Failure | undefined }) {
+  if (!failure) return <span className="muted">waiting for diagnosis</span>;
+  const detail = [
+    `rule ${failure.rule}`,
+    `${failure.policyVersion}, revision ${failure.revision}`,
+    `evidence ${failure.evidence.join(', ')}`,
+  ].join(' · ');
+  return (
+    <span title={detail}>
+      {answerLabel(failure)}
+      <br />
+      <span className="muted" style={{ fontSize: 12 }}>
+        {actionLabel(failure.nextAction)}
+      </span>
+    </span>
+  );
+}
+
 export default async function ChargerPage({ params, searchParams }: Props) {
   const { id: raw } = await params;
   const id = decodeURIComponent(raw);
   const meta = await api.meta();
   const asked = rangeFrom(await searchParams, meta.defaultRange);
   const [shown, ports] = await Promise.all([
-    loadShown(asked, meta.defaultRange, (r) => api.attempts(id, r)),
+    loadShown(asked, meta.defaultRange, (r) =>
+      settleAll([api.attempts(id, r), api.failureCases(r, { chargerId: id })]),
+    ),
     api.ports(id),
   ]);
-  const { range, notice, data: attempts } = shown;
+  const {
+    range,
+    notice,
+    data: [attempts, failures],
+  } = shown;
+  const answers = new Map(failures.map((f) => [f.attemptId, f]));
   const failed = attempts.filter((a) => a.status === 'Failed').length;
 
   return (
@@ -77,7 +111,8 @@ export default async function ChargerPage({ params, searchParams }: Props) {
         <h2>Attempts</h2>
         <p className="desc">
           Newest first. Evidence lists the charger-event sequence numbers that decided each outcome; the raw
-          frames are kept in the ingestion evidence store.
+          frames are kept in the ingestion evidence store. Who failed is diagnostics' answer for each failed
+          attempt, with the next action; hover it for the rule, revision and the evidence behind it.
         </p>
         <table>
           <thead>
@@ -87,6 +122,7 @@ export default async function ChargerPage({ params, searchParams }: Props) {
               <th>Trigger</th>
               <th>Outcome</th>
               <th>Reason</th>
+              <th>Who failed</th>
               <th className="num">Energy (kWh)</th>
               <th className="num">Charging (min)</th>
               <th>Evidence</th>
@@ -109,6 +145,7 @@ export default async function ChargerPage({ params, searchParams }: Props) {
                   </span>
                 </td>
                 <td>{reasonLabel(a.failureReason)}</td>
+                <td>{a.status === 'Failed' ? <WhoFailed failure={answers.get(a.attemptId)} /> : '—'}</td>
                 <td className="num">{(a.energyWh / 1000).toFixed(1)}</td>
                 <td className="num">{(a.chargingDurationMs / 60_000).toFixed(0)}</td>
                 <td>

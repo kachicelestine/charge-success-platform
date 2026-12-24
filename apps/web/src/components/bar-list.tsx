@@ -11,10 +11,13 @@ export function BarList({
   rows,
   unit,
   caption,
+  labelHeading = 'Reason',
 }: {
   rows: { label: string; value: number }[];
   unit: string;
   caption: string;
+  /** The table view's first column heading. */
+  labelHeading?: string;
 }) {
   const [active, setActive] = useState<number | null>(null);
   const max = Math.max(1, ...rows.map((r) => r.value));
@@ -79,7 +82,7 @@ export function BarList({
         <table>
           <thead>
             <tr>
-              <th>Reason</th>
+              <th>{labelHeading}</th>
               <th className="num">Count</th>
               <th className="num">Share</th>
             </tr>

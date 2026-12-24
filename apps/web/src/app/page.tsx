@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { BarList } from '../components/bar-list.tsx';
 import { LineChart } from '../components/line-chart.tsx';
 import { api, loadShown, type Range, rangeFrom, settleAll } from '../lib/api.ts';
-import { addDays, dayLabel, gapPts, int, pct, pctOf100, reasonLabel } from '../lib/format.ts';
+import { addDays, DOMAINS, dayLabel, gapPts, int, pct, pctOf100, reasonLabel } from '../lib/format.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,9 +35,9 @@ export default async function Dashboard({ searchParams }: Props) {
   }
   const asked = rangeFrom(await searchParams, meta.defaultRange);
   const { range, notice, data } = await loadShown(asked, meta.defaultRange, (r) =>
-    settleAll([api.summary(r), api.daily(r), api.chargers(r), api.failures(r, true)]),
+    settleAll([api.summary(r), api.daily(r), api.chargers(r), api.failures(r, true), api.attribution(r)]),
   );
-  const [summary, daily, chargers, failures] = data;
+  const [summary, daily, chargers, failures, who] = data;
   const gap = gapPts(summary.uptimePct, summary.ftcsr);
   const firstAttempts = summary.counts.firstSucceeded + summary.counts.firstFailed;
   const ranked = [...chargers].sort(
@@ -138,6 +138,38 @@ export default async function Dashboard({ searchParams }: Props) {
         </div>
       </section>
 
+      <section className="grid2">
+        <div className="card">
+          <h2>Who failed</h2>
+          <p className="desc">
+            Every failed attempt, retries included, attributed to the car, the charger, the power or the
+            service, or Unknown with a reason. {int(who.failures)} failed attempts, {pct(who.unknownShare)}{' '}
+            Unknown.
+          </p>
+          <BarList
+            caption="Failed attempts by who failed"
+            unit="failed attempts"
+            labelHeading="Who failed"
+            rows={[...DOMAINS]
+              .map((d) => ({ label: d, value: who.byDomain[d] }))
+              .sort((a, b) => b.value - a.value)}
+          />
+        </div>
+        <div className="card">
+          <h2>Which rule answered</h2>
+          <p className="desc">
+            Each answer names the rule that gave it. Open a charger to see each failure's code, next action
+            and evidence.
+          </p>
+          <BarList
+            caption="Failed attempts by the rule that answered"
+            unit="failed attempts"
+            labelHeading="Rule"
+            rows={who.byRule.slice(0, 8).map((r) => ({ label: r.rule, value: r.count }))}
+          />
+        </div>
+      </section>
+
       <section className="card">
         <h2>Chargers where uptime and success disagree most</h2>
         <p className="desc">
@@ -179,8 +211,9 @@ export default async function Dashboard({ searchParams }: Props) {
         </table>
       </section>
       <p className="muted" style={{ fontSize: 12, marginTop: 16 }}>
-        Policies: success {meta.policies['success']}, first attempt {meta.policies['firstAttempt']}. Metric
-        definitions: docs/specs/metric-ftcsr.md and docs/specs/nevi-uptime.md.
+        Policies: success {meta.policies['success']}, first attempt {meta.policies['firstAttempt']},
+        attribution {meta.policies['attribution'] ?? '—'}. Definitions: docs/specs/metric-ftcsr.md,
+        docs/specs/nevi-uptime.md and docs/specs/fault-attribution.md.
       </p>
     </main>
   );

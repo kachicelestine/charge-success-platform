@@ -26,3 +26,40 @@ export const REASONS: Record<string, string> = {
 export const reasonLabel = (r: string | null) => (r === null ? '—' : (REASONS[r] ?? r));
 /** Port (EVSE) 0 is the whole station in OCPP 2.0.1: an attempt with no known port, e.g. a card tap. */
 export const portLabel = (evseId: number) => (evseId === 0 ? '—' : String(evseId));
+
+/** The fault domains in the order the product names them: the car, the charger, the power, the service. */
+export const DOMAINS = ['Vehicle', 'Charger', 'Power', 'Service', 'Unknown'] as const;
+export const ACTIONS: Record<string, string> = {
+  CheckAuthorization: 'Check authorization',
+  CheckSiteSupply: 'Check the site supply',
+  RemoteReset: 'Remote reset',
+  RemoteResetThenTechnician: 'Remote reset, then a technician',
+  ReviewOperatorCommand: 'Review the operator command',
+  NoChargerAction: 'No charger action',
+  WatchForRepeats: 'Watch for repeats',
+};
+export const actionLabel = (a: string) => ACTIONS[a] ?? a;
+export const UNKNOWN_REASONS: Record<string, string> = {
+  EitherSideCanStop: 'either side can stop like this',
+  NoTransactionNoCause: 'no transaction, and nothing says why',
+  NoSuspensionDetail: 'nothing says who held energy back',
+  FaultWithoutCode: 'a fault without a code',
+  UnrecognisedFaultCode: 'an unrecognised fault code',
+  FaultCodeEitherSide: 'a fault code that blames either side',
+  RebootWithoutReason: 'a restart without a reason',
+  ConflictingEvidence: 'conflicting evidence',
+  DecisionWindowExpired: 'undecided within the window',
+  EvidenceExpired: 'its evidence had expired',
+  NoRuleMatched: 'no rule matched',
+};
+/**
+ * One failure's answer in a few words: "Power · CX006", or "Unknown: conflicting evidence". An
+ * Unknown keeps its code when it has one: a ground fault names the code but blames neither side.
+ */
+export const answerLabel = (f: { domain: string; unknownReason: string | null; mrecCode: string | null }) => {
+  const who =
+    f.domain === 'Unknown'
+      ? `Unknown: ${UNKNOWN_REASONS[f.unknownReason ?? ''] ?? f.unknownReason ?? 'no reason given'}`
+      : f.domain;
+  return f.mrecCode ? `${who} · ${f.mrecCode}` : who;
+};

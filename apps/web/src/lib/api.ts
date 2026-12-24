@@ -48,6 +48,32 @@ export type Attempt = {
   evidence: number[];
   policyVersion: string;
 };
+export type Domain = 'Vehicle' | 'Charger' | 'Power' | 'Service' | 'Unknown';
+/** Who failed for one failed attempt: its latest revision (docs/specs/fault-attribution.md). */
+export type Failure = {
+  attemptId: string;
+  chargerId: string;
+  evseId: number;
+  failureReason: string;
+  startedAt: string;
+  decidedAt: string;
+  domain: Domain;
+  unknownReason: string | null;
+  confidence: 'direct' | 'pattern' | 'none';
+  mrecCode: string | null;
+  mrecUnmappedReason: string | null;
+  rule: string;
+  nextAction: string;
+  policyVersion: string;
+  revision: number;
+  evidence: number[];
+};
+export type Attribution = Range & {
+  failures: number;
+  byDomain: Record<Domain, number>;
+  unknownShare: number | null;
+  byRule: { rule: string; count: number }[];
+};
 export type Port = {
   evseId: number;
   state: 'Up' | 'Down' | 'Offline' | 'Unknown';
@@ -91,6 +117,13 @@ export const api = {
   attempts: async (id: string, r: Range) =>
     (await get<{ attempts: Attempt[] }>(`/v1/chargers/${encodeURIComponent(id)}/attempts?${q(r)}&limit=200`))
       .attempts,
+  attribution: (r: Range) => get<Attribution>(`/v1/fleet/attribution?${q(r)}`),
+  failureCases: async (r: Range, o: { chargerId?: string; limit?: number } = {}) =>
+    (
+      await get<{ failures: Failure[] }>(
+        `/v1/failures?${q(r)}&limit=${o.limit ?? 1000}${o.chargerId ? `&chargerId=${encodeURIComponent(o.chargerId)}` : ''}`,
+      )
+    ).failures,
   ports: async (id: string) =>
     (await get<{ ports: Port[] }>(`/v1/chargers/${encodeURIComponent(id)}/ports`)).ports,
 };

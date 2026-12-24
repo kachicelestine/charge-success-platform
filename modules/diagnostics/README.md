@@ -50,7 +50,7 @@ ADR 0020 (failure cases inside a per-station aggregate) and ADR 0022 (waiting fo
 | Port | Kind | Adapters |
 |---|---|---|
 | `DiagnosisUnitOfWork` / `DiagnosisTransaction` | outbound | `PostgresDiagnosisStore` (the pipeline); `InMemoryDiagnosisStore` (the offline pipeline, tests). One contract suite runs against both |
-| `DiagnosisReadModel` | outbound (query) | the same store; the latest revision of each failure |
+| `DiagnosisReadModel` | outbound (query) | the same store; the latest revision of each failure, and their counts by domain and rule (the attribution report, counted in the store) |
 | `diagnose`, `flushAll` | command | `createDiagnosisChargerEventsHandler`, `createDiagnosisAttemptsHandler`, `createDiagnosisSignalsHandler`: Kafka batches in the pipeline, the same handlers offline. `flushAll` is offline only |
 | `diagnosisQueries` | query | the accuracy CLI; the API (`/v1/failures`, `/v1/fleet/attribution`) |
 

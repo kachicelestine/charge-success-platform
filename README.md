@@ -108,11 +108,13 @@ The answers are served, not only computed. The query API lists failed attempts w
 rule, the MREC code, the next action and the evidence (`GET /v1/failures`), and counts them by
 domain and by rule (`GET /v1/fleet/attribution`). The dashboard's fleet page shows who failed and
 the share left Unknown; each charger page lists its newest 200 attempts, each failed one with its
-answer and what to do next, and the rule and evidence a click away. On every load, `verify` reads
-the failures through the API and requires each answer (domain, code or Unknown reason, rule, next
-action, policy) to equal a replay of the stored evidence; a different revision or evidence is
-reported, not gated. When the stack holds only that run's chargers, it also requires the fleet's
-report to equal the replayed failures counted.
+answer and what to do next once diagnostics has decided it ("waiting for diagnosis" until then), and
+the rule and evidence a click away. On every load, `verify` reads the failures through the API and
+requires every field of each one but its revision and evidence to equal a replay of the stored
+evidence: the attempt, port, times and failure reason, and the answer (domain, confidence, MREC code
+or why there is none, Unknown reason, rule, next action, policy). A different revision or evidence
+is reported, not gated. When the stack holds only that run's chargers, it also requires the fleet's
+report to equal the replay's.
 
 The demo dashboard shows more Unknown answers than the simulation: 49% of 1,376 failed attempts
 in the baseline fleet, against 28% of 978 offline. The difference is exactly the 398 extra attempts
@@ -188,7 +190,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: seven topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 677 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 680 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 `make mutation` runs Stryker on the diagnostics domain; it is slow on a laptop, so CI runs it.
 

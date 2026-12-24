@@ -43,8 +43,8 @@ own history, not from how likely that side is.
 `GET /v1/failures` lists cases newest first, for a range of attempt starts and optionally one charger
 or one domain, and `GET /v1/fleet/attribution` counts them by domain and by rule, with the share
 answered Unknown. The dashboard reads both. `verify` holds the list to a replay of the stored
-evidence: each answer must match, while a different revision or evidence is reported, not gated
-(§4). It holds the report to the replayed failures counted when the stack holds only that run's
+evidence: every field of each case but its revision and evidence must match, while a different
+revision or evidence is reported, not gated (§4). It holds the report to the replayed failures counted when the stack holds only that run's
 chargers, and says so when it doesn't (§9).
 
 ## 2. The evidence an attempt sees (its window)

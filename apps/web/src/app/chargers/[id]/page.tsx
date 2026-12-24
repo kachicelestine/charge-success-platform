@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { api, type Failure, loadShown, rangeFrom, settleAll } from '../../../lib/api.ts';
+import { api, type Failure, loadShown, optional, rangeFrom, settleAll } from '../../../lib/api.ts';
 import {
   actionLabel,
   addDays,
@@ -26,8 +26,9 @@ const time = (iso: string) =>
     timeZone: 'UTC',
   });
 
-/** Diagnostics' answer for one failed attempt, or why there is none yet. */
-function WhoFailed({ failure }: { failure: Failure | undefined }) {
+/** Diagnostics' answer for one failed attempt, or why there is none (yet). */
+function WhoFailed({ failure, available }: { failure: Failure | undefined; available: boolean }) {
+  if (!available) return <span className="muted">unavailable</span>;
   if (!failure) return <span className="muted">waiting for diagnosis</span>;
   // A disclosure, not a title tooltip: keyboard and touch users can open it too.
   return (
@@ -57,7 +58,7 @@ export default async function ChargerPage({ params, searchParams }: Props) {
   const asked = rangeFrom(await searchParams, meta.defaultRange);
   const [shown, ports] = await Promise.all([
     loadShown(asked, meta.defaultRange, (r) =>
-      settleAll([api.attempts(id, r), api.failureCases(r, { chargerId: id })]),
+      settleAll([api.attempts(id, r), optional(api.failureCases(r, { chargerId: id }))]),
     ),
     api.ports(id),
   ]);
@@ -66,7 +67,7 @@ export default async function ChargerPage({ params, searchParams }: Props) {
     notice,
     data: [attempts, failures],
   } = shown;
-  const answers = new Map(failures.map((f) => [f.attemptId, f]));
+  const answers = new Map((failures.ok ? failures.value : []).map((f) => [f.attemptId, f]));
   const failed = attempts.filter((a) => a.status === 'Failed').length;
 
   return (
@@ -114,6 +115,11 @@ export default async function ChargerPage({ params, searchParams }: Props) {
 
       <section className="card">
         <h2>Attempts</h2>
+        {!failures.ok && (
+          <p className="error" role="status">
+            Who failed is unavailable ({failures.reason}). The attempts below don't depend on it.
+          </p>
+        )}
         <p className="desc">
           Newest first. Evidence lists the charger-event sequence numbers that decided each outcome; the raw
           frames are kept in the ingestion evidence store. Who failed is diagnostics' answer for each failed
@@ -150,7 +156,13 @@ export default async function ChargerPage({ params, searchParams }: Props) {
                   </span>
                 </td>
                 <td>{reasonLabel(a.failureReason)}</td>
-                <td>{a.status === 'Failed' ? <WhoFailed failure={answers.get(a.attemptId)} /> : '—'}</td>
+                <td>
+                  {a.status === 'Failed' ? (
+                    <WhoFailed failure={answers.get(a.attemptId)} available={failures.ok} />
+                  ) : (
+                    '—'
+                  )}
+                </td>
                 <td className="num">{(a.energyWh / 1000).toFixed(1)}</td>
                 <td className="num">{(a.chargingDurationMs / 60_000).toFixed(0)}</td>
                 <td>

@@ -167,6 +167,24 @@ export const settleAll = async <T extends readonly unknown[]>(
   return settled.map((s) => (s as PromiseFulfilledResult<unknown>).value) as unknown as T;
 };
 
+/** A part of a page the rest doesn't depend on: when it fails, the page says so and shows the rest. */
+export type Optional<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
+
+/**
+ * Wraps a request a page can do without. A refused range (HTTP 400) is still thrown: every request
+ * shares the range, so the page's range fallback handles it. Anything else (a route this API doesn't
+ * have, a failed read, no answer) makes only this part unavailable.
+ */
+export const optional = async <T>(request: Promise<T>): Promise<Optional<T>> => {
+  try {
+    return { ok: true, value: await request };
+  } catch (e) {
+    if (e instanceof Refused && e.status === 400) throw e;
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+  }
+};
+
 /**
  * Loads a page's data for the range it asked for. If the API refuses that range (longer than it
  * allows, say), the page shows the scenario window instead and says why, rather than failing.

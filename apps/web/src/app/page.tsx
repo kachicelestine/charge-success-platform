@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { BarList } from '../components/bar-list.tsx';
 import { LineChart } from '../components/line-chart.tsx';
-import { api, loadShown, type Range, rangeFrom, settleAll } from '../lib/api.ts';
+import { api, loadShown, optional, type Range, rangeFrom, settleAll } from '../lib/api.ts';
 import { addDays, dayLabel, domainRows, gapPts, int, pct, pctOf100, reasonLabel } from '../lib/format.ts';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +35,13 @@ export default async function Dashboard({ searchParams }: Props) {
   }
   const asked = rangeFrom(await searchParams, meta.defaultRange);
   const { range, notice, data } = await loadShown(asked, meta.defaultRange, (r) =>
-    settleAll([api.summary(r), api.daily(r), api.chargers(r), api.failures(r, true), api.attribution(r)]),
+    settleAll([
+      api.summary(r),
+      api.daily(r),
+      api.chargers(r),
+      api.failures(r, true),
+      optional(api.attribution(r)),
+    ]),
   );
   const [summary, daily, chargers, failures, who] = data;
   const gap = gapPts(summary.uptimePct, summary.ftcsr);
@@ -138,36 +144,45 @@ export default async function Dashboard({ searchParams }: Props) {
         </div>
       </section>
 
-      <section className="grid2">
-        <div className="card">
+      {who.ok ? (
+        <section className="grid2">
+          <div className="card">
+            <h2>Who failed</h2>
+            <p className="desc">
+              Every failed attempt, retries included, attributed to the car, the charger, the power or the
+              service, or Unknown with a reason. {int(who.value.failures)} failed attempts,{' '}
+              {pct(who.value.unknownShare)} Unknown.
+            </p>
+            <BarList
+              caption="Failed attempts by who failed"
+              unit="failed attempts"
+              labelHeading="Who failed"
+              rows={domainRows(who.value)}
+            />
+          </div>
+          <div className="card">
+            <h2>Which rule answered</h2>
+            <p className="desc">
+              Each answer names the rule that gave it. The eight most used, as shares of every failed attempt.
+              Open a charger to see each failure's code, next action and evidence.
+            </p>
+            <BarList
+              caption="Failed attempts by the rule that answered"
+              unit="failed attempts"
+              labelHeading="Rule"
+              rows={who.value.byRule.slice(0, 8).map((r) => ({ label: r.rule, value: r.count }))}
+              total={who.value.failures}
+            />
+          </div>
+        </section>
+      ) : (
+        <section className="card" style={{ marginBottom: 12 }}>
           <h2>Who failed</h2>
-          <p className="desc">
-            Every failed attempt, retries included, attributed to the car, the charger, the power or the
-            service, or Unknown with a reason. {int(who.failures)} failed attempts, {pct(who.unknownShare)}{' '}
-            Unknown.
+          <p className="error" role="status">
+            Who failed is unavailable ({who.reason}). The figures above don't depend on it.
           </p>
-          <BarList
-            caption="Failed attempts by who failed"
-            unit="failed attempts"
-            labelHeading="Who failed"
-            rows={domainRows(who)}
-          />
-        </div>
-        <div className="card">
-          <h2>Which rule answered</h2>
-          <p className="desc">
-            Each answer names the rule that gave it. The eight most used, as shares of every failed attempt.
-            Open a charger to see each failure's code, next action and evidence.
-          </p>
-          <BarList
-            caption="Failed attempts by the rule that answered"
-            unit="failed attempts"
-            labelHeading="Rule"
-            rows={who.byRule.slice(0, 8).map((r) => ({ label: r.rule, value: r.count }))}
-            total={who.failures}
-          />
-        </div>
-      </section>
+        </section>
+      )}
 
       <section className="card">
         <h2>Chargers where uptime and success disagree most</h2>

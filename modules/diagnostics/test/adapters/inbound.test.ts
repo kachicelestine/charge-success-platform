@@ -260,6 +260,23 @@ describe('the batch handlers', () => {
     ]);
   });
 
+  it('signals: a verdict added to the contract later reaches diagnostics as Unknown, not as invalid', async () => {
+    const { calls, apply } = capture();
+    const invalid: string[] = [];
+    const handle = createDiagnosisSignalsHandler({ apply, contracts, onInvalid: (r) => invalid.push(r) });
+    const later = signal({ supply: 'Brownout' as SignalEventV1['session']['supply'] });
+    const r = await handle([
+      { key: 'CP-1', value: JSON.stringify(later) },
+      // Structure is still checked: a verdict that isn't a string is refused.
+      { key: 'CP-1', value: JSON.stringify(signal({ supply: 7 as never }, 4)) },
+    ]);
+    expect(r).toEqual({ emitted: 0, invalid: 1, chargers: 1 });
+    expect(invalid).toHaveLength(1);
+    expect(calls[0]?.inputs).toMatchObject([
+      { kind: 'Supply', seq: 3, supply: { sourceSeq: 41, verdict: 'Unknown' } },
+    ]);
+  });
+
   it('attempts: an unprovable failure is counted, not applied', async () => {
     const { calls, apply } = capture();
     const handle = createDiagnosisAttemptsHandler({ apply, contracts });

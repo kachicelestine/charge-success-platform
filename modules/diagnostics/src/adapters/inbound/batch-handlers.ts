@@ -16,13 +16,17 @@ type Deps = {
   readonly onInvalid?: (reason: string, message: InboundMessage) => void;
 };
 
-/** Validate against the contract, map, group by station in order, apply once per station. */
+/**
+ * Validate against the contract, map, group by station in order, apply once per station. A tolerant
+ * handler lets through values an extensible enum doesn't list yet, for its mapper to read.
+ */
 const handler =
   <T extends Topic>(
     topic: T,
     map: (
       value: never,
     ) => { readonly chargerId: string; readonly input: DiagnosisInput } | { readonly invalid: string } | null,
+    opts: { readonly tolerant?: boolean } = {},
   ) =>
   (deps: Deps) =>
   async (messages: readonly InboundMessage[]) => {
@@ -37,7 +41,8 @@ const handler =
         deps.onInvalid?.('NotJson', m);
         continue;
       }
-      const checked = deps.contracts.check(topic, json);
+      const checked =
+        opts.tolerant === true ? deps.contracts.read(topic, json) : deps.contracts.check(topic, json);
       if (!checked.ok) {
         invalid++;
         deps.onInvalid?.(checked.error.errors.join('; '), m);
@@ -74,13 +79,20 @@ export const createDiagnosisChargerEventsHandler = handler(
   },
 );
 
-/** Inbound adapter for `signals.v1`: charger-health's supply verdicts (attribution/v2 reads them). */
-export const createDiagnosisSignalsHandler = handler('signals.v1', (e: Parameters<typeof toSupply>[0]) => {
-  const mapped = toSupply(e);
-  return mapped.kind === 'Supply'
-    ? { chargerId: e.chargerId, input: { kind: 'Supply', seq: mapped.seq, supply: mapped.supply } }
-    : { invalid: mapped.reason };
-});
+/**
+ * Inbound adapter for `signals.v1`: charger-health's supply verdicts (attribution/v2 reads them). A
+ * tolerant reader: a verdict this policy doesn't know reads as `Unknown` (fault-attribution spec §2).
+ */
+export const createDiagnosisSignalsHandler = handler(
+  'signals.v1',
+  (e: Parameters<typeof toSupply>[0]) => {
+    const mapped = toSupply(e);
+    return mapped.kind === 'Supply'
+      ? { chargerId: e.chargerId, input: { kind: 'Supply', seq: mapped.seq, supply: mapped.supply } }
+      : { invalid: mapped.reason };
+  },
+  { tolerant: true },
+);
 
 /** Inbound adapter for `attempts.v1`: the failures to explain. */
 export const createDiagnosisAttemptsHandler = handler(

@@ -284,36 +284,52 @@ describe('conformance: TS types and JSON Schemas agree', () => {
     for (const e of events) expect(v.check('failures.v1', e)).toMatchObject({ ok: true });
     const bad = { ...events[0], failure: { ...failure, domain: 'Driver' } };
     expect(v.check('failures.v1', bad)).toMatchObject({ ok: false });
+    // The domain is a closed enum, so a tolerant reader refuses it too.
+    expect(v.read('failures.v1', bad)).toMatchObject({ ok: false });
   });
 });
 
 describe('signals.v1', () => {
+  const summary = (): SignalEventV1 => ({
+    id: 'CP-1:power:1',
+    chargerId: 'CP-1',
+    seq: 1,
+    occurredAt: at,
+    type: 'SessionPowerSummarised',
+    session: {
+      transactionRef: 'CP-1/7',
+      evseId: 1,
+      startedAt: null,
+      endedAt: at,
+      supply: 'Exhausted',
+      lowestOfferedW: 0,
+      meanOfferedW: 0,
+      meanDrawnW: 0,
+      referenceW: 50_000,
+      chain: 4,
+      evidence: { chargerEventSeqs: [3, 9, 15, 21] },
+      sourceSeq: 21,
+      policyVersion: 'power/v1',
+    },
+  });
+
   it('accepts a session power summary, and rejects one without its evidence', () => {
-    const e: SignalEventV1 = {
-      id: 'CP-1:power:1',
-      chargerId: 'CP-1',
-      seq: 1,
-      occurredAt: at,
-      type: 'SessionPowerSummarised',
-      session: {
-        transactionRef: 'CP-1/7',
-        evseId: 1,
-        startedAt: null,
-        endedAt: at,
-        supply: 'Exhausted',
-        lowestOfferedW: 0,
-        meanOfferedW: 0,
-        meanDrawnW: 0,
-        referenceW: 50_000,
-        chain: 4,
-        evidence: { chargerEventSeqs: [3, 9, 15, 21] },
-        sourceSeq: 21,
-        policyVersion: 'power/v1',
-      },
-    };
+    const e = summary();
     expect(v.check('signals.v1', e)).toMatchObject({ ok: true });
     const { evidence: _, ...bare } = e.session;
     expect(v.check('signals.v1', { ...e, session: bare }).ok).toBe(false);
+  });
+
+  it('a tolerant reader accepts a verdict added later; producers and malformed summaries still fail', () => {
+    const e = summary();
+    const later = { ...e, session: { ...e.session, supply: 'Brownout' } };
+    expect(v.check('signals.v1', later).ok).toBe(false);
+    expect(v.read('signals.v1', later)).toMatchObject({ ok: true });
+    expect(v.read('signals.v1', { ...e, session: { ...e.session, supply: 7 } }).ok).toBe(false);
+    const { evidence: _, ...bare } = e.session;
+    expect(v.read('signals.v1', { ...e, session: bare }).ok).toBe(false);
+    // Only enums marked extensible open up: an unknown event type is still refused.
+    expect(v.read('signals.v1', { ...e, type: 'SessionPowerForecast' }).ok).toBe(false);
   });
 });
 

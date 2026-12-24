@@ -320,3 +320,136 @@ export const failureCasesResponse = {
     },
   },
 } as const;
+
+const ms = { type: 'number', description: 'Milliseconds' } as const;
+const nullableBool = { type: ['boolean', 'null'] } as const;
+const CATEGORIES = ['UtilityInterruption', 'VehicleFault'] as const;
+const COUNTED = [
+  'NoFailureCase',
+  'NotPowerOrVehicle',
+  'ConflictingAnswers',
+  'StillOpen',
+  'NotFollowedByUp',
+] as const;
+const intsOf = (keys: readonly string[]) => ({
+  type: 'object',
+  required: [...keys],
+  properties: Object.fromEntries(keys.map((k) => [k, { type: 'integer' }])),
+});
+
+export const neviResponse = {
+  type: 'object',
+  required: ['simulated', 'from', 'to', 'pack', 'thresholdPct', 'fleet', 'ports', 'exclusions', 'counted'],
+  properties: {
+    simulated: { type: 'boolean' },
+    from: day,
+    to: day,
+    pack: {
+      type: 'string',
+      description: 'The rule pack, e.g. us-nevi-680.116@v1 (docs/specs/nevi-uptime.md)',
+    },
+    thresholdPct: { type: 'number', description: 'Each port must be above this, not at it' },
+    fleet: {
+      type: 'object',
+      required: [
+        'ports',
+        'totalMs',
+        'outageMs',
+        'excludedMs',
+        'excludedMsByCategory',
+        'uptimePct',
+        'uptimeWithExclusionsPct',
+        'portsAboveThreshold',
+        'portsAboveThresholdWithExclusions',
+      ],
+      properties: {
+        ports: { type: 'integer' },
+        totalMs: ms,
+        outageMs: ms,
+        excludedMs: ms,
+        excludedMsByCategory: {
+          type: 'object',
+          required: [...CATEGORIES],
+          properties: Object.fromEntries(CATEGORIES.map((c) => [c, ms])),
+        },
+        uptimePct: { ...nullableNumber, description: 'All ports together, nothing excluded' },
+        uptimeWithExclusionsPct: {
+          ...nullableNumber,
+          description: 'All ports together, evidenced outages excluded',
+        },
+        portsAboveThreshold: { type: 'integer' },
+        portsAboveThresholdWithExclusions: { type: 'integer' },
+      },
+    },
+    ports: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: [
+          'chargerId',
+          'evseId',
+          'totalMs',
+          'outageMs',
+          'excludedMs',
+          'uptimePct',
+          'uptimeWithExclusionsPct',
+          'aboveThreshold',
+          'aboveThresholdWithExclusions',
+        ],
+        properties: {
+          chargerId: { type: 'string' },
+          evseId: { type: 'integer' },
+          totalMs: ms,
+          outageMs: ms,
+          excludedMs: ms,
+          uptimePct: nullableNumber,
+          uptimeWithExclusionsPct: nullableNumber,
+          aboveThreshold: nullableBool,
+          aboveThresholdWithExclusions: nullableBool,
+        },
+      },
+    },
+    exclusions: {
+      type: 'array',
+      description: 'Each excluded outage segment, with the failure cases that evidence it',
+      items: {
+        type: 'object',
+        required: ['chargerId', 'evseId', 'category', 'from', 'to', 'ms', 'segment', 'failures'],
+        properties: {
+          chargerId: { type: 'string' },
+          evseId: { type: 'integer' },
+          category: { type: 'string', enum: [...CATEGORIES] },
+          from: { type: 'string', format: 'date-time' },
+          to: { type: 'string', format: 'date-time' },
+          ms,
+          segment: {
+            type: 'object',
+            required: ['state', 'stationWide', 'startedSeq', 'endedSeq'],
+            properties: {
+              state: { type: 'string', enum: ['Down', 'Offline'] },
+              stationWide: { type: 'boolean' },
+              startedSeq: { type: 'integer', description: 'charger-events.v1 seq that started the outage' },
+              endedSeq: { type: 'integer', description: 'charger-events.v1 seq that ended it' },
+            },
+          },
+          failures: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['attemptId', 'rule', 'mrecCode', 'policyVersion', 'revision', 'evidence'],
+              properties: {
+                attemptId: { type: 'string' },
+                rule: { type: 'string' },
+                mrecCode: { type: ['string', 'null'] },
+                policyVersion: { type: 'string' },
+                revision: { type: 'integer' },
+                evidence: { type: 'array', items: { type: 'integer' } },
+              },
+            },
+          },
+        },
+      },
+    },
+    counted: { ...intsOf(COUNTED), description: 'Outage segments that stay counted, by why' },
+  },
+} as const;

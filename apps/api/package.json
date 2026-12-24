@@ -12,6 +12,7 @@
   "dependencies": {
     "@csp/charger-health": "workspace:*",
     "@csp/charging-sessions": "workspace:*",
+    "@csp/compliance": "workspace:*",
     "@csp/diagnostics": "workspace:*",
     "@csp/platform": "workspace:*",
     "@fastify/cors": "catalog:",

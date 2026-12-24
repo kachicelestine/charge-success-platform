@@ -1,6 +1,7 @@
 /** Composition root of the query API: config → Postgres read models → query use cases → Fastify. */
 import { healthQueries, PostgresHealthStore } from '@csp/charger-health';
 import { chargingQueries, DEFAULT_POLICIES, PostgresChargingStore } from '@csp/charging-sessions';
+import { neviQueries, US_NEVI_680_116_V1 } from '@csp/compliance';
 import { DEFAULT_ATTRIBUTION_POLICY, diagnosisQueries, PostgresDiagnosisStore } from '@csp/diagnostics';
 import { createDatabase, createLogger, onShutdown, readConfig } from '@csp/platform';
 import { buildApi } from './app.ts';
@@ -20,10 +21,13 @@ const db = createDatabase({
   max: 8,
   statementTimeoutMs: 5_000,
 });
+const health = healthQueries(new PostgresHealthStore(db));
+const diagnosis = diagnosisQueries(new PostgresDiagnosisStore(db));
 const app = await buildApi({
   charging: chargingQueries(new PostgresChargingStore(db, DEFAULT_POLICIES.success.version)),
-  health: healthQueries(new PostgresHealthStore(db)),
-  diagnosis: diagnosisQueries(new PostgresDiagnosisStore(db)),
+  health,
+  diagnosis,
+  nevi: neviQueries({ ports: health, failures: diagnosis }),
   ready: async () => {
     try {
       await db.query('SELECT 1 FROM charging.attempts LIMIT 1');
@@ -37,6 +41,7 @@ const app = await buildApi({
     success: DEFAULT_POLICIES.success.version,
     firstAttempt: DEFAULT_POLICIES.firstAttempt.version,
     attribution: DEFAULT_ATTRIBUTION_POLICY.version,
+    nevi: US_NEVI_680_116_V1.version,
   },
   corsOrigins: cfg.corsOrigins,
   logger: true,

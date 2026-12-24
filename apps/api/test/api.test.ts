@@ -1,6 +1,6 @@
 import { DEFAULT_POLICIES } from '@csp/charging-sessions';
 import { type FailureView, summariseFailures } from '@csp/diagnostics';
-import { playOffline, runOffline, SMOKE } from '@csp/scenarios';
+import { MIXED_FAULTS, playOffline, runOffline, SMOKE } from '@csp/scenarios';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApi } from '../src/app.ts';
@@ -22,6 +22,7 @@ beforeAll(async () => {
     charging: pipeline.queries.charging,
     health: pipeline.queries.health,
     diagnosis: pipeline.queries.diagnosis,
+    nevi: pipeline.queries.nevi,
     ready: async () => true,
     defaultRange: { from: '2026-03-02', to: '2026-03-04' },
     policies: { success: DEFAULT_POLICIES.success.version },
@@ -103,6 +104,7 @@ describe('query API', () => {
         '/v1/chargers/{chargerId}/attempts',
         '/v1/fleet/attribution',
         '/v1/failures',
+        '/v1/compliance/nevi',
       ]),
     );
   });
@@ -152,5 +154,54 @@ describe('query API: who failed', () => {
     expect((await get(`/v1/failures?${range}&limit=1001`)).status).toBe(400);
     expect((await get('/v1/fleet/attribution?from=2026-03-04&to=2026-03-02')).status).toBe(400);
     expect((await get('/v1/failures?from=2026-02-31&to=2026-03-04')).status).toBe(400);
+  });
+});
+
+describe('query API: NEVI uptime', () => {
+  // A small fleet with power faults, so real exclusions go through the response schema.
+  const spec = { ...MIXED_FAULTS, chargers: 4, days: 2 };
+  let nevi: FastifyInstance;
+  let expected: Awaited<
+    ReturnType<Awaited<ReturnType<typeof playOffline>>['pipeline']['queries']['nevi']['uptime']>
+  >;
+  beforeAll(async () => {
+    const { pipeline } = await playOffline(spec);
+    expected = await pipeline.queries.nevi.uptime({ fromDay: '2026-03-02', toDay: '2026-03-04' });
+    nevi = await buildApi({
+      charging: pipeline.queries.charging,
+      health: pipeline.queries.health,
+      diagnosis: pipeline.queries.diagnosis,
+      nevi: pipeline.queries.nevi,
+      ready: async () => true,
+      defaultRange: { from: '2026-03-02', to: '2026-03-04' },
+      policies: {},
+      corsOrigins: [],
+    });
+  }, 60_000);
+  afterAll(async () => nevi?.close());
+
+  it('serves the pack as compliance computes it, every field kept, instants as ISO 8601', async () => {
+    const r = await nevi.inject({ method: 'GET', url: '/v1/compliance/nevi?from=2026-03-02&to=2026-03-04' });
+    expect(r.statusCode).toBe(200);
+    if (!expected.ok) throw new Error('refused');
+    const { fromDay, toDay, ...report } = expected.value;
+    expect(report.exclusions.length).toBeGreaterThan(0);
+    expect(r.json()).toEqual({
+      simulated: true,
+      from: fromDay,
+      to: toDay,
+      ...report,
+      exclusions: report.exclusions.map((e) => ({
+        ...e,
+        from: new Date(e.from).toISOString(),
+        to: new Date(e.to).toISOString(),
+      })),
+    });
+    expect(r.json().fleet.uptimeWithExclusionsPct).toBeGreaterThan(r.json().fleet.uptimePct);
+  });
+
+  it('refuses an impossible range', async () => {
+    const r = await nevi.inject({ method: 'GET', url: '/v1/compliance/nevi?from=2026-03-04&to=2026-03-02' });
+    expect(r.statusCode).toBe(400);
   });
 });

@@ -1,5 +1,6 @@
 import type { HealthQueries } from '@csp/charger-health';
 import type { ChargingQueries } from '@csp/charging-sessions';
+import type { NeviQueries } from '@csp/compliance';
 import type { DiagnosisQueries, FailureView } from '@csp/diagnostics';
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
@@ -11,6 +12,7 @@ export type ApiDeps = {
   readonly charging: ChargingQueries;
   readonly health: HealthQueries;
   readonly diagnosis: DiagnosisQueries;
+  readonly nevi: NeviQueries;
   readonly ready: () => Promise<boolean>;
   readonly defaultRange: { readonly from: string; readonly to: string };
   readonly policies: Readonly<Record<string, string>>;
@@ -61,6 +63,7 @@ export const buildApi = async (deps: ApiDeps): Promise<FastifyInstance> => {
         { name: 'fleet' },
         { name: 'chargers' },
         { name: 'who failed', description: 'Each failed attempt attributed to one side, with evidence' },
+        { name: 'compliance', description: 'Region rule packs over the measured facts' },
         { name: 'ops' },
       ],
     },
@@ -206,6 +209,40 @@ export const buildApi = async (deps: ApiDeps): Promise<FastifyInstance> => {
         ...(domain ? { domain } : {}),
       });
       return { simulated: true, failures };
+    },
+  );
+
+  app.get<{ Querystring: Range }>(
+    '/v1/compliance/nevi',
+    {
+      schema: {
+        tags: ['compliance'],
+        summary:
+          'NEVI port uptime (23 CFR 680.116), with and without the outages charger data evidences as excludable',
+        querystring: s.rangeQuery,
+        response: { 200: s.neviResponse, 400: s.problem },
+      },
+    },
+    async (req) => {
+      guard(req.query);
+      const r = await deps.nevi.uptime({ fromDay: req.query.from, toDay: req.query.to });
+      if (!r.ok)
+        throw Object.assign(
+          new Error(`the range holds more than ${r.error.limit} failed attempts: ask for a shorter range`),
+          { statusCode: 400 },
+        );
+      const { fromDay, toDay, ...report } = r.value;
+      return {
+        simulated: true,
+        from: fromDay,
+        to: toDay,
+        ...report,
+        exclusions: report.exclusions.map((e) => ({
+          ...e,
+          from: new Date(e.from).toISOString(),
+          to: new Date(e.to).toISOString(),
+        })),
+      };
     },
   );
 

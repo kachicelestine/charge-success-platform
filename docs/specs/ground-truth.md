@@ -128,11 +128,17 @@ An observed attempt with no expectation is **unexpected**.
 
 **The first-attempt flag follows the metric spec.** Every behaviour is a new driver, but
 `first-attempt/v1` is station-wide: an attempt that starts within 10 minutes after a failed attempt
-at the same station is a retry, whoever makes it ([metric spec](metric-ftcsr.md) §5, a known bias).
-So a behaviour that begins within 10 minutes after a failing behaviour on the same charger ended is
-expected as a retry, and counted on its own line (`retryBias`). A behaviour ends just after its
-decision, so the window is measured from the end: an attempt that waited out the window by seconds
-is the one case this can misjudge.
+at the same station was *decided* is a retry, whoever makes it ([metric spec](metric-ftcsr.md) §5, a
+known bias). The simulator doesn't know when the pipeline decides; it knows that a failed attempt is
+decided inside its behaviour's span, and that a behaviour's first attempt starts at its `from`.
+Against the last failing behaviour on the same charger, a new driver is expected:
+- as a retry if even that behaviour's start is within 10 minutes of the driver's `from`;
+- as a first attempt if even its end is more than 10 minutes before;
+- with either flag otherwise: the window's edge falls inside that behaviour, so both are right.
+
+Retries expected this way are counted on their own line (`retryBias`), and so are the flags
+accepted either way (`retryUnsure`). Neither is ever needed to explain a mismatch, and none of the
+three scenarios has an unsure case.
 
 **Truth rows.** Each expected failed attempt becomes a row with the pipeline's `attemptId` (null if
 missing), the true domain, the expected answer and the MREC code. Slice 5 grades `failures.v1`

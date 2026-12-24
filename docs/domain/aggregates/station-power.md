@@ -24,7 +24,7 @@ gives it a single writer.
 
 1. Each charger event applies at most once (`lastSeq` high-water mark).
 2. Every `TransactionEnded` gets exactly one `SessionPowerSummarised`, `Unknown` included, even for a
-   transaction whose start or readings the station never saw.
+   transaction the station saw only at its end.
 3. The evidence is never empty and never later than the transaction end (`sourceSeq`).
 4. The reference only grows.
 5. A verdict reads only the station's own past: the session and the chain that ended before it. It

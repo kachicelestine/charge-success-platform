@@ -52,7 +52,8 @@ in `charger-events.v1`, so older events stay valid.
 - **Chain**: back-to-back sessions. An ended session joins the station's chain if it started no
   more than `chainGapMs` after the previous chain link ended; otherwise it starts a new chain.
   Sessions on different EVSEs share one chain, because they share the station's supply. A session
-  that ended with no `Power.Offered` reading breaks the chain: nothing says the offer kept falling.
+  that ended with no `Power.Offered` reading breaks the chain, and so does the end of a transaction
+  the station never saw: nothing says the offer kept falling through it.
   At most `maxChain` links are kept.
 - **Fall**: the longest run of links ending with this session in which each link's offer is no
   more than the previous link's offer plus `toleranceShare × reference`.
@@ -65,7 +66,7 @@ in `charger-events.v1`, so older events stay valid.
 | `Depleting` | The fall has at least `minChain` links, the session offer ≤ `depletedShare × reference`, and the offer has dropped by at least `dropShare × reference` since the fall began |
 | `Full` | Not depleting, and the session offer ≥ `fullShare × reference` |
 | `Limited` | Not depleting, and less than that. Nothing says why: heat, a site cap, a module, a charging profile |
-| `Unknown` | The session had no `Power.Offered` reading, there is no reference, or the station never saw the session's start or readings |
+| `Unknown` | The session had no `Power.Offered` reading (a transaction seen only at its end has none), or there is no reference |
 
 | Policy value | `power/v1` |
 |---|---|
@@ -89,8 +90,9 @@ Each summary lists the charger-event seqs its verdict rests on, never empty:
 
 ## 4. The contract: `signals.v1`
 
-- One `SessionPowerSummarised` per `TransactionEnded` in `charger-events.v1`, even for a
-  transaction whose start this station never saw (`Unknown`, `startedAt: null`).
+- One `SessionPowerSummarised` per `TransactionEnded` in `charger-events.v1`. A transaction whose
+  start was missed but whose readings arrived is judged like any other, with `startedAt` set to its
+  first reading. One seen only at its end is `Unknown` with `startedAt: null`.
 - Key `chargerId`. Event ID `${chargerId}:power:${seq}`; `seq` counts the station's summaries
   from 1 with no gaps, so a consumer deduplicates on it.
 - `session.sourceSeq` is the transaction end's seq in `charger-events.v1`, so a consumer of both
@@ -99,9 +101,10 @@ Each summary lists the charger-event seqs its verdict rests on, never empty:
 - Fields: `transactionRef`, `evseId`, `startedAt`, `endedAt`, `supply`, `lowestOfferedW`,
   `meanOfferedW`, `meanDrawnW`, `referenceW`, `chain`, `evidence.chargerEventSeqs`, `sourceSeq`,
   `policyVersion`. `supply` is an extensible enum: a consumer treats an unknown value as `Unknown`.
-- Published through charger-health's transactional outbox, in the same transaction as the
-  aggregate and the read model (`health.session_power`), so each summary is published once
-  (ADR 0006).
+- Written to charger-health's transactional outbox in the same transaction as the aggregate and the
+  read model (`health.session_power`), so each summary is recorded exactly once. The relay delivers
+  at least once: after a crash it can publish a summary again, so a consumer deduplicates on
+  `seq` or the event ID (ADR 0006).
 
 ## 5. Who reads it
 
@@ -145,7 +148,7 @@ behind an on-site battery. The numbers are illustrative, not any product's
 | Grid connection refilling the battery | 6 kW, all the time |
 | Battery | 8 kWh; full offer at or above 75% charge, falling in a straight line to 10 kW at 25% |
 | Below 25% | No new session starts until the battery is back to 50%. A running session keeps 10 kW |
-| Queues | On half the days, 3 to 7 drivers arrive 1 to 2 minutes apart, taking the EVSEs in turn |
+| Queues | On half the days, 3 to 7 drivers arrive 1 to 2 minutes apart, taking the EVSEs in turn. A queue stops at a reported outage; an outage due while a driver is charging starts when that session ends |
 
 A driver who arrives while the battery refuses plays `siteDepleted`: the charger starts the
 transaction, reports `SuspendedEVSE` (2.0.1), offers 0 W and delivers nothing. Its hidden label is

@@ -46,10 +46,14 @@ describe('sameAnswer: what makes a reclassification', () => {
     ['unknown reason', { unknownReason: 'ConflictingEvidence' }],
     ['confidence', { confidence: 'pattern' }],
     ['MREC code', { mrec: { code: 'CX001', unmappedReason: null } }],
-    ['reason no code applies', { mrec: { code: null, unmappedReason: 'NoCodeForCause' } }],
     ['rule', { rule: 'charger.restart' }],
     ['next action', { nextAction: 'WatchForRepeats' }],
   ])('a different %s alone is a different answer', (_, change) => {
     expect(sameAnswer(base, { ...base, ...change })).toBe(false);
+  });
+
+  it('with no code on either side, a different reason why is a different answer', () => {
+    const none: Attribution = { ...base, mrec: { code: null, unmappedReason: 'NoCodeForCause' } };
+    expect(sameAnswer(none, { ...none, mrec: { code: null, unmappedReason: 'CodeNotInMrec' } })).toBe(false);
   });
 });

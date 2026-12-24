@@ -107,9 +107,12 @@ failure.
 The answers are served, not only computed. The query API lists failed attempts with who failed, the
 rule, the MREC code, the next action and the evidence (`GET /v1/failures`), and counts them by
 domain and by rule (`GET /v1/fleet/attribution`). The dashboard's fleet page shows who failed and
-the share left Unknown; each charger page shows every attempt's answer and what to do next, with the
-rule and evidence on hover. On every load, `verify` reads both endpoints and requires them to equal
-a replay of the stored evidence, failure by failure.
+the share left Unknown; each charger page lists its newest 200 attempts, each failed one with its
+answer and what to do next, and the rule and evidence a click away. On every load, `verify` reads
+the failures through the API and requires each answer (domain, code or Unknown reason, rule, next
+action, policy) to equal a replay of the stored evidence; a different revision or evidence is
+reported, not gated. When the stack holds only that run's chargers, it also requires the fleet's
+report to equal the replayed failures counted.
 
 The demo dashboard shows more Unknown answers than the simulation: 49% of 1,376 failed attempts
 in the baseline fleet, against 28% of 978 offline. The difference is exactly the 398 extra attempts

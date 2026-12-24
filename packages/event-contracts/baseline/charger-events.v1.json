@@ -940,6 +940,9 @@
             },
             "socPercent": {
               "type": ["number", "null"]
+            },
+            "powerOfferedW": {
+              "type": ["number", "null"]
             }
           },
           "required": [

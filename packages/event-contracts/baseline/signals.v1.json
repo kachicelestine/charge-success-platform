@@ -1,0 +1,110 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.csp.dev/signals.v1.json",
+  "title": "signals.v1",
+  "description": "What charger-health concluded from what chargers report. SessionPowerSummarised: one per transaction end, with the power the station offered against the most it has offered, and whether back-to-back sessions drained it. Consumers must ignore unknown types and verdicts.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "SessionPowerSummarised"
+        },
+        "session": {
+          "type": "object",
+          "properties": {
+            "transactionRef": {
+              "type": "string"
+            },
+            "evseId": {
+              "type": ["integer", "null"]
+            },
+            "startedAt": {
+              "type": ["string", "null"],
+              "format": "date-time"
+            },
+            "endedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "supply": {
+              "type": "string",
+              "enum": ["Full", "Limited", "Depleting", "Exhausted", "Unknown"],
+              "x-extensible": true
+            },
+            "lowestOfferedW": {
+              "type": ["number", "null"]
+            },
+            "meanOfferedW": {
+              "type": ["number", "null"]
+            },
+            "meanDrawnW": {
+              "type": ["number", "null"]
+            },
+            "referenceW": {
+              "type": ["number", "null"]
+            },
+            "chain": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "chargerEventSeqs": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "required": ["chargerEventSeqs"],
+              "additionalProperties": true
+            },
+            "sourceSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "policyVersion": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "transactionRef",
+            "evseId",
+            "startedAt",
+            "endedAt",
+            "supply",
+            "lowestOfferedW",
+            "meanOfferedW",
+            "meanDrawnW",
+            "referenceW",
+            "chain",
+            "evidence",
+            "sourceSeq",
+            "policyVersion"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "chargerId", "seq", "occurredAt", "type", "session"],
+      "additionalProperties": true
+    }
+  ],
+  "x-extensible": true
+}

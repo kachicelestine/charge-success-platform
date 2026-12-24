@@ -71,6 +71,18 @@ channels:
       failureEvent:
         payload:
           $ref: './baseline/failures.v1.json'
+  signals:
+    address: signals.v1
+    description: |
+      What charger-health concluded from what chargers report. SessionPowerSummarised: one per
+      transaction end, with the power the station offered (Power.Offered) against the most it has
+      offered, and a supply verdict: Full, Limited, Depleting (the offer fell session over session
+      through back-to-back sessions), Exhausted (a depleting chain reached nothing to offer) or
+      Unknown. Key = chargerId; seq is gap-free per station. Spec: docs/specs/power-signals.md.
+    messages:
+      signalEvent:
+        payload:
+          $ref: './baseline/signals.v1.json'
 operations:
   gatewayMirrorsFrames:
     action: send
@@ -102,6 +114,9 @@ operations:
   diagnosticsPublishesFailures:
     action: send
     channel: { $ref: '#/channels/failures' }
+  healthPublishesSignals:
+    action: send
+    channel: { $ref: '#/channels/signals' }
   collectorPublishesStatusObservations:
     action: send
     channel: { $ref: '#/channels/statusObservations' }

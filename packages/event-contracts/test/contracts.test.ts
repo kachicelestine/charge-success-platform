@@ -8,6 +8,7 @@ import {
   type JsonSchema,
   type OcppFrameRecordV1,
   type SessionEventV1,
+  type SignalEventV1,
   type StatusObservationV1,
   TOPICS,
 } from '../src/index.ts';
@@ -90,6 +91,26 @@ describe('conformance: TS types and JSON Schemas agree', () => {
     expect(v.check('charger-events.v1', e)).toMatchObject({ ok: true });
     const { connectorId: _, ...broken } = e.data;
     expect(v.check('charger-events.v1', { ...e, data: broken }).ok).toBe(false);
+  });
+
+  it('accepts a meter sample with and without the Power.Offered added after release', () => {
+    const sample = (data: object) => ({
+      ...envelope,
+      type: 'MeterSampled',
+      data: {
+        evseId: 1,
+        connectorId: 1,
+        transactionRef: 'CP-1/7',
+        energyWh: 10,
+        powerW: 0,
+        voltageV: null,
+        socPercent: null,
+        ...data,
+      },
+    });
+    for (const offered of [{}, { powerOfferedW: null }, { powerOfferedW: 50_000 }])
+      expect(v.check('charger-events.v1', sample(offered))).toMatchObject({ ok: true });
+    expect(v.check('charger-events.v1', sample({ powerOfferedW: '50kW' })).ok).toBe(false);
   });
 
   it('accepts attempt and session events', () => {
@@ -263,6 +284,36 @@ describe('conformance: TS types and JSON Schemas agree', () => {
     for (const e of events) expect(v.check('failures.v1', e)).toMatchObject({ ok: true });
     const bad = { ...events[0], failure: { ...failure, domain: 'Driver' } };
     expect(v.check('failures.v1', bad)).toMatchObject({ ok: false });
+  });
+});
+
+describe('signals.v1', () => {
+  it('accepts a session power summary, and rejects one without its evidence', () => {
+    const e: SignalEventV1 = {
+      id: 'CP-1:power:1',
+      chargerId: 'CP-1',
+      seq: 1,
+      occurredAt: at,
+      type: 'SessionPowerSummarised',
+      session: {
+        transactionRef: 'CP-1/7',
+        evseId: 1,
+        startedAt: null,
+        endedAt: at,
+        supply: 'Exhausted',
+        lowestOfferedW: 0,
+        meanOfferedW: 0,
+        meanDrawnW: 0,
+        referenceW: 50_000,
+        chain: 4,
+        evidence: { chargerEventSeqs: [3, 9, 15, 21] },
+        sourceSeq: 21,
+        policyVersion: 'power/v1',
+      },
+    };
+    expect(v.check('signals.v1', e)).toMatchObject({ ok: true });
+    const { evidence: _, ...bare } = e.session;
+    expect(v.check('signals.v1', { ...e, session: bare }).ok).toBe(false);
   });
 });
 

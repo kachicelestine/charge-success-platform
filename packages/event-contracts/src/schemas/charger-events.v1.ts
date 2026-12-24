@@ -25,8 +25,11 @@ const envelope = {
   source: obj({ connectionId: str, frameSeq: nat, messageId: nstr, action: nstr }),
 };
 
-const variant = (type: string, data: Record<string, JsonSchema>): JsonSchema =>
-  obj({ ...envelope, type: lit(type), data: obj(data) });
+const variant = (
+  type: string,
+  data: Record<string, JsonSchema>,
+  optional: Record<string, JsonSchema> = {},
+): JsonSchema => obj({ ...envelope, type: lit(type), data: obj(data, optional) });
 
 export const CHARGER_EVENT_TYPES = [
   'ChargerConnected',
@@ -101,15 +104,20 @@ export const ChargerEventsV1: JsonSchema = {
       evseId: nint,
       state: oneOfStr(['Charging', 'EVConnected', 'SuspendedEV', 'SuspendedEVSE', 'Idle']),
     }),
-    variant('MeterSampled', {
-      evseId: nat,
-      connectorId: nint,
-      transactionRef: nstr,
-      energyWh: nnum,
-      powerW: nnum,
-      voltageV: nnum,
-      socPercent: nnum,
-    }),
+    variant(
+      'MeterSampled',
+      {
+        evseId: nat,
+        connectorId: nint,
+        transactionRef: nstr,
+        energyWh: nnum,
+        powerW: nnum,
+        voltageV: nnum,
+        socPercent: nnum,
+      },
+      // Power.Offered, added after release: the most the charger offered, whatever the car drew.
+      { powerOfferedW: nnum },
+    ),
     variant('TransactionEnded', { transactionRef: str, evseId: nint, meterStopWh: nnum, stopReason: nstr }),
     variant('DeviceEventReported', {
       evseId: nint,

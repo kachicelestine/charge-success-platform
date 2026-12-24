@@ -64,6 +64,8 @@ export type ChargerEventDataV1 = {
     transactionRef: string | null;
     energyWh: number | null;
     powerW: number | null;
+    /** Optional: added after v1 shipped. Null or absent when the charger sent no Power.Offered. */
+    powerOfferedW?: number | null;
     voltageV: number | null;
     socPercent: number | null;
   };
@@ -266,6 +268,37 @@ export type FailureEventV1 =
       previous: { domain: FaultDomainV1; rule: string; revision: number };
     };
 
+// ── signals.v1 ────────────────────────────────────────────────────────────────
+/** Extensible: consumers treat a verdict they don't know as `Unknown`. */
+export type SupplyVerdictV1 = 'Full' | 'Limited' | 'Depleting' | 'Exhausted' | 'Unknown';
+export type SessionPowerV1 = {
+  transactionRef: string;
+  evseId: number | null;
+  /** When charger-health first saw the transaction; null if it saw only the end. */
+  startedAt: string | null;
+  endedAt: string;
+  supply: SupplyVerdictV1;
+  lowestOfferedW: number | null;
+  meanOfferedW: number | null;
+  meanDrawnW: number | null;
+  /** The most this station has offered, in W. */
+  referenceW: number | null;
+  /** Back-to-back sessions so far, this one included; 0 when it joined no chain. */
+  chain: number;
+  evidence: { chargerEventSeqs: number[] };
+  /** The charger-event seq of the transaction's end, which decided this summary. */
+  sourceSeq: number;
+  policyVersion: string;
+};
+export type SignalEventV1 = {
+  id: string;
+  chargerId: string;
+  seq: number;
+  occurredAt: string;
+  type: 'SessionPowerSummarised';
+  session: SessionPowerV1;
+};
+
 export type TopicPayloads = {
   'ocpp.frames.v1': OcppFrameRecordV1;
   'charger-events.v1': ChargerEventV1;
@@ -273,4 +306,5 @@ export type TopicPayloads = {
   'sessions.v1': SessionEventV1;
   'status-observations.v1': StatusObservationV1;
   'failures.v1': FailureEventV1;
+  'signals.v1': SignalEventV1;
 };

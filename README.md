@@ -111,6 +111,12 @@ the share left Unknown; each charger page shows every attempt's answer and what 
 rule and evidence on hover. On every load, `verify` reads both endpoints and requires them to equal
 a replay of the stored evidence, failure by failure.
 
+The demo dashboard shows more Unknown answers than the simulation: 49% of 1,376 failed attempts
+in the baseline fleet, against 28% of 978 offline. The difference is exactly the 398 extra attempts
+a compressed replay creates (above): a card tap split from its plug-in, with nothing after it that
+names a side, so Unknown is the right answer. Every other answer is the same as offline. The
+offline 28% are failures whose evidence can't tell the sides apart, where only Unknown is right.
+
 ## Quickstart
 
 Docker is the only requirement: Docker Desktop, or Docker Engine with Compose 2.30 or later, with

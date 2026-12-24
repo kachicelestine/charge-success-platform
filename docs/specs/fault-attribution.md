@@ -307,7 +307,10 @@ days, half of them behind a simulated on-site battery. The v1 row is
   failure's answer, revision and evidence, read through the query API, match the in-memory replay of
   the stored evidence, 1,376 failures in baseline and 23 in smoke, and the API's attribution report
   equals those failures counted. The live count differs from the offline 978 because a
-  compressed run dates Authorize by the receive clock (metric spec §9).
+  compressed run dates Authorize by the receive clock (metric spec §9): the extra failures are
+  taps split from their plug-ins, and every extra answer is Unknown. Baseline is 49.0% Unknown live
+  against 28.2% offline (674 against 276), with the other domains' counts the same (Vehicle 55,
+  Charger 114, Service 533, Power 0); smoke is 43.5% against 27.8% (10 of 23 against 5 of 18).
 
 ## 10. How this was checked
 

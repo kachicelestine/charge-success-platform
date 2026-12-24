@@ -324,8 +324,8 @@ const pollsArb = fc
 const RUNS = { numRuns: 200 };
 
 describe('FeedSnapshot properties', () => {
-  it('replaying the stored facts rebuilds exactly the live state', () => {
-    fc.assert(
+  it('replaying the stored facts rebuilds exactly the live state', async () => {
+    await fc.assert(
       fc.property(pollsArb, (polls) => {
         const { state, events } = run(polls);
         expect(replayFeed(FEED, events)).toEqual(state);
@@ -334,8 +334,8 @@ describe('FeedSnapshot properties', () => {
     );
   });
 
-  it('facts are numbered 1..n with no gap and no repeat, and every poll ends with FeedPolled', () => {
-    fc.assert(
+  it('facts are numbered 1..n with no gap and no repeat, and every poll ends with FeedPolled', async () => {
+    await fc.assert(
       fc.property(pollsArb, (polls) => {
         const { events, perPoll } = run(polls);
         expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
@@ -346,8 +346,8 @@ describe('FeedSnapshot properties', () => {
     );
   });
 
-  it('repeating a complete poll establishes nothing new', () => {
-    fc.assert(
+  it('repeating a complete poll establishes nothing new', async () => {
+    await fc.assert(
       fc.property(pollsArb, outcomeArb, (polls, last) => {
         if (last.kind !== 'Complete') return;
         const { perPoll } = run([...polls, poll(T0 + 100 * MIN, last), poll(T0 + 105 * MIN, last)]);
@@ -357,8 +357,8 @@ describe('FeedSnapshot properties', () => {
     );
   });
 
-  it('a partial or failed poll never makes an EVSE vanish', () => {
-    fc.assert(
+  it('a partial or failed poll never makes an EVSE vanish', async () => {
+    await fc.assert(
       fc.property(pollsArb, (polls) => {
         const { perPoll } = run(polls);
         polls.forEach((p, i) => {
@@ -369,8 +369,8 @@ describe('FeedSnapshot properties', () => {
     );
   });
 
-  it('after a complete poll the state holds exactly the EVSEs that poll saw', () => {
-    fc.assert(
+  it('after a complete poll the state holds exactly the EVSEs that poll saw', async () => {
+    await fc.assert(
       fc.property(pollsArb, (polls) => {
         const lastComplete = polls.findLastIndex((p) => p.outcome.kind === 'Complete');
         if (lastComplete < 0 || lastComplete !== polls.length - 1) return;
@@ -383,8 +383,8 @@ describe('FeedSnapshot properties', () => {
     );
   });
 
-  it('a status fact always differs from the status before it', () => {
-    fc.assert(
+  it('a status fact always differs from the status before it', async () => {
+    await fc.assert(
       fc.property(pollsArb, (polls) => {
         const { events } = run(polls);
         for (const e of events)

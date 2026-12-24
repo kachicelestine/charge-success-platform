@@ -25,13 +25,13 @@ describe('mirrorOrder: replaying evidence in the order the gateway mirrored it',
     expect(mirrorOrder(rows).map((r) => r.seq)).toEqual([57, 58, 59, 60]);
   });
 
-  it('for any receive times: per-connection seq order, every row exactly once, chargers apart', () => {
+  it('for any receive times: per-connection seq order, every row exactly once, chargers apart', async () => {
     const conn = fc.record({
       charger: fc.constantFrom('SIM-001', 'SIM-002'),
       connection: fc.constantFrom('a', 'b', 'c'),
       times: fc.array(fc.integer({ min: 0, max: 10_000 }), { minLength: 1, maxLength: 20 }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uniqueArray(conn, { selector: (c) => `${c.charger}/${c.connection}`, maxLength: 5 }),
         (cs) => {

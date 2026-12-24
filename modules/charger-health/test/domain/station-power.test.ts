@@ -309,8 +309,8 @@ const histories = fc
   });
 
 describe('StationPower properties', () => {
-  it('every transaction end gets exactly one summary, with evidence at or before it', () => {
-    fc.assert(
+  it('every transaction end gets exactly one summary, with evidence at or before it', async () => {
+    await fc.assert(
       fc.property(histories, (obs) => {
         const { events } = play(obs);
         const ends = obs.filter((o) => o.kind === 'TransactionEnded');
@@ -324,8 +324,8 @@ describe('StationPower properties', () => {
     );
   });
 
-  it('the reference is the most offered so far, and no offer exceeds it', () => {
-    fc.assert(
+  it('the reference is the most offered so far, and no offer exceeds it', async () => {
+    await fc.assert(
       fc.property(histories, (obs) => {
         let most: number | null = null;
         let s = emptyStationPower('CP' as ChargerId);
@@ -342,8 +342,8 @@ describe('StationPower properties', () => {
     );
   });
 
-  it('redelivery changes nothing: replaying any earlier observations emits the same summaries', () => {
-    fc.assert(
+  it('redelivery changes nothing: replaying any earlier observations emits the same summaries', async () => {
+    await fc.assert(
       fc.property(histories, fc.array(fc.tuple(fc.nat(), fc.nat()), { maxLength: 6 }), (obs, replays) => {
         const once = play(obs);
         const withReplays: PowerObservation[] = [];
@@ -359,8 +359,8 @@ describe('StationPower properties', () => {
     );
   });
 
-  it('a verdict never depends on what came after it: a prefix gives the same summaries', () => {
-    fc.assert(
+  it('a verdict never depends on what came after it: a prefix gives the same summaries', async () => {
+    await fc.assert(
       fc.property(histories, fc.nat(), (obs, cut) => {
         const k = cut % (obs.length + 1);
         expect(play(obs.slice(0, k)).events).toEqual(
@@ -370,8 +370,8 @@ describe('StationPower properties', () => {
     );
   });
 
-  it('keeps its state bounded: at most maxChain links', () => {
-    fc.assert(
+  it('keeps its state bounded: at most maxChain links', async () => {
+    await fc.assert(
       fc.property(histories, (obs) => {
         expect(play(obs).state.chain.length).toBeLessThanOrEqual(p.maxChain);
       }),

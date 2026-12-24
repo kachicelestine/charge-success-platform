@@ -183,9 +183,9 @@ describe('status time', () => {
     });
   });
 
-  it('every millisecond of published time in the window lands in exactly one interval', () => {
+  it('every millisecond of published time in the window lands in exactly one interval', async () => {
     const span = fc.tuple(fc.integer({ min: 0, max: 500 }), fc.integer({ min: 1, max: 200 }));
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(span, { maxLength: 8 }),
         fc.array(span, { maxLength: 8 }),

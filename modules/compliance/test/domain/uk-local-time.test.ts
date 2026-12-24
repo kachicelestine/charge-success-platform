@@ -79,13 +79,13 @@ describe('UK access hours', () => {
     ]);
   });
 
-  it('returns sorted, disjoint parts inside the window, for any hours and window', () => {
+  it('returns sorted, disjoint parts inside the window, for any hours and window', async () => {
     const hhmm = fc
       .tuple(fc.integer({ min: 0, max: 23 }), fc.integer({ min: 0, max: 59 }))
       .map(([h, m]) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
     const period = fc.tuple(fc.integer({ min: 1, max: 7 }), hhmm, fc.oneof(hhmm, fc.constant('24:00')));
     const from = fc.integer({ min: Date.parse('2026-01-01'), max: Date.parse('2027-12-31') });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(period, { maxLength: 6 }),
         from,

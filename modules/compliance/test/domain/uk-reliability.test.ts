@@ -77,8 +77,8 @@ describe('uk-pcpr-2023-reg7@v1', () => {
     expect([r.law, r.guidance, r.reliableOnlyIfIneligible, r.coverage]).toEqual([null, null, null, null]);
   });
 
-  it('accounts for every millisecond of rapid time, and the law never reads lower than the guidance', () => {
-    fc.assert(
+  it('accounts for every millisecond of rapid time, and the law never reads lower than the guidance', async () => {
+    await fc.assert(
       fc.property(intervals, windows, (xs, w) => {
         const r = assessUkReliability(xs, w, pack);
         const clipped = (i: (typeof xs)[number]) =>
@@ -108,8 +108,8 @@ describe('uk-pcpr-2023-reg7@v1', () => {
     );
   });
 
-  it('assesses a rapid EVSE only inside its access hours', () => {
-    fc.assert(
+  it('assesses a rapid EVSE only inside its access hours', async () => {
+    await fc.assert(
       fc.property(intervals, windows, (xs, w) => {
         const r = assessUkReliability(xs, w, pack);
         let open = 0;

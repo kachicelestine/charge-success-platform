@@ -183,8 +183,8 @@ const carry = fc.constantFrom(5 * MIN, 30 * MIN, 120 * MIN);
 const sum = (t: Record<string, number>) => Object.values(t).reduce((a, b) => a + b, 0);
 
 describe('unobserved-cause@v1 properties', () => {
-  it("the causes add up to each pack's unobserved time", () => {
-    fc.assert(
+  it("the causes add up to each pack's unobserved time", async () => {
+    await fc.assert(
       fc.property(intervals, attempts, windows, carry, (is, as, w, c) => {
         expect(sum(unobservedByCause(is, as, w, uk, c).timeMs)).toBe(
           assessUkReliability(is, w, UK_PCPR_2023_REG7_V1).timeMs.unobserved,
@@ -196,8 +196,8 @@ describe('unobserved-cause@v1 properties', () => {
     );
   });
 
-  it('never blames the feed without a refusal, and relabelling a refusal never adds blame', () => {
-    fc.assert(
+  it('never blames the feed without a refusal, and relabelling a refusal never adds blame', async () => {
+    await fc.assert(
       fc.property(
         intervals,
         attempts,
@@ -221,8 +221,8 @@ describe('unobserved-cause@v1 properties', () => {
     );
   });
 
-  it('with no polls at all, every unobserved moment is ours: not polled', () => {
-    fc.assert(
+  it('with no polls at all, every unobserved moment is ours: not polled', async () => {
+    await fc.assert(
       fc.property(intervals, windows, carry, (is, w, c) => {
         const r = unobservedByCause(is, [], w, afirAssessedParts, c);
         expect(r.timeMs.notPolled).toBe(assessAfirData(is, w, EU_AFIR_ART20_DATA_V1).timeMs.unobserved);

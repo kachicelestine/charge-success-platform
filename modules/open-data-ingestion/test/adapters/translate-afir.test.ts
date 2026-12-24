@@ -77,7 +77,7 @@ describe('DATEX II AFIR translation', () => {
     expect(datexStatusOf({ value: '' })).toBeNull();
   });
 
-  it('never reads another spelling as standard: OCPI words in a DATEX II feed stay unrecognised', () => {
+  it('never reads another spelling as standard: OCPI words in a DATEX II feed stay unrecognised', async () => {
     const nine = new Set([
       'available',
       'blocked',
@@ -89,7 +89,7 @@ describe('DATEX II AFIR translation', () => {
       'reserved',
       'unknown',
     ]);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string({ minLength: 1 }),

@@ -327,8 +327,8 @@ describe('attribution/v1: properties over any evidence', () => {
     'DecisionWindowExpired',
   );
 
-  it('one domain, or Unknown exactly with a reason; a code or a reason for none; only facts it was given', () => {
-    fc.assert(
+  it('one domain, or Unknown exactly with a reason; a code or a reason for none; only facts it was given', async () => {
+    await fc.assert(
       fc.property(reasonArb, fc.array(factArb, { maxLength: 8 }), (reason, makers) => {
         resetSeq();
         const facts = makers.map((m) => m());
@@ -342,8 +342,8 @@ describe('attribution/v1: properties over any evidence', () => {
     );
   });
 
-  it('the answer depends on the set of facts, never their order', () => {
-    fc.assert(
+  it('the answer depends on the set of facts, never their order', async () => {
+    await fc.assert(
       fc.property(reasonArb, fc.array(factArb, { maxLength: 8 }), fc.integer(), (reason, makers, seed) => {
         resetSeq();
         const facts = makers.map((m) => m());

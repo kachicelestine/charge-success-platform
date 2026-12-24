@@ -409,8 +409,8 @@ describe('StationDiagnosis: properties', () => {
       (a, i): DiagnosisInput => ({ kind: 'Attempt', seq: i + 1, at: a.decidedAt as Instant, failed: a }),
     );
 
-  it('the final answers do not depend on how the two topics interleave, late facts included', () => {
-    fc.assert(
+  it('the final answers do not depend on how the two topics interleave, late facts included', async () => {
+    await fc.assert(
       fc.property(
         dayArb,
         fc.boolean(),
@@ -438,8 +438,8 @@ describe('StationDiagnosis: properties', () => {
     );
   });
 
-  it('every failed attempt gets exactly one case; revisions count up by one; event seqs have no gaps', () => {
-    fc.assert(
+  it('every failed attempt gets exactly one case; revisions count up by one; event seqs have no gaps', async () => {
+    await fc.assert(
       fc.property(dayArb, (kinds) => {
         const { facts, attempts } = day(kinds);
         const { events, state } = run([

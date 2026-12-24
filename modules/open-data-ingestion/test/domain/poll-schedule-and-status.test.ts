@@ -56,8 +56,8 @@ describe('poll schedule', () => {
     expect(nextPollDelayMs(FIVE_MIN, 40, 30 * 86_400_000, 0.9)).toBe(30 * 86_400_000);
   });
 
-  it('is never shorter than the interval minus jitter, nor than one second, nor longer than the cap allows', () => {
-    fc.assert(
+  it('is never shorter than the interval minus jitter, nor than one second, nor longer than the cap allows', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 86_400_000 }),
         fc.nat(50),

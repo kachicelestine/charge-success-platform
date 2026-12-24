@@ -39,8 +39,8 @@ describe('eu-afir-art20-data@v1', () => {
     expect(r).toMatchObject({ pack: 'eu-afir-art20-data@v1', freshness: 'NotMeasurable' });
   });
 
-  it('accounts for every millisecond of published time in the window', () => {
-    fc.assert(
+  it('accounts for every millisecond of published time in the window', async () => {
+    await fc.assert(
       fc.property(intervals, windows, (xs, w) => {
         const r = assessAfirData(xs, w, pack);
         const total = xs.reduce(

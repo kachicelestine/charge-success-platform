@@ -16,8 +16,10 @@ export const healthQueries = (rm: HealthReadModel) => ({
       evseId: r.evseId,
       ...summarise(r.time),
     })),
-  /** Outage segments overlapping [from, to) (ADR 0023): what compliance's NEVI pack reads. */
+  /** Outage segments overlapping [from, to) (ADR 0023). */
   outages: (range: InstantRange) => rm.outageSegments(range),
+  /** Per-port time and the segments overlapping the days, from one snapshot: what the NEVI pack reads. */
+  portTimeAndOutages: (range: DayRange) => rm.portTimeAndOutages(range),
   portStates: (chargerId?: string) => rm.portStates(chargerId),
 });
 export type HealthQueries = ReturnType<typeof healthQueries>;

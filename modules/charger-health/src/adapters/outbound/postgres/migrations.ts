@@ -105,7 +105,9 @@ export const HEALTH_MIGRATIONS: readonly Migration[] = [
   { id: '0005_outbox', sql: outboxTableSql(HEALTH_SCHEMA) },
   {
     // ADR 0023. A row is written once when a port enters Down or Offline and updated once when it
-    // leaves; at most one row per port is open (ended_seq null).
+    // leaves; at most one row per port is open (ended_seq null). outage_segment_marks holds, per
+    // charger, the last seq the segments reflect, so the writer can tell when another writer (an
+    // older version without segments) moved the aggregate in between.
     id: '0006_outage_segments',
     sql: `
       CREATE TABLE health.outage_segments (
@@ -115,6 +117,7 @@ export const HEALTH_MIGRATIONS: readonly Migration[] = [
         started_at   timestamptz NOT NULL,
         state        text        NOT NULL CHECK (state IN ('Down', 'Offline')),
         station_wide boolean     NOT NULL,
+        prev_state   text        NOT NULL CHECK (prev_state IN ('Up', 'Down', 'Offline', 'Unknown')),
         ended_seq    bigint,
         ended_at     timestamptz,
         next_state   text        CHECK (next_state IN ('Up', 'Down', 'Offline', 'Unknown')),
@@ -124,6 +127,10 @@ export const HEALTH_MIGRATIONS: readonly Migration[] = [
       );
       CREATE UNIQUE INDEX outage_segments_one_open ON health.outage_segments (charger_id, evse_id)
         WHERE ended_seq IS NULL;
-      CREATE INDEX outage_segments_started ON health.outage_segments (started_at);`,
+      CREATE INDEX outage_segments_started ON health.outage_segments (started_at);
+      CREATE TABLE health.outage_segment_marks (
+        charger_id text   PRIMARY KEY,
+        last_seq   bigint NOT NULL
+      );`,
   },
 ];

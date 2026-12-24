@@ -31,6 +31,6 @@ export const applyHealthEvents =
       if (state === loaded) return ok({ changes: 0 });
       const saved = await tx.saveHealth(state, loaded.version);
       if (!saved.ok) return saved;
-      await tx.project(cmd.chargerId, accruals, events, state);
+      await tx.project(cmd.chargerId, accruals, events, state, loaded.lastSeq);
       return ok({ changes: events.length });
     });

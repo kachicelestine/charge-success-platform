@@ -5,6 +5,7 @@ import type {
   InstantRange,
   OutageSegmentView,
   PortStateView,
+  PortTimeAndOutages,
 } from '../../application/ports/health-read-model.ts';
 import type {
   ConcurrencyConflict,
@@ -25,12 +26,19 @@ export class InMemoryHealthStore implements HealthUnitOfWork, HealthReadModel {
   readonly states = new Map<string, PortStateView>();
   /** Outage segments by `chargerId|evseId|startedSeq`. */
   readonly segments = new Map<string, OutageSegmentView>();
+  /** Per charger, the last seq the segments reflect (see `HealthTransaction.project`). */
+  readonly marks = new Map<string, number>();
 
   async run<T, E>(work: (tx: HealthTransaction) => Promise<Result<T, E>>): Promise<Result<T, E>> {
     const stations = new Map<ChargerId, StationHealth>();
     const rows: Row[] = [];
     const states: PortStateView[] = [];
-    const changes: { chargerId: string; change: SegmentChange }[] = [];
+    const projected: {
+      chargerId: string;
+      changes: SegmentChange[];
+      previousSeq: number;
+      lastSeq: number;
+    }[] = [];
     const tx: HealthTransaction = {
       loadHealth: async (id) => stations.get(id) ?? this.stations.get(id) ?? null,
       saveHealth: async (s, expected): Promise<Result<void, ConcurrencyConflict>> => {
@@ -40,8 +48,8 @@ export class InMemoryHealthStore implements HealthUnitOfWork, HealthReadModel {
         stations.set(s.chargerId, { ...s, version: expected + 1 });
         return ok(undefined);
       },
-      project: async (chargerId, accruals, events, state) => {
-        for (const change of segmentChanges(events)) changes.push({ chargerId, change });
+      project: async (chargerId, accruals, events, state, previousSeq) => {
+        projected.push({ chargerId, changes: segmentChanges(events), previousSeq, lastSeq: state.lastSeq });
         for (const a of accruals) rows.push({ chargerId, evseId: a.evseId, day: a.day, time: a.time });
         for (const p of state.ports) {
           states.push({
@@ -63,7 +71,14 @@ export class InMemoryHealthStore implements HealthUnitOfWork, HealthReadModel {
         this.rows.set(key, { ...r, time: addTime(prev?.time ?? zeroTime, r.time) });
       }
       for (const s of states) this.states.set(`${s.chargerId}|${s.evseId}`, s);
-      for (const { chargerId, change: c } of changes) this.applySegment(chargerId, c);
+      for (const { chargerId, changes, previousSeq, lastSeq } of projected) {
+        // Another writer moved the aggregate since the segments were last kept: drop the open ones.
+        if ((this.marks.get(chargerId) ?? 0) !== previousSeq)
+          for (const [k, seg] of this.segments)
+            if (seg.chargerId === chargerId && seg.endedSeq === null) this.segments.delete(k);
+        for (const c of changes) this.applySegment(chargerId, c);
+        this.marks.set(chargerId, lastSeq);
+      }
     }
     return result;
   }
@@ -75,6 +90,7 @@ export class InMemoryHealthStore implements HealthUnitOfWork, HealthReadModel {
         evseId: c.segment.evseId,
         state: c.segment.state,
         stationWide: c.segment.stationWide,
+        previous: c.segment.previous,
         startedAt: Instant.toIso(c.segment.startedAt),
         startedSeq: c.segment.startedSeq,
         endedAt: null,
@@ -138,6 +154,17 @@ export class InMemoryHealthStore implements HealthUnitOfWork, HealthReadModel {
           (s.endedAt === null || Date.parse(s.endedAt) > from),
       )
       .sort((a, b) => byCode(a.chargerId, b.chargerId) || a.evseId - b.evseId || a.startedSeq - b.startedSeq);
+  }
+
+  async portTimeAndOutages(r: DayRange): Promise<PortTimeAndOutages> {
+    return {
+      ports: await this.portTimeByPort(r),
+      segments: await this.outageSegments({
+        from: `${r.fromDay}T00:00:00.000Z`,
+        to: `${r.toDay}T00:00:00.000Z`,
+        ...(r.chargerId === undefined ? {} : { chargerId: r.chargerId }),
+      }),
+    };
   }
 
   async portStates(chargerId?: string): Promise<readonly PortStateView[]> {

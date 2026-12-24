@@ -15,6 +15,8 @@ export type OutageSegment = {
   readonly state: OutageState;
   /** The whole station caused it: the connection dropped, or EVSE 0 reported a fault. */
   readonly stationWide: boolean;
+  /** The state the port came from. Another outage state means this one continues a longer outage. */
+  readonly previous: PortState;
   readonly startedAt: Instant;
   readonly startedSeq: number;
 };
@@ -46,6 +48,7 @@ export const segmentChanges = (events: readonly HealthEvent[]): SegmentChange[] 
               evseId: e.evseId,
               state: e.to,
               stationWide: e.stationWide,
+              previous: e.from,
               startedAt: e.at,
               startedSeq: e.seq,
             },

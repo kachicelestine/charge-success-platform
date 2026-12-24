@@ -76,7 +76,14 @@ describe('segmentChanges', () => {
     expect(port1).toEqual<SegmentChange[]>([
       {
         kind: 'Open',
-        segment: { evseId: 1, state: 'Down', stationWide: false, startedAt: at(T0 + MIN), startedSeq: 4 },
+        segment: {
+          evseId: 1,
+          state: 'Down',
+          stationWide: false,
+          previous: 'Up',
+          startedAt: at(T0 + MIN),
+          startedSeq: 4,
+        },
       },
       { kind: 'Close', evseId: 1, endedAt: at(T0 + 2 * MIN), endedSeq: 5, next: 'Offline' },
       {
@@ -85,6 +92,7 @@ describe('segmentChanges', () => {
           evseId: 1,
           state: 'Offline',
           stationWide: true,
+          previous: 'Down',
           startedAt: at(T0 + 2 * MIN),
           startedSeq: 5,
         },
@@ -93,7 +101,15 @@ describe('segmentChanges', () => {
       { kind: 'Close', evseId: 1, endedAt: at(T0 + 4 * MIN), endedSeq: 6, next: 'Down' },
       {
         kind: 'Open',
-        segment: { evseId: 1, state: 'Down', stationWide: false, startedAt: at(T0 + 4 * MIN), startedSeq: 6 },
+        // It continues the outage: compliance never excludes a segment that came from another one.
+        segment: {
+          evseId: 1,
+          state: 'Down',
+          stationWide: false,
+          previous: 'Offline',
+          startedAt: at(T0 + 4 * MIN),
+          startedSeq: 6,
+        },
       },
       { kind: 'Close', evseId: 1, endedAt: at(T0 + 5 * MIN), endedSeq: 7, next: 'Up' },
     ]);
@@ -106,7 +122,9 @@ describe('segmentChanges', () => {
       { seq: 3, at: at(T0 + MIN), kind: 'StatusReported', evseId: 1, availability: 'Available' },
       { seq: 4, at: at(T0 + 2 * MIN), kind: 'StatusReported', evseId: 1, availability: 'Occupied' },
     ]);
-    expect(segmentChanges(events).map((c) => c.kind)).toEqual(['Open', 'Close']);
+    const changes = segmentChanges(events);
+    expect(changes.map((c) => c.kind)).toEqual(['Open', 'Close']);
+    expect(changes[0]).toMatchObject({ segment: { previous: 'Unknown' } });
   });
 
   // The property that lets compliance trust a segment's length: the segments of a port add up to

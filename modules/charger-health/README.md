@@ -25,7 +25,7 @@ offer, against the most it has offered, and whether back-to-back sessions draine
 | Port state | `Up`, `Down` (faulted or unavailable), `Offline` (charger disconnected) or `Unknown` (before the first report; outside the measured period) |
 | Reported status | What the charger said (`Available`, `Faulted`…). Never called bare "status" in code |
 | Station health | The `StationHealth` aggregate: all ports of one station; a station-level (EVSE 0) fault takes every port down |
-| Outage segment | A maximal interval of one port in one outage state (`Down` or `Offline`): the seq and instant that opened and closed it, the state it went to next, and whether the whole station caused it (disconnected, or EVSE 0 down) |
+| Outage segment | A maximal interval of one port in one outage state (`Down` or `Offline`): the seq and instant that opened and closed it, the state it came from and went to next, and whether the whole station caused it (disconnected, or EVSE 0 down) |
 | Published status | What an open-data feed gives an EVSE: one of OCPI's nine words, or an *unrecognised* value kept raw. Which ones count as working is a rule pack's decision |
 | Status time | Per EVSE, time in each published status, or *unobserved* |
 | Coverage | Time the collector saw the feed: from a complete poll until the next one, for at most 30 minutes |
@@ -55,7 +55,7 @@ offer, against the most it has offered, and whether back-to-back sessions draine
 | `HealthUnitOfWork` / `HealthTransaction` | outbound | `InMemoryHealthStore`, `PostgresHealthStore` (schema `health`) |
 | `HealthReadModel` | outbound (query) | the same two stores |
 | `applyHealthEvents` | command | `createHealthBatchHandler` |
-| `healthQueries` | query | the API; `byPort` and `outages` are `compliance`'s NEVI `PortTimeSource` |
+| `healthQueries` | query | the API; `portTimeAndOutages` (per-port time and the segments, from one read-only snapshot) is `compliance`'s NEVI `PortTimeSource` |
 | `StatusTimeUnitOfWork` / `StatusTimeTransaction` | outbound | `InMemoryStatusTimeStore`, `PostgresStatusTimeStore` (schema `health`) |
 | `StatusTimeReadModel` | outbound (query) | the same two stores |
 | `applyStatusObservations` | command | `createStatusObservationsBatchHandler` |
@@ -71,7 +71,9 @@ offer, against the most it has offered, and whether back-to-back sessions draine
 2. Time accrues once: events at or below the high-water `seq` change nothing, so the additive
    `port_daily` read model never double-counts.
 3. A port's closed and open outage segments add up to its accrued down + offline time, and a port has
-   at most one open segment (property test; a unique partial index in Postgres).
+   at most one open segment (property test; a unique partial index in Postgres). When another writer
+   moved the aggregate without keeping segments (an older release), the charger's open segments are
+   dropped before new ones are written, never closed across time nobody saw (contract test).
 
 ## Invariants (FeedTimeline)
 
@@ -92,7 +94,8 @@ offer, against the most it has offered, and whether back-to-back sessions draine
 
 `station_health` (aggregate JSON + `version`), `port_daily` (additive per-port, per-day time),
 `port_state` (current state), `outage_segments` (one row per segment, written with the aggregate and
-only ever updated to close it; migration 0006). `feed_timeline` (aggregate JSON + `version`), `status_segment` and
+only ever updated to close it) and `outage_segment_marks` (per charger, the aggregate seq its
+segments reach; migration 0006). `feed_timeline` (aggregate JSON + `version`), `status_segment` and
 `coverage_segment` (closed segments, appended once each). `station_power` (aggregate JSON +
 `version`), `session_power` (one row per summary, inserted once), `outbox` (`signals.v1`).
 

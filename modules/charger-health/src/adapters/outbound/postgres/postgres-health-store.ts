@@ -6,6 +6,7 @@ import type {
   InstantRange,
   OutageSegmentView,
   PortStateView,
+  PortTimeAndOutages,
 } from '../../../application/ports/health-read-model.ts';
 import type {
   ConcurrencyConflict,
@@ -33,6 +34,31 @@ const toTime = (r: PortTime): PortTime => ({
   unknownMs: r.unknownMs,
   excludedMs: r.excludedMs,
 });
+
+const selectPortTimeByPort = async (q: Pick<Sql, 'query'>, r: DayRange) => {
+  const { rows } = await q.query<PortTime & { chargerId: string; evseId: number }>(
+    `SELECT charger_id AS "chargerId", evse_id AS "evseId", ${SUMS} FROM health.port_daily WHERE ${WHERE_DAYS}
+     GROUP BY charger_id, evse_id ORDER BY charger_id COLLATE "C", evse_id`,
+    [r.fromDay, r.toDay, r.chargerId ?? null],
+  );
+  return rows.map((row) => ({ chargerId: row.chargerId, evseId: row.evseId, time: toTime(row) }));
+};
+
+const selectOutageSegments = async (
+  q: Pick<Sql, 'query'>,
+  r: InstantRange,
+): Promise<readonly OutageSegmentView[]> => {
+  const { rows } = await q.query<OutageSegmentView>(
+    `SELECT charger_id AS "chargerId", evse_id AS "evseId", state, station_wide AS "stationWide",
+            prev_state AS "previous", started_at AS "startedAt", started_seq AS "startedSeq",
+            ended_at AS "endedAt", ended_seq AS "endedSeq", next_state AS "next"
+     FROM health.outage_segments
+     WHERE started_at < $2::timestamptz AND (ended_at IS NULL OR ended_at > $1::timestamptz) AND ($3::text IS NULL OR charger_id = $3)
+     ORDER BY charger_id COLLATE "C", evse_id, started_seq`,
+    [r.from, r.to, r.chargerId ?? null],
+  );
+  return rows;
+};
 
 const transaction = (sql: Sql): HealthTransaction => ({
   async loadHealth(chargerId) {
@@ -63,7 +89,7 @@ const transaction = (sql: Sql): HealthTransaction => ({
       : err({ kind: 'ConcurrencyConflict', chargerId: health.chargerId });
   },
 
-  async project(chargerId: ChargerId, accruals: readonly Accrual[], events, state) {
+  async project(chargerId: ChargerId, accruals: readonly Accrual[], events, state, previousSeq) {
     // Pre-aggregate per (port, day): one upsert statement cannot touch the same row twice.
     const merged = new Map<string, Accrual>();
     for (const a of accruals) {
@@ -109,6 +135,18 @@ const transaction = (sql: Sql): HealthTransaction => ({
         ],
       );
     }
+    // The segments reflect every event up to the mark. A different mark means a writer that doesn't
+    // keep segments applied events in between: drop this charger's open segments, whose ends it never
+    // recorded, rather than close them across time the port was up (ADR 0023). A charger first seen
+    // here has no mark and no segments, so nothing is dropped.
+    const { rows: marks } = await sql.query<{ lastSeq: number | string }>(
+      'SELECT last_seq AS "lastSeq" FROM health.outage_segment_marks WHERE charger_id = $1',
+      [chargerId],
+    );
+    if (Number(marks[0]?.lastSeq ?? 0) !== previousSeq)
+      await sql.query('DELETE FROM health.outage_segments WHERE charger_id = $1 AND ended_seq IS NULL', [
+        chargerId,
+      ]);
     // In order: a change of one port closes its open segment before it opens the next. Outages are
     // rare next to accruals, so one statement per change is cheap.
     for (const c of segmentChanges(events)) {
@@ -120,8 +158,9 @@ const transaction = (sql: Sql): HealthTransaction => ({
         );
       else
         await sql.query(
-          `INSERT INTO health.outage_segments (charger_id, evse_id, started_seq, started_at, state, station_wide)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
+          `INSERT INTO health.outage_segments
+             (charger_id, evse_id, started_seq, started_at, state, station_wide, prev_state)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
           [
             chargerId,
             c.segment.evseId,
@@ -129,9 +168,15 @@ const transaction = (sql: Sql): HealthTransaction => ({
             Instant.toIso(c.segment.startedAt),
             c.segment.state,
             c.segment.stationWide,
+            c.segment.previous,
           ],
         );
     }
+    await sql.query(
+      `INSERT INTO health.outage_segment_marks (charger_id, last_seq) VALUES ($1, $2)
+       ON CONFLICT (charger_id) DO UPDATE SET last_seq = EXCLUDED.last_seq`,
+      [chargerId, state.lastSeq],
+    );
   },
 });
 
@@ -175,25 +220,26 @@ export class PostgresHealthStore implements HealthUnitOfWork, HealthReadModel {
   }
 
   async portTimeByPort(r: DayRange) {
-    const { rows } = await this.db.query<PortTime & { chargerId: string; evseId: number }>(
-      `SELECT charger_id AS "chargerId", evse_id AS "evseId", ${SUMS} FROM health.port_daily WHERE ${WHERE_DAYS}
-       GROUP BY charger_id, evse_id ORDER BY charger_id COLLATE "C", evse_id`,
-      [r.fromDay, r.toDay, r.chargerId ?? null],
-    );
-    return rows.map((row) => ({ chargerId: row.chargerId, evseId: row.evseId, time: toTime(row) }));
+    return selectPortTimeByPort(this.db, r);
   }
 
   async outageSegments(r: InstantRange): Promise<readonly OutageSegmentView[]> {
-    const { rows } = await this.db.query<OutageSegmentView>(
-      `SELECT charger_id AS "chargerId", evse_id AS "evseId", state, station_wide AS "stationWide",
-              started_at AS "startedAt", started_seq AS "startedSeq",
-              ended_at AS "endedAt", ended_seq AS "endedSeq", next_state AS "next"
-       FROM health.outage_segments
-       WHERE started_at < $2::timestamptz AND (ended_at IS NULL OR ended_at > $1::timestamptz) AND ($3::text IS NULL OR charger_id = $3)
-       ORDER BY charger_id COLLATE "C", evse_id, started_seq`,
-      [r.from, r.to, r.chargerId ?? null],
-    );
-    return rows;
+    return selectOutageSegments(this.db, r);
+  }
+
+  async portTimeAndOutages(r: DayRange): Promise<PortTimeAndOutages> {
+    // One REPEATABLE READ snapshot: a projection that commits between the two reads can't pair a
+    // newly closed segment with port time from before it closed.
+    return this.db.transaction(async (sql) => {
+      await sql.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const ports = await selectPortTimeByPort(sql, r);
+      const segments = await selectOutageSegments(sql, {
+        from: `${r.fromDay}T00:00:00.000Z`,
+        to: `${r.toDay}T00:00:00.000Z`,
+        ...(r.chargerId === undefined ? {} : { chargerId: r.chargerId }),
+      });
+      return { ports, segments };
+    });
   }
 
   async portStates(chargerId?: string): Promise<readonly PortStateView[]> {

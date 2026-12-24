@@ -29,6 +29,7 @@ export type {
   InstantRange,
   OutageSegmentView,
   PortStateView,
+  PortTimeAndOutages,
 } from './application/ports/health-read-model.ts';
 export type {
   ConcurrencyConflict,

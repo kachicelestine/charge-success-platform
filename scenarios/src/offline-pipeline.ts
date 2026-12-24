@@ -1,8 +1,13 @@
 import {
   applyHealthEvents,
+  applyPowerEvents,
   createHealthBatchHandler,
+  createPowerBatchHandler,
   healthQueries,
   InMemoryHealthStore,
+  InMemoryPowerStore,
+  POWER_POLICY_V1,
+  powerQueries,
 } from '@csp/charger-health';
 import {
   applyChargerEvents,
@@ -37,7 +42,8 @@ import type { ScenarioSpec } from './spec.ts';
 
 /**
  * The production topology, in memory: gateway mirror → ocpp-ingestion → charger-events.v1 →
- * charging-sessions, charger-health and diagnostics; charging-sessions → attempts.v1 → diagnostics.
+ * charging-sessions, charger-health (uptime and power signals) and diagnostics; charging-sessions →
+ * attempts.v1 → diagnostics; charger-health → signals.v1.
  * Every hop serialises to JSON and is validated against the published contract, exactly as over
  * Kafka. Used by tests, the CLI and the case study.
  */
@@ -46,6 +52,7 @@ export const createOfflinePipeline = () => {
   const ingestion = new InMemoryIngestionStore();
   const sessions = new InMemoryChargingStore(DEFAULT_POLICIES.success.version);
   const health = new InMemoryHealthStore();
+  const power = new InMemoryPowerStore();
   const diagnostics = new InMemoryDiagnosisStore();
   const relayed: ChargerEvent[] = [];
   let attemptsRelayed = 0;
@@ -65,6 +72,11 @@ export const createOfflinePipeline = () => {
     contracts,
   });
   const toHealth = createHealthBatchHandler({ apply: applyHealthEvents({ uow: health }), contracts });
+  const toPower = createPowerBatchHandler({
+    apply: applyPowerEvents({ uow: power, policy: POWER_POLICY_V1 }),
+    contracts,
+  });
+  let signalsRelayed = 0;
   const diagnosis = { uow: diagnostics, policy: ATTRIBUTION_POLICY_V1 };
   const evidenceToDiagnostics = createDiagnosisChargerEventsHandler({
     apply: diagnose(diagnosis),
@@ -73,10 +85,11 @@ export const createOfflinePipeline = () => {
   const attemptsToDiagnostics = createDiagnosisAttemptsHandler({ apply: diagnose(diagnosis), contracts });
 
   return {
-    stores: { ingestion, sessions, health, diagnostics },
+    stores: { ingestion, sessions, health, power, diagnostics },
     queries: {
       charging: chargingQueries(sessions),
       health: healthQueries(health),
+      power: powerQueries(power),
       diagnosis: diagnosisQueries(diagnostics),
     },
     /** Feeds mirror records in Kafka-sized batches and relays the outbox downstream. */
@@ -90,6 +103,14 @@ export const createOfflinePipeline = () => {
           .map((e) => ({ key: e.chargerId, value: JSON.stringify(toChargerEventV1(e)) }));
         await toSessions(out);
         await toHealth(out);
+        await toPower(out);
+        // signals.v1 has no consumer here yet; each summary is still checked against its contract.
+        for (const m of power.outbox.slice(signalsRelayed)) {
+          const checked = contracts.check('signals.v1', JSON.parse(JSON.stringify(m.value)));
+          if (!checked.ok)
+            throw new Error(`signals.v1 broke its contract: ${checked.error.errors.join('; ')}`);
+        }
+        signalsRelayed = power.outbox.length;
         await evidenceToDiagnostics(out);
         const attempts = sessions.outbox
           .slice(attemptsRelayed)

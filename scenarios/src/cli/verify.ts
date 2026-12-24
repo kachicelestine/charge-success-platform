@@ -3,10 +3,12 @@
 // Verifies a live run (cli/live.ts) in three steps; see src/evidence-replay.ts for why:
 //   1. completeness   every CALL each charger sent reached the evidence store, exactly once, gap-free
 //   2. equivalence    the evidence replayed through the in-memory domain = what the live API serves,
-//                     attempt by attempt, and = who failed in diagnostics' store, failure by failure
+//                     attempt by attempt; = who failed in diagnostics' store, failure by failure; and =
+//                     charger-health's power summaries, session by session
 //   3. fidelity       live vs the faithful (uncompressed) simulation: reported and explained, not gated
 // Exit code 1 when 1 or 2 fails. SIMULATED DATA.
 import { readFileSync } from 'node:fs';
+import type { SessionPowerView } from '@csp/charger-health';
 import type { AttemptView } from '@csp/charging-sessions';
 import type { FailureView } from '@csp/diagnostics';
 import { createDatabase } from '@csp/platform';
@@ -61,14 +63,17 @@ type Summary = {
 
 const db = createDatabase({ url: dbUrl, applicationName: 'csp-verify', max: 2 });
 const ids = manifest.chargers.map((c) => c.chargerId);
-// Diagnostics trails charging-sessions by one topic: wait for its answers to stop changing too.
+// Diagnostics trails charging-sessions by one topic, and power summaries arrive on their own
+// consumer: wait for both to stop changing too.
 const failuresNow = async () => {
-  const { rows } = await db.query<{ n: number; r: number }>(
-    `SELECT count(*)::int AS n, coalesce(sum(revision), 0)::int AS r FROM diagnostics.failures
-     WHERE charger_id = ANY($1::text[])`,
+  const { rows } = await db.query<{ n: number; r: number; p: number }>(
+    `SELECT (SELECT count(*)::int FROM diagnostics.failures WHERE charger_id = ANY($1::text[])) AS n,
+            (SELECT coalesce(sum(revision), 0)::int FROM diagnostics.failures
+              WHERE charger_id = ANY($1::text[])) AS r,
+            (SELECT count(*)::int FROM health.session_power WHERE charger_id = ANY($1::text[])) AS p`,
     [ids],
   );
-  return `${rows[0]?.n ?? 0}:${rows[0]?.r ?? 0}`;
+  return `${rows[0]?.n ?? 0}:${rows[0]?.r ?? 0}:${rows[0]?.p ?? 0}`;
 };
 
 // ── wait until the stack has settled: the same answer twice, nothing open ──────
@@ -254,22 +259,95 @@ const compareFailures = async () => {
   }).length;
   return { failureMismatches: differ, historyDiffers };
 };
+// Power summaries, session by session: one stream (charger-events.v1) decides them, so every field
+// must match, evidence included.
+type SessionPowerRow = {
+  charger_id: string;
+  source_seq: number;
+  transaction_ref: string;
+  evse_id: number | null;
+  started_at: string | null;
+  ended_at: string;
+  supply: string;
+  lowest_offered_w: number | null;
+  mean_offered_w: number | null;
+  mean_drawn_w: number | null;
+  reference_w: number | null;
+  chain: number;
+  evidence: number[];
+  policy_version: string;
+};
+const powerOf = (v: Omit<SessionPowerView, 'chargerId'> & { chargerId: string }) =>
+  JSON.stringify([
+    v.transactionRef,
+    v.evseId,
+    v.startedAt,
+    v.endedAt,
+    v.supply,
+    v.lowestOfferedW,
+    v.meanOfferedW,
+    v.meanDrawnW,
+    v.referenceW,
+    v.chain,
+    v.evidence,
+    v.policyVersion,
+  ]);
+const replayPower = (
+  await replay.queries.power.sessions({ from: wideFrom, to: wideTo, limit: 10_000_000 })
+).filter((v) => idSet.has(v.chargerId));
+const replayPowerByKey = new Map(replayPower.map((v) => [`${v.chargerId}#${v.sourceSeq}`, powerOf(v)]));
+const comparePower = async () => {
+  const { rows } = await db.query<SessionPowerRow>(
+    `SELECT * FROM health.session_power WHERE charger_id = ANY($1::text[])
+       AND ended_at >= $2::timestamptz AND ended_at < $3::timestamptz`,
+    [ids, wideFrom, wideTo],
+  );
+  const live = new Map(
+    rows.map((r) => [
+      `${r.charger_id}#${r.source_seq}`,
+      powerOf({
+        chargerId: r.charger_id,
+        transactionRef: r.transaction_ref,
+        evseId: r.evse_id,
+        startedAt: r.started_at,
+        endedAt: r.ended_at,
+        supply: r.supply as SessionPowerView['supply'],
+        lowestOfferedW: r.lowest_offered_w,
+        meanOfferedW: r.mean_offered_w,
+        meanDrawnW: r.mean_drawn_w,
+        referenceW: r.reference_w,
+        chain: r.chain,
+        evidence: r.evidence,
+        sourceSeq: r.source_seq,
+        policyVersion: r.policy_version,
+      }),
+    ]),
+  );
+  const differ: string[] = [];
+  for (const key of new Set([...replayPowerByKey.keys(), ...live.keys()]))
+    if (replayPowerByKey.get(key) !== live.get(key))
+      differ.push(`${key}: replay ${replayPowerByKey.get(key) ?? 'none'} | live ${live.get(key) ?? 'none'}`);
+  return differ.sort();
+};
+
 // An unchanged projection is not proof that diagnostics has caught up: it can sit still while its
 // consumer works through the backlog. A difference is retried until it clears or the settling
 // period (three minutes from the start of the wait, and at least 30 s more) runs out.
 const failuresDeadline = Math.max(settleStart + 180_000, Date.now() + 30_000);
 const compareStart = Date.now();
 let { failureMismatches, historyDiffers } = await compareFailures();
-while (failureMismatches.length > 0 && Date.now() < failuresDeadline) {
+let powerMismatches = await comparePower();
+while ((failureMismatches.length > 0 || powerMismatches.length > 0) && Date.now() < failuresDeadline) {
   await new Promise((r) => setTimeout(r, 3_000));
   ({ failureMismatches, historyDiffers } = await compareFailures());
+  powerMismatches = await comparePower();
 }
 await db.close();
 const waited = Math.round((Date.now() - compareStart) / 1000);
 if (waited >= 3)
   console.log(
-    failureMismatches.length === 0
-      ? `   (diagnostics caught up after ${waited} s more)`
+    failureMismatches.length === 0 && powerMismatches.length === 0
+      ? `   (diagnostics and power summaries caught up after ${waited} s more)`
       : `   (still different after ${waited} s of retries)`,
   );
 const byLive = new Map<string, number>();
@@ -284,8 +362,21 @@ for (const m of failureMismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
 if (failureMismatches.length > 10)
   for (const [live, n] of [...byLive].sort((a, b) => b[1] - a[1]))
     console.log(`     ${n} answered live as ${live}`);
+const supplies = new Map<string, number>();
+for (const v of replayPower) supplies.set(v.supply, (supplies.get(v.supply) ?? 0) + 1);
+const supplyText = [...supplies]
+  .sort()
+  .map(([k, v]) => `${v} ${k}`)
+  .join(', ');
+console.log(
+  `   session power (charger-health): ${powerMismatches.length === 0 ? `${replayPower.length} identical` : `${powerMismatches.length} differ`}${replayPower.length > 0 ? ` (${supplyText})` : ''}`,
+);
+for (const m of powerMismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
 const equivalent =
-  mismatches.length === 0 && failureMismatches.length === 0 && rowsEq.every(([, e, l]) => e === l);
+  mismatches.length === 0 &&
+  failureMismatches.length === 0 &&
+  powerMismatches.length === 0 &&
+  rowsEq.every(([, e, l]) => e === l);
 
 // ── 3. fidelity to the uncompressed simulation (informational) ─────────────────
 const faithful = await runOffline(spec);

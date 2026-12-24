@@ -1,21 +1,26 @@
 /**
  * Composition root of the pipeline deployable (ADR 0002, modular monolith): one process hosting
- * four bounded contexts' consumers and three outbox relays. Each context keeps its own schema,
+ * four bounded contexts' consumers and four outbox relays. Each context keeps its own schema,
  * consumer group and outbox; they meet only through the published `*.v1` topics.
  *
  *   ocpp.frames.v1 ─▶ ocpp-ingestion ─outbox▶ charger-events.v1 ─┬▶ charging-sessions ─outbox▶ attempts.v1, sessions.v1
- *                                                               ├▶ charger-health (read models only)
+ *                                                               ├▶ charger-health: uptime (read models only)
+ *                                                               ├▶ charger-health: power ─outbox▶ signals.v1
  *                              charger-events.v1 + attempts.v1 ─┴▶ diagnostics ─outbox▶ failures.v1
  *   status-observations.v1 (open-data collector) ──────────────────▶ charger-health (status time)
  */
 import {
   applyHealthEvents,
+  applyPowerEvents,
   applyStatusObservations,
   createHealthBatchHandler,
+  createPowerBatchHandler,
   createStatusObservationsBatchHandler,
   HEALTH_MIGRATIONS,
   HEALTH_SCHEMA,
+  POWER_POLICY_V1,
   PostgresHealthStore,
+  PostgresPowerStore,
   PostgresStatusTimeStore,
   STATUS_TIME_POLICY_V1,
 } from '@csp/charger-health';
@@ -116,6 +121,7 @@ const invalid = metrics.counter('invalid_messages_total', 'Messages that failed 
 const ingestion = new PostgresIngestionStore(db);
 const charging = new PostgresChargingStore(db, DEFAULT_POLICIES.success.version);
 const health = new PostgresHealthStore(db);
+const power = new PostgresPowerStore(db);
 const statusTime = new PostgresStatusTimeStore(db);
 const diagnostics = new PostgresDiagnosisStore(db);
 const diagnosis = diagnose({ uow: diagnostics, policy: ATTRIBUTION_POLICY_V1 });
@@ -160,6 +166,11 @@ const handlers = {
     onInvalid: () => invalid.inc({ topic: 'charger-events.v1' }),
   }),
   health: createHealthBatchHandler({ apply: applyHealthEvents({ uow: health }), contracts }),
+  power: createPowerBatchHandler({
+    apply: applyPowerEvents({ uow: power, policy: POWER_POLICY_V1 }),
+    contracts,
+    onInvalid: () => invalid.inc({ topic: 'charger-events.v1' }),
+  }),
   statusTime: statusHandler,
   diagnosisEvidence: createDiagnosisChargerEventsHandler({
     apply: diagnosis,
@@ -215,6 +226,7 @@ const consumers: BatchConsumer[] = [
   await consume('csp-ocpp-ingestion', { 'ocpp.frames.v1': handlers.ingestion }),
   await consume('csp-charging-sessions', { 'charger-events.v1': handlers.charging }),
   await consume('csp-charger-health', { 'charger-events.v1': handlers.health }),
+  await consume('csp-charger-health-power', { 'charger-events.v1': handlers.power }),
   await consume('csp-charger-health-status-time', { 'status-observations.v1': handlers.statusTime }),
   // One group on both topics, so a station's evidence and attempts reach one writer (ADR 0020).
   await consume('csp-diagnostics', {
@@ -225,6 +237,7 @@ const consumers: BatchConsumer[] = [
 const relays = [
   startOutboxRelay({ db, schema: INGESTION_SCHEMA, producer, log, metrics }),
   startOutboxRelay({ db, schema: CHARGING_SCHEMA, producer, log, metrics }),
+  startOutboxRelay({ db, schema: HEALTH_SCHEMA, producer, log, metrics }),
   startOutboxRelay({ db, schema: DIAGNOSTICS_SCHEMA, producer, log, metrics }),
 ];
 ready = true;

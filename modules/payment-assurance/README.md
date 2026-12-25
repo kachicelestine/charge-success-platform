@@ -20,8 +20,10 @@ never bill; one published language; a per-station aggregate).
 runs in the pipeline (consumer group `csp-payment-assurance` on its three topics, co-partitioned;
 its migrations; an outbox relay; a tick for quiet stations every minute) and offline, where a
 simulated card-payment provider is its first source and the verifier grades every finding (design
-doc 0002 §5.2). Next: publishing simulated payment facts in the live stack, the API and the
-dashboard view.
+doc 0002 §5.2). In the demo stack the seed publishes the simulated provider's facts as the run
+goes, the API serves the findings and a summary, the dashboard shows them, and `verify` holds
+each charger's findings to a replay. Not built: a receiver for a real provider's webhooks (spec
+§9).
 
 ## Ubiquitous language
 
@@ -70,7 +72,7 @@ dashboard view.
 | `PaymentsUnitOfWork` / `PaymentsTransaction` | outbound | `PostgresPaymentsStore` (the pipeline); `InMemoryPaymentsStore` (the offline pipeline, tests). One contract suite runs against both |
 | `FindingsReadModel` | outbound (query) | the same store: each hold's latest finding, and their counts by kind, status and currency with the money at issue (counted in the store) |
 | `assurePayments`, `tickQuietStations`, `flushAllPayments` | command | `createPaymentEventsHandler`, `createPaymentAttemptsHandler`, `createPaymentSessionsHandler`: Kafka batches in the pipeline, the same handlers offline. The tick runs on a timer in the pipeline; the flush is offline only |
-| `paymentQueries` | query | the verifier (`make accuracy SCENARIO=payment-faults`); the API next |
+| `paymentQueries` | query | the API (`GET /v1/payments/summary`, `GET /v1/payments/findings`); the verifiers (`make accuracy`, and `verify` on a live run) |
 
 ## Storage (schema `payments`)
 

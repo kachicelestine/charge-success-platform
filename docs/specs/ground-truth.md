@@ -7,7 +7,8 @@
   [`verify.ts`](../../scenarios/src/ground-truth/verify.ts) (grading),
   [`nevi.ts`](../../scenarios/src/ground-truth/nevi.ts) (grading NEVI exclusions),
   [`payments.ts`](../../scenarios/src/payments.ts) (the simulated card-payment provider, with its
-  knobs in [`payments-spec.ts`](../../scenarios/src/payments-spec.ts)) and
+  knobs in [`payments-spec.ts`](../../scenarios/src/payments-spec.ts)),
+  [`live-payments.ts`](../../scenarios/src/live-payments.ts) (its webhooks in a live run) and
   [`ground-truth/payments.ts`](../../scenarios/src/ground-truth/payments.ts) (grading payment findings),
   [`accuracy.ts`](../../scenarios/src/cli/accuracy.ts) (`make accuracy`)
 - Owner: the scenario verifier. It is test infrastructure, not a bounded context.
@@ -156,13 +157,16 @@ against these rows by `attemptId`.
 `.dependency-cruiser.cjs`, rule `no-peeking-at-ground-truth`: nothing may import
 `scenarios/src/ground-truth/` except the verifier's own files, `scenarios/src/cli/accuracy.ts`,
 `scenarios/src/cli/real-charger.ts` (the real charger stack's driver, which grades its own runs: ADR
-0024) and `scenarios/test/`. That covers every module, app and package, and the rest of `scenarios`,
+0024), `scenarios/src/cli/verify.ts` (which grades a live run's payment findings against the
+provider's ledger, for information) and `scenarios/test/`. That covers every module, app and package, and the rest of `scenarios`,
 including the offline pipeline. Checked by planting three forbidden imports (in a module's domain,
 in the offline pipeline and in the API app): `pnpm arch` failed on all three.
 
 Two more guards:
 - `playOffline` returns the manifest, and the payment provider's ledger, to its caller and never
-  pushes either into the pipeline. The webhooks carry neither the fault nor the raw token.
+  pushes either into the pipeline. The webhooks carry neither the fault nor the raw token. In a live
+  run the seed publishes only the webhooks, and the manifest records where each one went, never the
+  ledger; `verify` plans the ledger again from the scenario.
 - The tokens that steer the reference CSMS (`BLOCKED-…`, `NORESP-…`) reach other contexts only
   hashed by ingestion.
 
@@ -209,8 +213,10 @@ one. It also reports how many outages a Power or Vehicle fault began, and how ma
 excluded: on `mixed-faults` 519 of 519 and none wrong, on `power-limited` 105 of 105, on
 `baseline` none to exclude. The full table is in the [nevi-uptime spec](nevi-uptime.md) §6.
 
-**Who pays.** `payment-faults` (seed 11, 40 chargers over 14 days, the baseline's driver mix)
-adds a simulated card-payment provider ([payment-assurance spec](payment-assurance.md) §9). 60% of
+**Who pays.** Every scenario's drivers pay through a simulated card-payment provider
+([payment-assurance spec](payment-assurance.md) §9): the baseline carries it, and the other
+scenarios start from the baseline. `payment-faults` is the baseline on a seed of its own (seed 11);
+its figures were measured before the other scenarios carried payments, and are unchanged. 60% of
 drivers with a token pay by card at the charger: the provider holds £50 when they tap, sometimes
 raises it mid-charge, and after they leave captures 79p per kWh delivered and releases the rest.
 Webhooks arrive up to 3 minutes late, and 10% are delivered twice. On some payments it gets one
@@ -232,6 +238,32 @@ any fact arrived too late to count. Measured: 2,022 card holds, 6,327 webhooks; 
 £7,417.08 to release, which the summary query serves to the penny. The attempts match too: 3,719 of
 3,719. `scenarios/test/payments.test.ts` grades a 3-day run in CI, and replays it with every webhook
 after every attempt and the other way round: the final answers are the same.
+
+The same grading on every scenario (`make accuracy` prints it for each); each one's attempts and
+failure answers are the same as before it carried payments (§8):
+
+| Simulated, offline | Card holds · webhooks | Faults injected: `doubleTap` · `chargedForNothing` · `overCapture` · `neverReleased` · `paymentTimeout` | Found | Holds settled right, flagged | To refund · to release |
+|---|---|---|---|---|---|
+| `smoke`, seed 42 | 40 · 129 | 2 · 0 · 0 · 0 · 0 | 2 | 0 of 38 | £0.00 · £100.00 |
+| `baseline`, seed 42 | 1,930 · 6,134 | 53 · 34 · 63 · 53 · 25 | 228 | 0 of 1,702 | £1,005.00 · £6,403.51 |
+| `mixed-faults`, seed 20 | 2,077 · 6,587 | 56 · 36 · 54 · 53 · 26 | 225 | 0 of 1,852 | £938.00 · £6,639.87 |
+| `power-limited`, seed 7 | 1,454 · 4,537 | 44 · 51 · 36 · 45 · 9 | 185 | 0 of 1,269 | £860.00 · £4,790.22 |
+| `payment-faults`, seed 11 | 2,022 · 6,327 | 60 · 36 · 40 · 54 · 38 | 228 | 0 of 1,794 | £773.00 · £7,417.08 |
+
+Every fault is found with the right kind, money and attempt, no finding names a reference the
+provider never issued, and no fact arrives too late to count. The summary query serves each
+scenario's money to the penny.
+
+**Who pays, live.** The demo seed plans the provider's payments from the faithful simulation, then
+publishes each charger's webhooks while it plays: before each message a charger sends, the webhooks
+whose delivery time its clock has passed go to `payment-events.v1`, and the manifest records how
+many messages the charger had sent first. A run compresses days into seconds, so publishing them
+all at the end would leave them more than the 7-day retention behind their attempts, too late to
+count. The seed fails if the charger plays different behaviours from the plan. `verify` replays the
+stored evidence with each webhook at the position the manifest records, and holds the live findings
+and summary to the replay's ([payment-assurance spec](payment-assurance.md) §8). It then grades
+the live findings against the ledger, for information, as it does attempts (§4): the live run
+dates some messages by the receive clock, so its matches can differ from the faithful simulation.
 
 **What the match measures.** M1's attempt inference, graded per intent at fleet scale: reported
 outages, two EVSEs per charger, both protocol versions and reboots mid-session. It's a
@@ -286,7 +318,10 @@ charger: `AbnormalCondition` for faults and reboots, `ChargingStateChanged` for 
 - **Existing scenarios are unchanged.** The baseline's 116,444 mirror records hash the same before
   and after slice 3. Slice 4c adds a `Power.Offered` reading to every simulated meter sample, so the
   frames change; the power decisions use their own random streams, so every existing scenario plays
-  the same behaviours at the same times, and its attempts and answers are unchanged (§6).
+  the same behaviours at the same times, and its attempts and answers are unchanged (§6). Slice 7c
+  gives every scenario card payments: the provider draws from random streams of its own and adds
+  only payment facts, so the frames are unchanged too, and the accuracy output of all five scenarios
+  is the same before and after, apart from the new who-pays table.
 
 ## 9. Changing it
 

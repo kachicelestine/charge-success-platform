@@ -214,6 +214,16 @@ the attempts and the policy, not of the order they arrived in or when the check 
 numbers can differ between two runs (a check before a late fact raises then revises; a check after
 it raises once). The verifier compares final findings, and treats `Withdrawn` as no finding.
 
+**Where the answer is read.** The query API serves the latest revision of each finding:
+`GET /v1/payments/findings` lists them newest hold first, for a range of placement times and
+optionally one charger, kind or status, and `GET /v1/payments/summary` counts them by kind and
+status, with the money to refund and to release in each currency. The dashboard reads both. In the
+demo stack, `verify` replays the stored evidence with the webhooks the seed published, each where
+it was sent (§9), and requires every charger's final findings to match the replay's: kind, status,
+currency, hold, recommendation, attempt, placement, deadline and policy. A different revision or
+evidence is reported, not gated. It also requires the summary to match when the stack holds only
+that run's chargers, and no fact too late to count, live or in the replay.
+
 **Ticks.** A station whose last driver has left sends nothing more, so its clock would stop with a
 stale hold unchecked. The pipeline ticks a station that has had nothing for `quietForMs` (20
 minutes) of real time and still has a hold to check: it moves the station's audit clock (the later
@@ -240,7 +250,7 @@ fails a run with any late fact.
 
 | Source | Status | What it gives |
 |---|---|---|
-| Simulated provider (`scenarios/src/payments.ts`) | **built** (slice 7b) | Holds, increases, captures and releases for simulated drivers who pay by card, delivered up to 3 minutes late and some twice, with five labelled faults the pipeline can't see: a double tap, a capture for nothing, an over-capture, a hold never released, a payment timeout. Graded in `scenarios/src/ground-truth/payments.ts` ([ground-truth spec](ground-truth.md) §6) |
+| Simulated provider (`scenarios/src/payments.ts`) | **built** (slice 7b); **live** in the demo stack (7c) | Holds, increases, captures and releases for simulated drivers who pay by card, delivered up to 3 minutes late and some twice, with five labelled faults the pipeline can't see: a double tap, a capture for nothing, an over-capture, a hold never released, a payment timeout. Graded in `scenarios/src/ground-truth/payments.ts` ([ground-truth spec](ground-truth.md) §6). In the demo stack the seed publishes each charger's webhooks to `payment-events.v1`, keyed by station, just before the first message the charger sends once its clock has passed their delivery time, with tokens hashed with the stack's pepper (`scenarios/src/live-payments.ts`). It stands in for a webhook receiver, which no source needs yet |
 | Provider webhooks | later | The same facts from a real provider. The receiver is the anti-corruption layer: it verifies each webhook's signature, maps it to `payment-events.v1`, hashes the token and drops card data |
 | OCPP 2.1 `NotifySettlement` | later | The final settlement from a payment terminal at the charger, through the gateway. It gives a capture or a cancellation, not the hold, so it corroborates the provider's facts rather than replacing them |
 | OCPI 2.2.1 CDRs | later | The roaming record of a session's cost (`total_cost`, `auth_method`, `authorization_reference`). A CDR can't be deleted; it is corrected by a credit CDR with negative amounts ([OCPI 2.2.1 CDR module](https://github.com/ocpi/ocpi/blob/release-2.2.1-bugfixes/mod_cdrs.asciidoc)). Useful for contract (roaming) payments, which have no hold |

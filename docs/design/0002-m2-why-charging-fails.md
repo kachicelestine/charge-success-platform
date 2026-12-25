@@ -381,8 +381,14 @@ terminals mean more holds, and more chances to take money for a charge that neve
   grader. Grading found a bug the unit tests had missed: pruning a double tap's settled first hold
   a week on turned its `DoubleHold` into a `StaleHold`. Pruning now never changes an answer. On
   `payment-faults` all 228 injected faults are found with the right kind, money and attempt, and
-  none of the 1,794 holds settled right is flagged. Next: simulated payment facts in the live stack
-  (and the live-equals-replay check in `verify`), the API and the dashboard view.
+  none of the 1,794 holds settled right is flagged.
+- **Built in the third (7c):** every scenario's fleet pays by card, so attribution and payments
+  are graded on the same runs, with every attempt and answer unchanged. The demo seed publishes
+  each charger's webhooks as its clock passes their delivery time, because a run that compresses
+  days into seconds and publishes them at the end would leave them past the retention, too late
+  to count. `verify` replays each webhook where it was sent and requires the live findings and
+  summary to equal the replay's. The query API (`/v1/payments/summary`, `/v1/payments/findings`)
+  and a who-pays view on the fleet and charger pages complete the slice.
 
 ## 6. Region rule packs
 

@@ -140,6 +140,23 @@ disasters and closed hours need operator records the platform doesn't have, so t
 counted. The report is served at `GET /v1/compliance/nevi` and shown on the dashboard; reported
 uptime stays the unexcluded figure.
 
+Who pays checks the money. In the EU, public chargers of 50 kW and above installed since April
+2024 must take card or contactless payment without a contract, and from 1 January 2027 so must
+older ones on the trans-European road network (AFIR, Article 5(1)). A card charge is a hold the
+provider places when the driver taps, then a capture of the price and a release of the rest. The
+platform matches each hold to the attempt it paid for and, once the operator should have settled
+it, checks four rules: money captured for an attempt that delivered nothing, a card held twice, a
+capture beyond the hold, money still held. Each finding names the money to refund or release, with
+its evidence ([spec](docs/specs/payment-assurance.md),
+[ADR 0015](docs/adr/0015-payment-assurance-audits-never-bills.md)); the platform audits and never
+moves money. Every scenario's drivers pay through a simulated card provider that gets one thing
+wrong on some payments and records which in a ledger only the verifier reads. In the baseline, 228
+of 1,930 holds have a fault, and all 228 are found with the right rule, money and attempt; none of
+the 1,702 holds the provider settled right is flagged. That is £1,005.00 to refund and £6,403.51
+to release. The findings are served at `GET /v1/payments/findings` and `GET /v1/payments/summary`
+and shown on the dashboard, and in the demo `verify` requires each charger's findings to equal the
+replay's.
+
 ## Quickstart
 
 Docker is the only requirement: Docker Desktop, or Docker Engine with Compose 2.30 or later, with
@@ -207,20 +224,24 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline; 542 of 543 power-limited, the miss explained in the [spec](docs/specs/fault-attribution.md) §9); property tests for one answer per failure whatever the order of the three input topics; Stryker mutation score 93.76% on the diagnostics domain, run by CI on every PR, which fails below 80% |
 | Power signals point at the drained sites | `make accuracy SCENARIO=power-limited`: 74 of 74 turned-away drivers judged `Exhausted`, and all 74 blamed on the power. The command fails on any `Depleting` or `Exhausted` verdict at a charger without a battery, and on any wrong answer inferred across sessions; a ground-truth test on a shorter run of the same scenario fails if any turned-away driver is judged otherwise or answered anything but Power |
 | NEVI exclusions only with evidence | `make accuracy`: every excluded outage began during a fault of the side its category names, and every outage a power or vehicle fault began during a failed attempt is excluded (519 of 519 mixed-faults, 105 of 105 power-limited); property tests: excluded time never exceeds outage time, exclusions never overlap, every outage is excluded or counted with a reason |
+| Every payment fault is found, and nothing else | `make accuracy`: every fault the simulated card provider injects is found with the right rule, money and attempt, and no hold it settled right is flagged (228 of 228 baseline, 225 of 225 mixed-faults, 185 of 185 power-limited); the summary query serves the ledger's money to the penny; a test replays a run with every webhook after every attempt, and the other way round, and gets the same answers; Stryker mutation score 96.64% on the payment-assurance domain, run by CI on every PR, which fails below 80%; live, `verify` requires each finding to equal the replay's |
 | Works with charger software and a CSMS we didn't write | The real-charger CI job ([ADR 0024](docs/adr/0024-a-real-charger-stack-in-ci.md)): EVerest's charger software behind the unchanged gateway, CitrineOS in front, over the OCPP 2.1 they negotiate. Five scenarios played through EVerest's own interfaces get the answers fixed before measuring: a clean charge and an over-temperature derate succeed, a refused token is the service's, an under-voltage (CX006) is the power's, a pilot fault (CX014) is Unknown. The stored evidence replayed in memory gives the same answers, and a recorded run is a golden trace the unit tests replay |
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
-| Contracts don't break | `pnpm contracts:check`: seven topics, FULL_TRANSITIVE compatibility |
+| Contracts don't break | `pnpm contracts:check`: nine topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 734 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 858 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
-`make mutation` runs Stryker on the diagnostics domain; it is slow on a laptop, so CI runs it.
+`make mutation` runs Stryker on the diagnostics and payment-assurance domains; it is slow on a
+laptop, so CI runs it.
 
 **Bugs the verification caught,** each fixed with a regression test:
 - events dated before a charger's clock was known expired every pending call;
 - replies to untracked calls were reported as anomalies;
 - a 13 ms backwards step of the gateway's wall clock made the evidence replay invent a gap;
 - the pipeline read its new topics' partition counts before the broker's metadata showed them, and
-  exited on boot (found by the real charger stack).
+  exited on boot (found by the real charger stack);
+- pruning a double tap's first hold a week after it was settled turned the second hold's
+  `DoubleHold` into a `StaleHold` (found by grading payments).
 
 ## Known limitations
 
@@ -252,6 +273,9 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
   do the categories that need operator records. No simulated vehicle fault takes a port down, so
   vehicle-fault exclusions are tested by unit tests only. A filing needs the calendar year per port;
   the report covers any range up to 400 days ([spec](docs/specs/nevi-uptime.md) §7).
+- **Payments come from a simulated provider.** No real provider's webhooks are read yet, and v1
+  reads no tariff: it flags money taken for nothing or beyond the hold, not a partial charge that
+  was too high ([spec](docs/specs/payment-assurance.md) §10).
 - **A single-node Compose stack**, for development and demos, not a production deployment.
 
 ## Status

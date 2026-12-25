@@ -14,6 +14,8 @@ export const offlineCharger = (opts: {
   readonly start: string | number;
   readonly csms?: ReferenceCsms;
   readonly clock?: ManualClock;
+  /** Wraps the recording transport, as a live run wraps its WebSocket (to publish webhooks, say). */
+  readonly wrap?: (inner: ChargerTransport) => ChargerTransport;
 }) => {
   const clock =
     opts.clock ?? new ManualClock(typeof opts.start === 'string' ? opts.start : (opts.start as never));
@@ -38,7 +40,12 @@ export const offlineCharger = (opts: {
       return reply.payload as Record<string, unknown>;
     },
   };
-  const charger = new VirtualCharger(opts.chargerId, opts.version, transport, clock);
+  const charger = new VirtualCharger(
+    opts.chargerId,
+    opts.version,
+    opts.wrap ? opts.wrap(transport) : transport,
+    clock,
+  );
   return {
     charger,
     recorder,

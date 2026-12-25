@@ -48,7 +48,7 @@ import {
   PAYMENT_POLICY_V1,
   paymentQueries,
 } from '@csp/payment-assurance';
-import { fnv1a64 } from '@csp/shared-kernel';
+import { ChargerId, fnv1a64, type Instant } from '@csp/shared-kernel';
 import { offlineCharger } from '@csp/testing';
 import { type ManifestEntry, planFleet, playCharger } from './fleet.ts';
 import { type PaymentEntry, simulatePayments, type Webhook } from './payments.ts';
@@ -62,9 +62,13 @@ import type { ScenarioSpec } from './spec.ts';
  * payment-events.v1 → payment-assurance.
  * Every hop serialises to JSON and is validated against the published contract, exactly as over
  * Kafka. Used by tests, the CLI and the case study. `policy` picks the attribution policy, so the
- * accuracy CLI can still measure v1 (the "before" of attribution/v2).
+ * accuracy CLI can still measure v1 (the "before" of attribution/v2). `hashToken` replaces the
+ * offline token hasher: verifying a live run replays it with the live stack's keyed hash, so a
+ * replayed payment matches its attempt by token as it did live.
  */
-export const createOfflinePipeline = (opts: { readonly policy?: AttributionPolicy } = {}) => {
+export const createOfflinePipeline = (
+  opts: { readonly policy?: AttributionPolicy; readonly hashToken?: (raw: string) => string } = {},
+) => {
   const contracts = createContractValidator();
   const ingestion = new InMemoryIngestionStore();
   const sessions = new InMemoryChargingStore(DEFAULT_POLICIES.success.version);
@@ -74,7 +78,7 @@ export const createOfflinePipeline = (opts: { readonly policy?: AttributionPolic
   const payments = new InMemoryPaymentsStore(PAYMENT_POLICY_V1);
   const relayed: ChargerEvent[] = [];
   /** The token hasher ingestion uses offline: a payment source hashes the card token the same way. */
-  const hashToken = (raw: string) => `tk_${fnv1a64(raw)}`;
+  const hashToken = opts.hashToken ?? ((raw: string) => `tk_${fnv1a64(raw)}`);
   let attemptsRelayed = 0;
   ingestion.onCommit((events) => relayed.push(...events));
 
@@ -166,6 +170,17 @@ export const createOfflinePipeline = (opts: { readonly policy?: AttributionPolic
         );
         if (r.invalid > 0) throw new Error(`${r.invalid} payment-events.v1 event(s) broke the contract`);
       }
+    },
+    /**
+     * Moves one station's audit clock on to `at`, as the live stack's timer does for a quiet
+     * station: holds due by then are checked. A tick at or before the station's clock changes nothing.
+     */
+    async tickPayments(chargerId: string, at: string): Promise<void> {
+      const id = ChargerId(chargerId);
+      if (!id.ok) throw new Error(`not a charger ID: ${chargerId}`);
+      const tick = { kind: 'Tick', at: Date.parse(at) as Instant } as const;
+      const r = await assurePayments(assurance)({ chargerId: id.value, inputs: [tick] });
+      if (!r.ok) throw new Error(`StationPayments ${chargerId} was saved by another writer`);
     },
     /** End of input: diagnostics classifies what is still waiting for its window to complete. */
     async finish(): Promise<void> {

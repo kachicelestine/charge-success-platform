@@ -1,6 +1,7 @@
 import type { AttemptView } from '@csp/charging-sessions';
 import type { FailureView } from '@csp/diagnostics';
-import type { OcppFrameRecordV1 } from '@csp/event-contracts';
+import type { OcppFrameRecordV1, PaymentEventV1 } from '@csp/event-contracts';
+import type { PublishedWebhook } from './live-payments.ts';
 
 /**
  * Verifying a live run against evidence, not against a second simulation.
@@ -39,6 +40,8 @@ export type LiveManifest = {
     readonly version: string;
     readonly connections: number;
     readonly callsSent: number;
+    /** The webhooks published for this charger's card payments, when the scenario has them. */
+    readonly webhooks?: readonly PublishedWebhook[];
   }[];
 };
 
@@ -128,14 +131,73 @@ export const toFrameRecords = (rows: readonly EvidenceRow[]): OcppFrameRecordV1[
     }
   });
 
-const isCall = (r: EvidenceRow): boolean => {
-  if (r.kind !== 'Frame' || r.direction !== 'ChargerToCsms' || r.raw === null) return false;
+/** A CALL the charger sent: what a live run counts, and what a published webhook follows. */
+const isChargerCall = (kind: string, direction: string | null, raw: string | null): boolean => {
+  if (kind !== 'Frame' || direction !== 'ChargerToCsms' || raw === null) return false;
   try {
-    const frame: unknown = JSON.parse(r.raw);
+    const frame: unknown = JSON.parse(raw);
     return Array.isArray(frame) && frame[0] === 2;
   } catch {
     return false;
   }
+};
+const isCall = (r: EvidenceRow): boolean => isChargerCall(r.kind, r.direction, r.raw);
+
+/** One step of a replay: frames for the evidence pipeline, or payment facts for payment-assurance. */
+export type DeliveryStep =
+  { readonly frames: readonly OcppFrameRecordV1[] } | { readonly payments: readonly PaymentEventV1[] };
+
+/**
+ * The stored frames and the published webhooks, in the order a live run sent them: each charger's
+ * frames in mirror order, and each webhook just before the CALL that came after it (`afterCalls`).
+ * Payment-assurance's answers don't depend on how webhooks and attempts interleave, as long as no
+ * fact arrives a retention period behind its station's clock; this order is the one live ran.
+ */
+export const deliveryOrder = (
+  records: readonly OcppFrameRecordV1[],
+  manifest: LiveManifest,
+): DeliveryStep[] => {
+  const hooks = new Map(manifest.chargers.map((c) => [c.chargerId, c.webhooks ?? []]));
+  const steps: DeliveryStep[] = [];
+  let frames: OcppFrameRecordV1[] = [];
+  const pay = (events: readonly PaymentEventV1[]) => {
+    if (events.length === 0) return;
+    if (frames.length > 0) steps.push({ frames });
+    frames = [];
+    steps.push({ payments: events });
+  };
+  let charger: string | null = null;
+  let calls = 0;
+  let next = 0;
+  const due = (upTo: number) => {
+    const list = hooks.get(charger ?? '') ?? [];
+    const events: PaymentEventV1[] = [];
+    for (let h = list[next]; h && h.afterCalls <= upTo; h = list[++next]) events.push(h.event);
+    pay(events);
+  };
+  const finishCharger = () => {
+    if (charger !== null) due(Number.POSITIVE_INFINITY);
+  };
+  for (const r of records) {
+    if (r.chargerId !== charger) {
+      finishCharger();
+      charger = r.chargerId;
+      calls = 0;
+      next = 0;
+    }
+    if (isChargerCall(r.kind, r.kind === 'Frame' ? r.direction : null, r.kind === 'Frame' ? r.raw : null)) {
+      due(calls);
+      calls++;
+    }
+    frames.push(r);
+  }
+  finishCharger();
+  if (frames.length > 0) steps.push({ frames });
+  // A charger whose webhooks have no frames at all still gets them.
+  const seen = new Set(records.map((r) => r.chargerId));
+  for (const [id, list] of hooks)
+    if (!seen.has(id) && list.length > 0) steps.push({ payments: list.map((h) => h.event) });
+  return steps;
 };
 
 /** Problems with the evidence of a live run; empty when it is complete. */

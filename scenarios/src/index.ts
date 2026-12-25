@@ -3,12 +3,21 @@ export {
   answerKey,
   attemptKey,
   checkCompleteness,
+  type DeliveryStep,
+  deliveryOrder,
   type EvidenceRow,
   type LiveManifest,
   mirrorOrder,
   toFrameRecords,
 } from './evidence-replay.ts';
 export { type ChargerPlan, type ManifestEntry, planFleet, playCharger } from './fleet.ts';
+export {
+  DEV_TOKEN_PEPPER,
+  type PlannedPayments,
+  type PublishedWebhook,
+  planPayments,
+  withWebhooks,
+} from './live-payments.ts';
 export {
   createOfflinePipeline,
   type OfflinePipeline,

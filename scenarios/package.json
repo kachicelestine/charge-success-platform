@@ -23,6 +23,7 @@
     "@csp/diagnostics": "workspace:*",
     "@csp/event-contracts": "workspace:*",
     "@csp/ocpp-ingestion": "workspace:*",
+    "@csp/payment-assurance": "workspace:*",
     "@csp/platform": "workspace:*",
     "@csp/shared-kernel": "workspace:*",
     "@csp/testing": "workspace:*",

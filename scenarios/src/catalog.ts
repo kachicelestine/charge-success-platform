@@ -101,9 +101,39 @@ export const POWER_LIMITED: ScenarioSpec = {
   power: { batteryShare: 0.5, queueDailyProbability: 0.5, queueDrivers: [3, 7] },
 };
 
+/**
+ * Who pays: the baseline fleet with card payments through a simulated provider (`payments.ts`).
+ * Six drivers in ten pay by card at the charger. The provider gets some payments wrong on purpose,
+ * each in one of five ways, and its webhooks arrive late, duplicated and sometimes with a mid-session
+ * increase, as real ones do. Every injected fault must be found, and no payment settled right may
+ * get a finding (design doc 0002 §7, criterion 7). The hold, price and fault rates are illustrative,
+ * not any provider's or operator's. Fixed before measuring.
+ */
+export const PAYMENT_FAULTS: ScenarioSpec = {
+  ...BASELINE,
+  name: 'payment-faults',
+  description: 'Card payments with five kinds of provider fault, among duplicated and late webhooks.',
+  seed: 11,
+  payments: {
+    currency: 'GBP',
+    holdMinor: 5_000,
+    pricePerKwhMinor: 79,
+    cardShare: 0.6,
+    faults: {
+      doubleTap: 0.03,
+      chargedForNothing: 0.3,
+      overCapture: 0.03,
+      neverReleased: 0.03,
+      paymentTimeout: 0.4,
+    },
+    noise: { duplicate: 0.1, increase: 0.1 },
+  },
+};
+
 export const SCENARIOS: Readonly<Record<string, ScenarioSpec>> = {
   baseline: BASELINE,
   smoke: SMOKE,
   'mixed-faults': MIXED_FAULTS,
   'power-limited': POWER_LIMITED,
+  'payment-faults': PAYMENT_FAULTS,
 };

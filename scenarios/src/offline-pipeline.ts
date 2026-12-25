@@ -28,7 +28,7 @@ import {
   flushAll,
   InMemoryDiagnosisStore,
 } from '@csp/diagnostics';
-import { createContractValidator, type OcppFrameRecordV1 } from '@csp/event-contracts';
+import { createContractValidator, type OcppFrameRecordV1, type PaymentEventV1 } from '@csp/event-contracts';
 import {
   type ChargerEvent,
   createFramesBatchHandler,
@@ -38,15 +38,28 @@ import {
   silentObserver,
   toChargerEventV1,
 } from '@csp/ocpp-ingestion';
+import {
+  assurePayments,
+  createPaymentAttemptsHandler,
+  createPaymentEventsHandler,
+  createPaymentSessionsHandler,
+  flushAllPayments,
+  InMemoryPaymentsStore,
+  PAYMENT_POLICY_V1,
+  paymentQueries,
+} from '@csp/payment-assurance';
 import { fnv1a64 } from '@csp/shared-kernel';
 import { offlineCharger } from '@csp/testing';
 import { type ManifestEntry, planFleet, playCharger } from './fleet.ts';
+import { type PaymentEntry, simulatePayments, type Webhook } from './payments.ts';
 import type { ScenarioSpec } from './spec.ts';
 
 /**
  * The production topology, in memory: gateway mirror → ocpp-ingestion → charger-events.v1 →
  * charging-sessions, charger-health (uptime and power signals) and diagnostics; charging-sessions →
- * attempts.v1 → diagnostics; charger-health → signals.v1 → diagnostics.
+ * attempts.v1 → diagnostics and payment-assurance; charging-sessions → sessions.v1 →
+ * payment-assurance; charger-health → signals.v1 → diagnostics; a payment source →
+ * payment-events.v1 → payment-assurance.
  * Every hop serialises to JSON and is validated against the published contract, exactly as over
  * Kafka. Used by tests, the CLI and the case study. `policy` picks the attribution policy, so the
  * accuracy CLI can still measure v1 (the "before" of attribution/v2).
@@ -58,14 +71,17 @@ export const createOfflinePipeline = (opts: { readonly policy?: AttributionPolic
   const health = new InMemoryHealthStore();
   const power = new InMemoryPowerStore();
   const diagnostics = new InMemoryDiagnosisStore();
+  const payments = new InMemoryPaymentsStore(PAYMENT_POLICY_V1);
   const relayed: ChargerEvent[] = [];
+  /** The token hasher ingestion uses offline: a payment source hashes the card token the same way. */
+  const hashToken = (raw: string) => `tk_${fnv1a64(raw)}`;
   let attemptsRelayed = 0;
   ingestion.onCommit((events) => relayed.push(...events));
 
   const ingest = createFramesBatchHandler({
     ingest: ingestFrames({
       uow: ingestion,
-      tokens: { hash: (raw) => `tk_${fnv1a64(raw)}` },
+      tokens: { hash: hashToken },
       observer: silentObserver,
       policy: DEFAULT_INGESTION_POLICY,
     }),
@@ -88,15 +104,22 @@ export const createOfflinePipeline = (opts: { readonly policy?: AttributionPolic
   });
   const signalsToDiagnostics = createDiagnosisSignalsHandler({ apply: diagnose(diagnosis), contracts });
   const attemptsToDiagnostics = createDiagnosisAttemptsHandler({ apply: diagnose(diagnosis), contracts });
+  const assurance = { uow: payments, policy: PAYMENT_POLICY_V1 };
+  const paymentFacts = createPaymentEventsHandler({ apply: assurePayments(assurance), contracts });
+  const attemptsToPayments = createPaymentAttemptsHandler({ apply: assurePayments(assurance), contracts });
+  const sessionsToPayments = createPaymentSessionsHandler({ apply: assurePayments(assurance), contracts });
+  let paymentsRelayed = 0;
 
   const queries = {
     charging: chargingQueries(sessions),
     health: healthQueries(health),
     power: powerQueries(power),
     diagnosis: diagnosisQueries(diagnostics),
+    payments: paymentQueries(payments),
   };
   return {
-    stores: { ingestion, sessions, health, power, diagnostics },
+    stores: { ingestion, sessions, health, power, diagnostics, payments },
+    hashToken,
     queries: { ...queries, nevi: neviQueries({ ports: queries.health, failures: queries.diagnosis }) },
     /** Feeds mirror records in Kafka-sized batches and relays the outbox downstream. */
     async push(records: readonly OcppFrameRecordV1[], batchSize = 500): Promise<void> {
@@ -126,12 +149,30 @@ export const createOfflinePipeline = (opts: { readonly policy?: AttributionPolic
           .map((m) => ({ key: m.key, value: JSON.stringify(m.value) }));
         attemptsRelayed = sessions.outbox.length;
         await attemptsToDiagnostics(attempts);
+        // payment-assurance reads both of charging-sessions' topics, each with its own handler.
+        const fresh = sessions.outbox.slice(paymentsRelayed);
+        paymentsRelayed = sessions.outbox.length;
+        const of = (topic: string) =>
+          fresh.filter((m) => m.topic === topic).map((m) => ({ key: m.key, value: JSON.stringify(m.value) }));
+        await attemptsToPayments(of('attempts.v1'));
+        await sessionsToPayments(of('sessions.v1'));
+      }
+    },
+    /** Feeds a payment source's webhooks, in the order they were delivered. */
+    async pushPayments(events: readonly PaymentEventV1[], batchSize = 500): Promise<void> {
+      for (let i = 0; i < events.length; i += batchSize) {
+        const r = await paymentFacts(
+          events.slice(i, i + batchSize).map((e) => ({ key: e.chargerId, value: JSON.stringify(e) })),
+        );
+        if (r.invalid > 0) throw new Error(`${r.invalid} payment-events.v1 event(s) broke the contract`);
       }
     },
     /** End of input: diagnostics classifies what is still waiting for its window to complete. */
     async finish(): Promise<void> {
       const r = await flushAll(diagnosis)();
       if (!r.ok) throw new Error(`StationDiagnosis ${r.error.chargerId} was saved by another writer`);
+      const p = await flushAllPayments(assurance)();
+      if (!p.ok) throw new Error(`StationPayments ${p.error.chargerId} was saved by another writer`);
     },
   };
 };
@@ -155,24 +196,75 @@ export type ScenarioReport = {
 const DAY = 86_400_000;
 
 /**
- * Plays a scenario's whole fleet through the in-memory pipeline. Deterministic. The manifest is
- * returned to the caller and never given to the pipeline.
+ * Plays a scenario's whole fleet through the in-memory pipeline. Deterministic. The manifest, and
+ * the payment provider's ledger when the scenario has card payments, are returned to the caller
+ * and never given to the pipeline. Each charger's webhooks reach the pipeline among its frames, when
+ * they were delivered: up to three minutes after the fact, a redelivery up to ten more, so many
+ * arrive after the attempts they paid for, as late webhooks do.
  */
 export const playOffline = async (spec: ScenarioSpec, opts: { readonly policy?: AttributionPolicy } = {}) => {
   const pipeline = createOfflinePipeline(opts);
   let frames = 0;
   let intents = 0;
   const manifest: ManifestEntry[] = [];
+  const ledger: PaymentEntry[] = [];
+  const webhooks: Webhook[] = [];
   for (const plan of planFleet(spec)) {
     const sim = offlineCharger({ chargerId: plan.chargerId, version: plan.version, start: spec.start });
     const played = await playCharger(spec, plan, sim.charger);
     intents += played.intents;
     manifest.push(...played.manifest);
     frames += sim.recorder.records.length;
-    await pipeline.push(sim.recorder.records);
+    if (spec.payments) {
+      const paid = simulatePayments(
+        spec.payments,
+        plan.seed,
+        plan.chargerId,
+        played.manifest,
+        pipeline.hashToken,
+      );
+      ledger.push(...paid.ledger);
+      webhooks.push(...paid.webhooks);
+      await deliverAmong(pipeline, sim.recorder.records, paid.webhooks);
+    } else await pipeline.push(sim.recorder.records);
   }
   await pipeline.finish();
-  return { pipeline, frames, intents, manifest: manifest as readonly ManifestEntry[] };
+  return {
+    pipeline,
+    frames,
+    intents,
+    /** Every webhook, each charger's in the order it was delivered. */
+    webhooks: webhooks as readonly Webhook[],
+    manifest: manifest as readonly ManifestEntry[],
+    ledger: ledger as readonly PaymentEntry[],
+  };
+};
+
+/**
+ * One charger's frames and webhooks, merged by the time each reached the platform: a webhook goes in
+ * after every frame recorded up to its delivery. Consecutive frames and webhooks go in batches.
+ */
+const deliverAmong = async (
+  pipeline: OfflinePipeline,
+  records: readonly OcppFrameRecordV1[],
+  webhooks: readonly Webhook[],
+): Promise<void> => {
+  let next = 0;
+  let due: PaymentEventV1[] = [];
+  for (const w of webhooks) {
+    const at = Date.parse(w.deliveredAt);
+    let end = next;
+    while (end < records.length && Date.parse((records[end] as OcppFrameRecordV1).at) <= at) end++;
+    if (end > next) {
+      await pipeline.pushPayments(due);
+      due = [];
+      await pipeline.push(records.slice(next, end));
+      next = end;
+    }
+    due.push(w.event);
+  }
+  await pipeline.pushPayments(due);
+  await pipeline.push(records.slice(next));
 };
 
 /** Runs a scenario end to end, offline, and reports the headline metrics. Deterministic. */

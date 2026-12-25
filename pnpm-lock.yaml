@@ -752,6 +752,9 @@ importers:
       '@csp/ocpp-ingestion':
         specifier: workspace:*
         version: link:../modules/ocpp-ingestion
+      '@csp/payment-assurance':
+        specifier: workspace:*
+        version: link:../modules/payment-assurance
       '@csp/platform':
         specifier: workspace:*
         version: link:../packages/platform

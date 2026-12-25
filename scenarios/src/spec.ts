@@ -1,4 +1,5 @@
 import type { Behavior } from '@csp/testing';
+import type { PaymentsSpec } from './payments-spec.ts';
 
 /**
  * A fleet scenario. Everything is derived from `seed`, so a scenario is reproducible on any
@@ -32,4 +33,9 @@ export type ScenarioSpec = {
     /** How many drivers a queue holds: uniform in [min, max]. */
     readonly queueDrivers: readonly [number, number];
   };
+  /**
+   * Card payments through a simulated provider (`payments.ts`), some settled wrong on purpose.
+   * Absent: no payment facts, and the fleet plays exactly as it did before this field existed.
+   */
+  readonly payments?: PaymentsSpec;
 };

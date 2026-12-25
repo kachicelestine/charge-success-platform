@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError, type EnvReader, readConfig } from '../src/config.ts';
+import { pendingTopics, type TopicSpec, waitForTopics } from '../src/kafka.ts';
 import { createLogger } from '../src/logger.ts';
 import { MetricsRegistry, trackEventLoopDelay } from '../src/metrics.ts';
 import { assertIdentifier, type Sql, waitForDatabase } from '../src/postgres.ts';
@@ -128,5 +129,73 @@ describe('waitForDatabase', () => {
       /not reachable after \d+ attempts: connect ECONNREFUSED/,
     );
     expect(f.sleeps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(10_000);
+  });
+});
+
+describe('pendingTopics', () => {
+  const spec = (topic: string, partitions = 2): TopicSpec => ({ topic, partitions, replicationFactor: 1 });
+  const led = (n: number, leader = 1) => Array.from({ length: n }, () => ({ partitionErrorCode: 0, leader }));
+
+  it('names a topic the broker does not list yet', () => {
+    expect(
+      pendingTopics([spec('a'), spec('b')], new Set(['a']), [{ name: 'a', partitions: led(2) }]),
+    ).toEqual(['b']);
+  });
+
+  it('names a listed topic until every partition shows, each with a leader and no error', () => {
+    const listed = new Set(['a', 'b', 'c']);
+    const metadata = [
+      { name: 'a', partitions: led(1) },
+      { name: 'b', partitions: [...led(1), { partitionErrorCode: 0, leader: -1 }] },
+      { name: 'c', partitions: [...led(1), { partitionErrorCode: 5, leader: 1 }] },
+    ];
+    expect(pendingTopics([spec('a'), spec('b'), spec('c')], listed, metadata)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('is empty once every topic shows in full', () => {
+    expect(
+      pendingTopics([spec('a'), spec('b', 6)], new Set(['a', 'b']), [
+        { name: 'b', partitions: led(6) },
+        { name: 'a', partitions: led(2) },
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('waitForTopics', () => {
+  /** `pending` answers from a script, one entry per poll; `sleep` records each wait. */
+  const scripted = (answers: readonly (readonly string[])[]) => {
+    let polls = 0;
+    const sleeps: number[] = [];
+    return {
+      pending: async () => answers[Math.min(polls++, answers.length - 1)] ?? [],
+      sleep: async (ms: number) => {
+        sleeps.push(ms);
+      },
+      sleeps,
+      polls: () => polls,
+    };
+  };
+
+  it('returns at once when nothing is pending', async () => {
+    const s = scripted([[]]);
+    await waitForTopics(s.pending, { sleep: s.sleep });
+    expect(s.polls()).toBe(1);
+    expect(s.sleeps).toEqual([]);
+  });
+
+  it('polls until the broker shows every topic', async () => {
+    const s = scripted([['a', 'b'], ['b'], []]);
+    await waitForTopics(s.pending, { sleep: s.sleep, intervalMs: 100 });
+    expect(s.polls()).toBe(3);
+    expect(s.sleeps).toEqual([100, 100]);
+  });
+
+  it('gives up after the timeout, naming the topics still missing', async () => {
+    const s = scripted([['attempts.v1', 'signals.v1']]);
+    await expect(
+      waitForTopics(s.pending, { sleep: s.sleep, intervalMs: 250, timeoutMs: 1_000 }),
+    ).rejects.toThrow('topics created but not visible after 1000 ms: attempts.v1, signals.v1');
+    expect(s.sleeps.reduce((a, b) => a + b, 0)).toBe(1_000);
   });
 });

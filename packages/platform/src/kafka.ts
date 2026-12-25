@@ -84,7 +84,53 @@ const headersOf = (h: Record<string, unknown> | undefined): Record<string, strin
   return out;
 };
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** What the broker's metadata says about one topic, as far as visibility goes. */
+export type TopicMetadata = {
+  readonly name: string;
+  readonly partitions: readonly { readonly partitionErrorCode: number; readonly leader: number }[];
+};
+
+/**
+ * The specs' topics the broker doesn't fully show yet: not listed, or listed without every
+ * partition, or with a partition that has no leader or reports an error.
+ */
+export const pendingTopics = (
+  specs: readonly TopicSpec[],
+  listed: ReadonlySet<string>,
+  metadata: readonly TopicMetadata[],
+): string[] =>
+  specs
+    .filter((s) => {
+      if (!listed.has(s.topic)) return true;
+      const parts = metadata.find((m) => m.name === s.topic)?.partitions ?? [];
+      return parts.length !== s.partitions || parts.some((p) => p.leader < 0 || p.partitionErrorCode !== 0);
+    })
+    .map((s) => s.topic);
+
+/**
+ * A broker acknowledges CreateTopics before its metadata shows every new topic, so a caller that
+ * reads them straight away can find them missing. Polls until `pending` returns nothing, and throws
+ * naming the topics still missing after `timeoutMs`.
+ */
+export const waitForTopics = async (
+  pending: () => Promise<readonly string[]>,
+  opts: {
+    readonly timeoutMs?: number;
+    readonly intervalMs?: number;
+    readonly sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<void> => {
+  const { timeoutMs = 30_000, intervalMs = 250, sleep: wait = sleep } = opts;
+  let left = await pending();
+  for (let waited = 0; left.length > 0; waited += intervalMs) {
+    if (waited >= timeoutMs)
+      throw new Error(`topics created but not visible after ${timeoutMs} ms: ${left.join(', ')}`);
+    await wait(intervalMs);
+    left = await pending();
+  }
+};
 
 export const connectKafka = async (opts: {
   readonly brokers: readonly string[];
@@ -214,6 +260,14 @@ export const connectKafka = async (opts: {
               replicationFactor: s.replicationFactor,
               configEntries: Object.entries(s.config ?? {}).map(([name, value]) => ({ name, value })),
             })),
+          });
+          // Callers read the new topics next (the pipeline checks their partition counts).
+          await waitForTopics(async () => {
+            const listed = new Set(await admin.listTopics());
+            const named = missing.filter((s) => listed.has(s.topic)).map((s) => s.topic);
+            const metadata =
+              named.length === 0 ? [] : await admin.fetchTopicMetadata({ topics: named }).catch(() => []);
+            return pendingTopics(missing, listed, metadata);
           });
           opts.log.info({ topics: missing.map((s) => s.topic) }, 'topics created');
         }

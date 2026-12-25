@@ -86,8 +86,9 @@ test: ## Unit, property and contract tests (in-memory)
 test-int: ## Integration tests against real Postgres (Testcontainers)
 	pnpm test:int
 
-mutation: ## Mutation testing of the diagnostics domain (Stryker; fails below 80%; slow on two cores, CI runs it)
+mutation: ## Mutation testing of the diagnostics and payment-assurance domains (Stryker; each fails below 80%; slow on two cores, CI runs it)
 	pnpm --filter @csp/diagnostics mutation
+	pnpm --filter @csp/payment-assurance mutation
 
 typecheck: ## TypeScript 7 (native) per package
 	pnpm typecheck

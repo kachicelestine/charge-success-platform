@@ -78,7 +78,11 @@ Read 2026-12-25 unless stated.
 
 `payment-events.v1` carries one fact per message, keyed by `chargerId`, written by a payment feed
 adapter (in this repo, the simulated provider in `scenarios/`; in production, a provider webhook
-receiver, §9). Amounts are integers in **minor units** (cents, pence) with an ISO 4217 currency.
+receiver, §9). Amounts are integers in **minor units** (cents, pence), from 0 to 10^9 per fact (ten
+million in major units, far above any charge), with a currency code in the shape of ISO 4217 (three
+capital letters; membership of the list isn't checked). A fact outside these is invalid. A hold holds
+at most 1,000 distinct facts and refuses more, counting them, so every sum stays below 10^12 and is
+exact.
 
 | Type | Meaning | Fields beyond the envelope |
 |---|---|---|
@@ -152,7 +156,9 @@ A hold is **due** at its deadline, `settleWithinMs` after the driver stopped cha
 - unmatched: its anchor + `orphanAfterMs`.
 
 It is checked once the station's clock passes the deadline, and again whenever one of its facts,
-its attempt, or another hold on its attempt changes. The station's clock is the latest
+its attempt, or another hold on its attempt changes. A hold remembers the deadline it was last
+checked against: when its deadline moves (its attempt arrives after it was checked unmatched, or its
+session ends later), it is due again, and the station's next check says when. The station's clock is the latest
 `occurredAt` it has seen on either topic, or a tick from the pipeline's clock (§8). Each check
 reads facts **by their own time**, never by arrival, so checking later can only add facts that
 happened later. That is why the answer never depends on when the check ran.
@@ -189,7 +195,7 @@ A hold has at most one finding. The first rule that matches decides its kind:
 | `matchWindowMs` | 10 minutes | A driver taps before plugging in (tens of seconds) or after; ten minutes covers both without reaching the previous driver |
 | `noEnergyWh` | 0 | Nothing delivered means nothing delivered |
 | `quietForMs` | 20 minutes | Longer than `settleWithinMs`, so one quiet period makes a hold decided at the station's last event due |
-| `retentionMs` | 7 days | Facts, holds and attempts behind the station's clock by more than this are pruned, unless a finding on them is still `Open` |
+| `retentionMs` | 7 days | Facts, holds and attempts behind the station's clock by more than this are pruned, unless a finding on them is still `Open` (§8, *Retention*) |
 | `maxRetentionMs` | 30 days | An `Open` finding older than this leaves the aggregate. Its last snapshot stays in the read model |
 
 ## 8. Events out, and time
@@ -200,7 +206,8 @@ A hold has at most one finding. The first rule that matches decides its kind:
 - `PaymentFindingRevised`: a later revision (another kind, amount or status), with the previous
   kind, status and revision.
 
-Each carries the full finding snapshot. The finding ID is `${chargerId}:${paymentRef}`.
+Each carries the full finding snapshot. The finding ID is `${chargerId}/${paymentRef}`: a charger
+ID never holds a `/` (OCPP 2.0.1 identity), so no two holds share one.
 
 **Live equals replay.** A finding's final kind, status and amounts are a function of the facts,
 the attempts and the policy, not of the order they arrived in or when the check ran. Revision
@@ -209,10 +216,22 @@ it raises once). The verifier compares final findings, and treats `Withdrawn` as
 
 **Ticks.** A station whose last driver has left sends nothing more, so its clock would stop with a
 stale hold unchecked. The pipeline ticks a station that has had nothing for `quietForMs` (20
-minutes) of real time and still has a hold to check: it moves the station's clock to its last event
-time plus `quietForMs`, as if the charger's clock had kept running. A tick moves only the time used
-to decide what is due, never the time used to prune, and because checks read facts by their own
-time, a tick changes nothing but when a finding is published. Offline runs flush instead.
+minutes) of real time and still has a hold to check: it moves the station's audit clock (the later
+of its last event time and its last tick) on by `quietForMs`, as if the charger's clock had kept
+running. A station that stays quiet keeps moving, so an unmatched hold, due an hour after it was
+placed, is reached in three quiet periods. A tick moves only the time used to decide what is due,
+never the time used to prune, and because checks read facts by their own time, a tick changes
+nothing but when a finding is published. Offline runs flush instead.
+
+**Retention.** Pruning follows the station's event-time clock in 1-hour steps, and never changes an
+answer. A hold stays 7 days after its last fact; one with an `Open` finding, or with a deadline it
+hasn't been checked against, stays up to 30 days after it was placed. A hold that stays keeps with
+it every hold placed before it on its attempt, because its answer reads them (the first hold is what
+proves a `DoubleHold`). An attempt stays while a kept hold matches it, while it is open, or while a
+hold dated after the horizon could still match it (by token, it started within the match window; by
+EVSE, its driver was still charging). A session stays while a kept attempt uses it, or ended within
+the retention. A pruned hold's reference is remembered for 30 days: a fact for it after that counts
+as late, rather than starting a new hold that lacks its money.
 
 ## 9. Sources of payment facts
 

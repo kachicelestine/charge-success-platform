@@ -48,14 +48,16 @@ payment provider come next (design doc 0002 §5.2); until then nothing runs this
   `attempts.v1` and `sessions.v1` (from charging-sessions). All three are keyed by station. Payment
   facts are deduplicated by their ID within a hold; attempt and session events by their per-station
   `seq`. A payment source this version doesn't list yet still reads. A fact that breaks the contract
-  or the money rules (an amount not in whole minor units, a currency not ISO 4217, an empty
-  reference) is counted as invalid with its reason, never guessed.
+  or the money rules (an amount that isn't a whole number of minor units from 0 to 10^9, a currency
+  code that isn't three capital letters, the shape of ISO 4217, an empty reference, a charger ID
+  outside the OCPP identity rules) is counted as invalid with its reason, never guessed.
 - **Publishes** `payment-findings.v1` through the transactional outbox, mapped in
   `contract-mapper.ts`:
   - `PaymentFindingRaised`: a hold's first finding, revision 1.
   - `PaymentFindingRevised`: a later answer, with the previous kind, status and revision.
 
-  Finding IDs are `${chargerId}:${paymentRef}`; event IDs are `${chargerId}:p:${seq}`. Each event
+  Finding IDs are `${chargerId}/${paymentRef}` (a charger ID never holds a `/`); event IDs are
+  `${chargerId}:p:${seq}`. Each event
   carries the full finding.
 
 ## Ports
@@ -95,33 +97,47 @@ optimistic concurrency turns the second writer into a retry, not a lost update.
    fact by its own time: not on arrival order, duplicates, batching, or when the check ran.
 7. A finding is never deleted. A changed answer appends a revision; an unchanged one emits nothing.
    A hold whose rule stops applying is `Withdrawn`; one whose money came back is `Resolved`.
-8. Ticks move only the time that decides what is due. Pruning follows event time alone: holds,
-   attempts and sessions are kept for 7 days, and an `Open` finding or an unchecked hold for up to
-   30 days. A fact for a hold already pruned is counted in `lateFacts`, never applied.
+8. Ticks move only the time that decides what is due, and a station that stays quiet keeps moving.
+   Pruning follows event time alone: holds, attempts and sessions are kept for 7 days, and an
+   `Open` finding, or a hold with a deadline it hasn't been checked against, for up to 30 days.
+9. Pruning never changes an answer: a hold stays with every hold placed before it on its attempt
+   (the first hold proves a `DoubleHold`), and an attempt while a hold that can still arrive could
+   match it. A fact for a hold already pruned is counted in `lateFacts`, never applied, and never
+   starts a new hold.
+10. Every sum is exact: at most 10^9 minor units per fact and 1,000 facts per hold (more are
+    refused and counted in `refusedFacts`); read-side totals throw rather than round.
 
 ## Tests
 
-66 domain specs and 4 properties. The specs cover:
+77 domain specs and 4 properties. The specs cover:
 - clean charges, each of the four findings and its precedence, and a long session that is not stale;
-- `Resolved` and `Withdrawn`, matching by token and by EVSE and time with every window's edge, and
-  two holds placed at the same instant;
-- a session not heard of yet, idempotency, ticks that never move back, event order and numbering;
-- what retention keeps and drops at each boundary, and the money value objects.
+- `Resolved` and `Withdrawn` (a withdrawal showing the hold as it is now), matching by token and by
+  EVSE and time with every window's edge, and two holds placed at the same instant;
+- a session not heard of yet, idempotency, ticks that never move back, event order and numbering,
+  and a deadline that moves after its hold was checked;
+- what retention keeps and drops at each boundary, and that pruning never changes an answer: a
+  `DoubleHold` keeps the hold before it, a late hold still finds a long charge, a retired reference
+  never comes back;
+- the money value objects, the bound per fact and the cap per hold, and code-point ordering.
 
 The 4 properties: the books balance for any facts; the final answers don't depend on order,
 duplicates or batching across the three topics; every injected fault is found and no clean hold gets
 a finding; a recommendation never asks for more than the hold took or still holds.
 
-Inbound adapter tests cover the three topics, unreadable payment facts rejected with a reason, and a
-payment source added later.
+Inbound adapter tests cover the three topics, unreadable payment facts and charger IDs outside the
+identity rules rejected with a reason, and a payment source or attempt trigger added later.
 
 One store contract suite runs against the in-memory store and real Postgres (Testcontainers). It
 checks that the aggregate, outbox and read model are saved together; that a stale save is a
 conflict with nothing kept; that only later revisions are projected; that counts agree with the
-findings; and that a quiet station is ticked past its deadline.
+findings; that a quiet station is ticked past its deadline, and keeps moving while it stays quiet;
+that findings page in code-point order; and that two holds whose charger and reference run together
+alike keep their own findings. Both stores throw rather than round a money total past the safe
+integers.
 
-Mutation testing of the domain with Stryker (`pnpm mutation`; CI fails below 80%): **96.47%**, 601
-of 623 mutants killed. Each of the 22 left changes nothing a caller can see: a comparison with
-no clock yet, a tie between distinct payment references, a guard on a branch no input reaches, or
-a flag that only decides whether an unchanged state is copied. The first run scored 79.94%; the
-edges it found untested are now specs.
+Mutation testing of the domain with Stryker (`pnpm mutation`; CI fails below 80%): **96.64%**, 690
+of 714 mutants killed. Each of the 24 left changes nothing a caller can see: a comparison with
+no clock yet, a tie between distinct payment references, a guard on a branch no input reaches, an
+ID that can't exist, or a flag that only decides whether an unchanged state is copied. The first run
+scored 79.94%, and the run after the review fixes 94.43%; the edges each found untested are now
+specs.

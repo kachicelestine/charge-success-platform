@@ -6,7 +6,7 @@ release, once the operator should have settled it. Append a revision when a late
 answer.
 
 **Identity and lifecycle.** One per station (`chargerId`). Holds, attempts and sessions are entities
-inside it; findings are referenced elsewhere by `${chargerId}:${paymentRef}` (ADR 0015). Code:
+inside it; findings are referenced elsewhere by `${chargerId}/${paymentRef}` (ADR 0015). Code:
 `modules/payment-assurance/src/domain/station-payments.ts`, `hold.ts`, `matching.ts`,
 `findings.ts`, `facts.ts`, `money.ts`, `policy.ts`.
 
@@ -30,8 +30,9 @@ with one writer. It is the same choice as `StationDiagnosis` (ADR 0020).
    open, whatever the order the facts came in.
 3. A hold is matched to at most one attempt: by token within 10 minutes of its start (nearest
    wins), else by an attempt active on the same EVSE at the hold's anchor.
-4. A hold is checked once the station's clock passes its settle deadline, or on a flush. A hold
-   whose attempt is open, or whose session is still running, is never due.
+4. A hold is checked once the station's clock passes its settle deadline, or on a flush, and again
+   whenever that deadline moves. A hold whose attempt is open, or whose session is still running, is
+   never due.
 5. A hold has at most one finding, by precedence: `DoubleHold`, `ChargedForFailedAttempt`,
    `CaptureExceedsHold`, `StaleHold`. A clean hold has none.
 6. The answer depends on the facts, attempts, sessions and policy, reading each fact by its own time:
@@ -39,6 +40,8 @@ with one writer. It is the same choice as `StationDiagnosis` (ADR 0020).
 7. A finding is never deleted. A changed answer appends a revision; an unchanged answer emits
    nothing. `Withdrawn` when no rule applies any more; `Resolved` when the money came back.
 8. Ticks move only the time that decides what is due; pruning follows event time alone.
+9. Pruning never changes an answer: a hold stays with every hold its answer reads, an attempt while
+   a hold that can still arrive could match it, and a retired hold never comes back.
 
 ## Commands → events
 
@@ -55,11 +58,12 @@ written to the outbox in the same unit of work. Event IDs are `${chargerId}:p:${
 
 | Part | Kept |
 |---|---|
-| Holds, with their facts | 7 days after their last fact, by the station's event-time clock. A hold with an `Open` finding, or not yet checked, stays up to 30 days after its anchor (the input topics' retention) |
-| Attempts | While a kept hold matches them, while open, or while they started within the retention and match window |
+| Holds, with their facts | 7 days after their last fact, by the station's event-time clock. A hold with an `Open` finding, or with a deadline it hasn't been checked against, stays up to 30 days after its anchor (the input topics' retention), and with it every hold placed before it on its attempt. At most 1,000 facts each |
+| Attempts | While a kept hold matches them, while open, while they started within the retention and match window, or while their driver charged past the retention (a late hold can match them by EVSE). One whose session never arrives leaves at 30 days |
 | Sessions | While a kept attempt uses them, or while they ended within the retention |
 | Findings | The last published finding of each kept hold. A pruned finding's last snapshot stays in the read model |
-| `lateFacts` | A count of facts dated before the prune horizon for a hold no longer held |
+| Retired references | Each pruned hold's `paymentRef`, for 30 days: a fact for one counts as late instead of starting a hold that lacks its money |
+| `lateFacts`, `refusedFacts` | Counts of facts dated before the prune horizon or for a retired hold, and of facts past a hold's 1,000 |
 
 Pruning runs in 1-hour steps, so a busy station doesn't rescan its holds on every event.
 

@@ -112,23 +112,27 @@ export const pendingTopics = (
 /**
  * A broker acknowledges CreateTopics before its metadata shows every new topic, so a caller that
  * reads them straight away can find them missing. Polls until `pending` returns nothing, and throws
- * naming the topics still missing after `timeoutMs`.
+ * naming the topics still missing once `timeoutMs` has passed, the polls' own time included:
+ * `pending` is given the time left, to bound each request it makes.
  */
 export const waitForTopics = async (
-  pending: () => Promise<readonly string[]>,
+  pending: (remainingMs: () => number) => Promise<readonly string[]>,
   opts: {
     readonly timeoutMs?: number;
     readonly intervalMs?: number;
     readonly sleep?: (ms: number) => Promise<void>;
+    readonly now?: () => number;
   } = {},
 ): Promise<void> => {
-  const { timeoutMs = 30_000, intervalMs = 250, sleep: wait = sleep } = opts;
-  let left = await pending();
-  for (let waited = 0; left.length > 0; waited += intervalMs) {
-    if (waited >= timeoutMs)
+  const { timeoutMs = 30_000, intervalMs = 250, sleep: wait = sleep, now = Date.now } = opts;
+  const deadline = now() + timeoutMs;
+  const remainingMs = () => Math.max(1, deadline - now());
+  for (;;) {
+    const left = await pending(remainingMs);
+    if (left.length === 0) return;
+    if (now() >= deadline)
       throw new Error(`topics created but not visible after ${timeoutMs} ms: ${left.join(', ')}`);
-    await wait(intervalMs);
-    left = await pending();
+    await wait(Math.min(intervalMs, deadline - now()));
   }
 };
 
@@ -262,11 +266,13 @@ export const connectKafka = async (opts: {
             })),
           });
           // Callers read the new topics next (the pipeline checks their partition counts).
-          await waitForTopics(async () => {
-            const listed = new Set(await admin.listTopics());
+          await waitForTopics(async (remainingMs) => {
+            const listed = new Set(await admin.listTopics({ timeout: remainingMs() }));
             const named = missing.filter((s) => listed.has(s.topic)).map((s) => s.topic);
             const metadata =
-              named.length === 0 ? [] : await admin.fetchTopicMetadata({ topics: named }).catch(() => []);
+              named.length === 0
+                ? []
+                : await admin.fetchTopicMetadata({ topics: named, timeout: remainingMs() }).catch(() => []);
             return pendingTopics(missing, listed, metadata);
           });
           opts.log.info({ topics: missing.map((s) => s.topic) }, 'topics created');

@@ -163,39 +163,65 @@ describe('pendingTopics', () => {
 });
 
 describe('waitForTopics', () => {
-  /** `pending` answers from a script, one entry per poll; `sleep` records each wait. */
-  const scripted = (answers: readonly (readonly string[])[]) => {
+  /**
+   * `pending` answers from a script, one entry per poll, and each poll takes `pollMs` of a virtual
+   * clock, or the time left if that is less, as a request bounded by it would; `sleep` advances it.
+   */
+  const scripted = (answers: readonly (readonly string[])[], pollMs = 0) => {
+    let t = 0;
     let polls = 0;
     const sleeps: number[] = [];
+    const given: number[] = [];
     return {
-      pending: async () => answers[Math.min(polls++, answers.length - 1)] ?? [],
-      sleep: async (ms: number) => {
-        sleeps.push(ms);
+      pending: async (remainingMs: () => number) => {
+        given.push(remainingMs());
+        t += Math.min(pollMs, remainingMs());
+        return answers[Math.min(polls++, answers.length - 1)] ?? [];
+      },
+      clock: {
+        now: () => t,
+        sleep: async (ms: number) => {
+          sleeps.push(ms);
+          t += ms;
+        },
       },
       sleeps,
+      given,
       polls: () => polls,
+      elapsed: () => t,
     };
   };
 
   it('returns at once when nothing is pending', async () => {
     const s = scripted([[]]);
-    await waitForTopics(s.pending, { sleep: s.sleep });
+    await waitForTopics(s.pending, s.clock);
     expect(s.polls()).toBe(1);
     expect(s.sleeps).toEqual([]);
   });
 
   it('polls until the broker shows every topic', async () => {
     const s = scripted([['a', 'b'], ['b'], []]);
-    await waitForTopics(s.pending, { sleep: s.sleep, intervalMs: 100 });
+    await waitForTopics(s.pending, { ...s.clock, intervalMs: 100 });
     expect(s.polls()).toBe(3);
     expect(s.sleeps).toEqual([100, 100]);
   });
 
   it('gives up after the timeout, naming the topics still missing', async () => {
     const s = scripted([['attempts.v1', 'signals.v1']]);
-    await expect(
-      waitForTopics(s.pending, { sleep: s.sleep, intervalMs: 250, timeoutMs: 1_000 }),
-    ).rejects.toThrow('topics created but not visible after 1000 ms: attempts.v1, signals.v1');
-    expect(s.sleeps.reduce((a, b) => a + b, 0)).toBe(1_000);
+    await expect(waitForTopics(s.pending, { ...s.clock, intervalMs: 250, timeoutMs: 1_000 })).rejects.toThrow(
+      'topics created but not visible after 1000 ms: attempts.v1, signals.v1',
+    );
+    expect(s.elapsed()).toBe(1_000);
+  });
+
+  it('counts slow polls against the timeout, and bounds each by the time left', async () => {
+    const s = scripted([['a']], 400);
+    await expect(waitForTopics(s.pending, { ...s.clock, intervalMs: 250, timeoutMs: 1_000 })).rejects.toThrow(
+      'not visible after 1000 ms: a',
+    );
+    // Polls at 0 (400 ms), 650 (350 ms left, so 350 ms): over at exactly 1,000 ms.
+    expect(s.given).toEqual([1_000, 350]);
+    expect(s.sleeps).toEqual([250]);
+    expect(s.elapsed()).toBe(1_000);
   });
 });

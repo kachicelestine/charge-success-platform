@@ -10,8 +10,12 @@ import type { Currency } from './money.ts';
 export type Hold = {
   readonly paymentRef: string;
   readonly facts: readonly PaymentFact[];
-  /** Whether the hold has been checked at least once (its deadline passed, or a flush). */
-  readonly checked: boolean;
+  /**
+   * The deadline the hold was last checked against (it passed, or a flush), null before its first
+   * check. A hold whose deadline has moved since (its attempt arrived, or its session ended later)
+   * is due again.
+   */
+  readonly checkedDeadline: Instant | null;
 };
 
 export type HoldTotals = {
@@ -29,7 +33,21 @@ export type HoldTotals = {
 
 const byTimeThenId = (a: PaymentFact, b: PaymentFact) => a.at - b.at || byCode(a.id, b.id);
 
-export const newHold = (f: PaymentFact): Hold => ({ paymentRef: f.paymentRef, facts: [f], checked: false });
+/**
+ * The most distinct facts one hold may hold. A real hold has a handful; past this a feed is looping
+ * on one payment, and the rest are refused. With `MAX_AMOUNT_MINOR` it keeps every sum exact.
+ */
+export const MAX_FACTS_PER_HOLD = 1_000;
+
+export const newHold = (f: PaymentFact): Hold => ({
+  paymentRef: f.paymentRef,
+  facts: [f],
+  checkedDeadline: null,
+});
+
+/** Whether a hold has a deadline it hasn't been checked against yet. */
+export const pending = (h: Hold, deadline: Instant | null): boolean =>
+  deadline !== null && h.checkedDeadline !== deadline;
 
 /** Adds a fact in order. A fact whose ID the hold already has returns null: it was a duplicate. */
 export const addFact = (h: Hold, f: PaymentFact): Hold | null => {

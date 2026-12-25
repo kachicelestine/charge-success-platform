@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { KnownAttempt, KnownSession, PaymentFact } from '../../src/domain/facts.ts';
+import { byCode, type KnownAttempt, type KnownSession, type PaymentFact } from '../../src/domain/facts.ts';
 import { sameAnswer } from '../../src/domain/findings.ts';
-import { addFact, anchorOf, type Hold, newHold, placement, totals } from '../../src/domain/hold.ts';
+import {
+  addFact,
+  anchorOf,
+  type Hold,
+  MAX_FACTS_PER_HOLD,
+  newHold,
+  placement,
+  totals,
+} from '../../src/domain/hold.ts';
 import { matchHold, sessionOf } from '../../src/domain/matching.ts';
-import { Currency, minorUnits } from '../../src/domain/money.ts';
+import { Currency, exactMinor, MAX_AMOUNT_MINOR, minorUnits, sumMinor } from '../../src/domain/money.ts';
 import type { PaymentInput } from '../../src/domain/station-payments.ts';
 import {
   at,
@@ -44,15 +52,56 @@ describe('money', () => {
       expect(Currency(bad)).toEqual({ ok: false, error: { kind: 'InvalidCurrency', value: bad } });
   });
 
-  it('an amount is a whole, non-negative, safe number of minor units', () => {
+  it('an amount is a whole number of minor units from 0 to the bound', () => {
     expect(minorUnits(0)).toEqual({ ok: true, value: 0 });
     expect(minorUnits(5_000)).toEqual({ ok: true, value: 5_000 });
-    for (const bad of [-1, 1.5, '150', Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])
+    expect(minorUnits(MAX_AMOUNT_MINOR)).toEqual({ ok: true, value: MAX_AMOUNT_MINOR });
+    for (const bad of [-1, 1.5, '150', Number.NaN, Number.POSITIVE_INFINITY, MAX_AMOUNT_MINOR + 1, 2 ** 53])
       expect(minorUnits(bad)).toEqual({ ok: false, error: { kind: 'InvalidAmount', value: bad } });
+  });
+
+  it("a hold's sums stay exact: a full hold at the bound is far inside the safe integers", () => {
+    expect(Number.isSafeInteger(MAX_FACTS_PER_HOLD * MAX_AMOUNT_MINOR * 2)).toBe(true);
+  });
+
+  it('a read-side total is exact or an error, never rounded', () => {
+    expect(sumMinor(Number.MAX_SAFE_INTEGER - 2, 2)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(() => sumMinor(Number.MAX_SAFE_INTEGER, 2)).toThrow(RangeError);
+    expect(exactMinor('0')).toBe(0);
+    expect(exactMinor('9007199254740991')).toBe(Number.MAX_SAFE_INTEGER);
+    expect(() => exactMinor('9007199254740993')).toThrow(RangeError);
+    expect(() => exactMinor('-1')).toThrow(RangeError);
+  });
+});
+
+describe('ordering', () => {
+  it('compares strings by code point, as Postgres COLLATE "C" does in UTF-8', () => {
+    expect(byCode('\uE000', '\u{10000}')).toBe(-1);
+    expect(byCode('\u{10000}', '\uE000')).toBe(1);
+    expect(byCode('\uD7FF', '\uE000')).toBe(-1);
+    expect(byCode('\u{10000}', '\u{10001}')).toBe(-1);
+    expect(byCode('pay-1', 'pay-1')).toBe(0);
+    expect(byCode('pay', 'pay-1')).toBe(-1);
+    expect(byCode('pay-1', 'pay')).toBe(1);
+    expect(byCode('pay-2', 'pay-10')).toBe(1);
   });
 });
 
 describe('a hold', () => {
+  it('holds at most MAX_FACTS_PER_HOLD facts; more are refused and counted, a duplicate is not', () => {
+    const facts = Array.from({ length: MAX_FACTS_PER_HOLD }, (_, i) =>
+      i === 0 ? hold('pay-1', 0, 5_000) : fact('Refunded', 'pay-1', i, 1),
+    );
+    const full = run(facts).state;
+    expect(full.holds[0]?.facts).toHaveLength(MAX_FACTS_PER_HOLD);
+    const more = run(
+      [fact('Refunded', 'pay-1', MIN, 1), fact('Refunded', 'pay-1', MIN, 1, { id: 'ev-2' })],
+      full,
+    );
+    expect(more.state.refusedFacts).toBe(1);
+    expect(more.state.holds[0]?.facts).toHaveLength(MAX_FACTS_PER_HOLD);
+  });
+
   it('orders facts at the same instant by their ID, whatever order they came in', () => {
     const h = holdOf(capture('pay-1', MIN, 100), hold('pay-1', 0, 500), release('pay-1', MIN, 400));
     expect(h.facts.map((f) => f.id)).toEqual(['ev-2', 'ev-1', 'ev-3']);

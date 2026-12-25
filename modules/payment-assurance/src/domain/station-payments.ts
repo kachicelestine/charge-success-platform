@@ -8,9 +8,19 @@ import {
   type FindingKind,
   type FindingStatus,
   sameAnswer,
+  withdrawal,
 } from './findings.ts';
-import { addFact, anchorOf, type Hold, lastFactAt, newHold, totals } from './hold.ts';
-import { type Match, matchHold, sessionOf } from './matching.ts';
+import {
+  addFact,
+  anchorOf,
+  type Hold,
+  lastFactAt,
+  MAX_FACTS_PER_HOLD,
+  newHold,
+  pending,
+  totals,
+} from './hold.ts';
+import { endOf, type Match, matchHold, sessionOf } from './matching.ts';
 import type { PaymentPolicy } from './policy.ts';
 
 /**
@@ -30,6 +40,8 @@ import type { PaymentPolicy } from './policy.ts';
  *  - A finding is never deleted: a hold whose rule stops applying is `Withdrawn`, and one whose
  *    money came back is `Resolved`.
  *  - Ticks move only the time that decides what is due; pruning follows event time alone.
+ *  - Pruning never changes an answer: a hold stays with every hold its answer reads, an attempt
+ *    while a hold that can still arrive could match it, and a retired hold never comes back.
  */
 export type StationPayments = {
   readonly chargerId: ChargerId;
@@ -49,11 +61,20 @@ export type StationPayments = {
   readonly holds: readonly Hold[];
   /** The last published finding of each hold that has one. */
   readonly findings: readonly Finding[];
-  /** Facts that came too late to count: dated before the prune horizon, for a hold no longer held. */
+  /**
+   * Payment references retired by pruning, each with the event time it left: a fact for one counts
+   * as late rather than starting a new hold that lacks its money. Kept `maxRetentionMs`.
+   */
+  readonly retired: readonly RetiredHold[];
+  /** Facts that came too late to count: dated before the prune horizon, or for a retired hold. */
   readonly lateFacts: number;
+  /** Distinct facts refused because their hold already had `MAX_FACTS_PER_HOLD`. */
+  readonly refusedFacts: number;
   /** Last assigned output-event number: payment-findings.v1 consumers deduplicate on it. */
   readonly eventCount: number;
 };
+
+export type RetiredHold = { readonly paymentRef: string; readonly at: Instant };
 
 export type PaymentInput =
   | { readonly kind: 'Payment'; readonly fact: PaymentFact }
@@ -92,7 +113,9 @@ export const emptyStationPayments = (chargerId: ChargerId): StationPayments => (
   sessions: [],
   holds: [],
   findings: [],
+  retired: [],
   lateFacts: 0,
+  refusedFacts: 0,
   eventCount: 0,
 });
 
@@ -113,11 +136,16 @@ const apply = (s: StationPayments, input: PaymentInput): StationPayments => {
       const f = input.fact;
       const i = s.holds.findIndex((h) => h.paymentRef === f.paymentRef);
       if (i === -1) {
-        if (s.prunedBefore !== null && f.at < s.prunedBefore) return { ...s, lateFacts: s.lateFacts + 1 };
+        const late =
+          (s.prunedBefore !== null && f.at < s.prunedBefore) ||
+          s.retired.some((r) => r.paymentRef === f.paymentRef);
+        if (late) return { ...s, lateFacts: s.lateFacts + 1 };
         return { ...s, watermark: later(s.watermark, f.at), holds: [...s.holds, newHold(f)] };
       }
-      const added = addFact(s.holds[i] as Hold, f);
+      const held = s.holds[i] as Hold;
+      const added = addFact(held, f);
       if (added === null) return s; // a duplicate
+      if (held.facts.length >= MAX_FACTS_PER_HOLD) return { ...s, refusedFacts: s.refusedFacts + 1 };
       const holds = [...s.holds];
       holds[i] = added;
       return { ...s, watermark: later(s.watermark, f.at), holds };
@@ -167,7 +195,7 @@ const settle = (
   flush: boolean,
   events: PaymentDomainEvent[],
 ): StationPayments => {
-  const now = s.tickedTo === null ? s.watermark : later(s.watermark, s.tickedTo);
+  const now = auditClockOf(s);
   const checked = checkAll(s, p);
   const sameAttempt = new Map<string, Hold[]>();
   for (const c of checked)
@@ -192,9 +220,9 @@ const settle = (
       );
     const next = evaluate(hold, match, deadline, earlierOpen, p);
     const at = (now !== null && now > deadline ? now : deadline) as Instant;
-    if (!hold.checked) {
+    if (pending(hold, deadline)) {
       const i = holds.indexOf(hold);
-      holds[i] = { ...hold, checked: true };
+      holds[i] = { ...hold, checkedDeadline: deadline };
       changed = true;
     }
     const prev = published.get(hold.paymentRef);
@@ -206,11 +234,7 @@ const settle = (
       changed = true;
       continue;
     }
-    const answer = next ?? {
-      ...answerOf(prev),
-      status: 'Withdrawn' as const,
-      recommendation: { refund: 0, release: 0 },
-    };
+    const answer = next ?? withdrawal(hold, match, deadline, prev.kind, p);
     if (sameAnswer(answerOf(prev), answer)) continue;
     const finding: Finding = { ...answer, revision: prev.revision + 1 };
     published.set(hold.paymentRef, finding);
@@ -231,28 +255,44 @@ const settle = (
 };
 
 /**
- * Prunes behind the station's event-time clock (never the tick), in steps. A hold stays while it
- * moved money within the retention, or has an `Open` finding, or hasn't been checked yet, up to the
- * hard cap. An attempt stays while a kept hold matches it, a session while a kept attempt uses it.
+ * Prunes behind the station's event-time clock (never the tick), in steps, without changing any
+ * answer. A hold stays while it moved money within the retention, or has an `Open` finding, or has a
+ * deadline it hasn't been checked against, up to the hard cap; and with it every hold placed before
+ * it on its attempt, which its answer reads (the first hold proves a `DoubleHold`). An attempt stays
+ * while a kept hold matches it or a hold dated after the horizon still could; a session while a kept
+ * attempt uses it. A hold that leaves is retired: a fact for it later counts as late.
  */
 const prune = (s: StationPayments, p: PaymentPolicy): StationPayments => {
-  if (s.watermark === null) return s;
-  const horizon = (s.watermark - p.retentionMs) as Instant;
+  const clock = s.watermark;
+  if (clock === null) return s;
+  const horizon = (clock - p.retentionMs) as Instant;
   if (s.prunedBefore !== null && horizon - s.prunedBefore < PRUNE_STEP_MS) return s;
-  const cap = s.watermark - p.maxRetentionMs;
+  const cap = clock - p.maxRetentionMs;
   const open = new Set(s.findings.filter((f) => f.status === 'Open').map((f) => f.paymentRef));
-  const keep = (h: Hold) =>
-    anchorOf(h) >= cap && (lastFactAt(h) >= horizon || open.has(h.paymentRef) || !h.checked);
-  const holds = s.holds.filter(keep);
-  const kept = new Set(holds.map((h) => h.paymentRef));
-  const matched = new Set<string>();
-  for (const h of holds) {
-    const m = matchHold(h, s.attempts, s.sessions, p);
-    if (m !== null) matched.add(m.attempt.attemptId);
+  const checked = checkAll(s, p);
+  const keep = ({ hold: h, deadline }: Checked) =>
+    anchorOf(h) >= cap && (lastFactAt(h) >= horizon || open.has(h.paymentRef) || pending(h, deadline));
+  const latest = new Map<string, Hold>();
+  for (const c of checked) {
+    if (c.match === null || !keep(c)) continue;
+    const last = latest.get(c.match.attempt.attemptId);
+    if (last === undefined || precedes(last, c.hold)) latest.set(c.match.attempt.attemptId, c.hold);
   }
-  const attempts = s.attempts.filter(
-    (a) => matched.has(a.attemptId) || a.startedAt >= horizon - p.matchWindowMs || a.status === 'Open',
-  );
+  const stays = checked.filter((c) => {
+    if (keep(c)) return true;
+    const last = c.match === null ? undefined : latest.get(c.match.attempt.attemptId);
+    return last !== undefined && precedes(c.hold, last);
+  });
+  const holds = stays.map((c) => c.hold);
+  const kept = new Set(holds.map((h) => h.paymentRef));
+  const matched = new Set(stays.flatMap((c) => (c.match === null ? [] : [c.match.attempt.attemptId])));
+  const attempts = s.attempts.filter((a) => {
+    if (matched.has(a.attemptId) || a.status === 'Open' || a.startedAt >= horizon - p.matchWindowMs)
+      return true;
+    // A hold placed after the horizon matches a decided attempt by EVSE while the driver still charged.
+    const end = endOf(a, sessionOf(a, s.sessions));
+    return end === null ? a.startedAt >= cap : end >= horizon;
+  });
   const used = new Set(
     attempts.map((a) => sessionOf(a, s.sessions)?.sessionId).filter((x) => x !== undefined),
   );
@@ -264,6 +304,10 @@ const prune = (s: StationPayments, p: PaymentPolicy): StationPayments => {
     attempts,
     sessions,
     findings: s.findings.filter((f) => kept.has(f.paymentRef)),
+    retired: [
+      ...s.retired.filter((r) => r.at >= cap),
+      ...s.holds.filter((h) => !kept.has(h.paymentRef)).map((h) => ({ paymentRef: h.paymentRef, at: clock })),
+    ],
   };
 };
 
@@ -287,13 +331,20 @@ export const applyInputs = (
   return { state: { ...s, eventCount: state.eventCount + numbered.length }, events: numbered };
 };
 
-/** The earliest deadline among holds not yet checked: when this station next needs a look. */
+/** The earliest deadline a hold hasn't been checked against: when this station next needs a look. */
 export const nextCheckAt = (s: StationPayments, p: PaymentPolicy): Instant | null => {
   let next: Instant | null = null;
-  for (const c of checkAll(s, p))
-    if (!c.hold.checked && c.deadline !== null && (next === null || c.deadline < next)) next = c.deadline;
+  for (const { hold, deadline } of checkAll(s, p))
+    if (deadline !== null && pending(hold, deadline) && (next === null || deadline < next)) next = deadline;
   return next;
 };
 
 /** The station's event-time clock: the latest event time seen, never a tick. */
 export const clockOf = (s: StationPayments): Instant | null => s.watermark;
+
+/**
+ * The time that decides what is due (spec §8): the later of the event-time clock and the last tick.
+ * A quiet station's next tick goes on from here, so repeated ticks keep moving it.
+ */
+export const auditClockOf = (s: StationPayments): Instant | null =>
+  s.tickedTo === null ? s.watermark : later(s.watermark, s.tickedTo);

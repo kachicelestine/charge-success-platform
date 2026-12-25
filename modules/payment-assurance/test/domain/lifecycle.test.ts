@@ -51,7 +51,9 @@ describe("the station's clocks", () => {
       sessions: [],
       holds: [],
       findings: [],
+      retired: [],
       lateFacts: 0,
+      refusedFacts: 0,
       eventCount: 0,
     });
   });
@@ -299,7 +301,128 @@ describe('what the aggregate keeps', () => {
       session('s-old', 'a-y', horizon - HOUR, horizon - 1, 1_000),
       clockAt(7 * DAY + 12 * HOUR),
     ]);
-    expect(state.attempts.map((a) => a.attemptId)).not.toContain('a-depot');
+    expect(state.attempts.map((a) => a.attemptId)).toContain('a-depot');
     expect(state.sessions.map((s) => s.sessionId).sort()).toEqual(['s-depot', 's-edge']);
+  });
+
+  it('keeps a decided attempt while its driver charged past the horizon, so a late hold still matches it', () => {
+    const horizon = 12 * HOUR; // the clock reaches 7 days and 12 hours
+    const depot = (id: string, evseId: number, endMs: number) => [
+      attempt({
+        id,
+        evseId,
+        sessionId: `s-${id}`,
+        startedMs: 0,
+        decidedMs: 2 * MIN,
+        status: 'Succeeded',
+        energyWh: 400,
+      }),
+      session(`s-${id}`, id, 0, endMs, 60_000),
+    ];
+    const { state } = run([
+      ...depot('a-depot', 3, 13 * HOUR),
+      ...depot('a-done', 4, horizon - 1),
+      clockAt(7 * DAY + horizon),
+    ]);
+    expect(state.attempts.map((a) => a.attemptId)).toContain('a-depot');
+    expect(state.attempts.map((a) => a.attemptId)).not.toContain('a-done');
+    // A hold placed at the horizon on that EVSE, its webhooks delivered together, belongs to the
+    // depot charge and is due 15 minutes after it ended: settled a minute after, it is clean. Matched
+    // to nothing it would be an hour-old unmatched hold, still open at 13 hours: a StaleHold.
+    const late = applyInputs(
+      state,
+      [
+        hold('pay-late', horizon, 5_000, null, 3),
+        capture('pay-late', 13 * HOUR + MIN, 4_000),
+        release('pay-late', 13 * HOUR + MIN, 1_000),
+        FLUSH,
+      ],
+      P,
+    );
+    expect(late.events).toEqual([]);
+  });
+
+  it('a DoubleHold keeps the hold before it, so pruning never turns it into a StaleHold', () => {
+    const { state } = run([
+      hold('pay-1', 0, 5_000, 'tk', 2),
+      hold('pay-2', 20 * SEC, 5_000, 'tk', 2),
+      attempt({
+        id: 'a1',
+        token: 'tk',
+        evseId: 2,
+        sessionId: 's1',
+        startedMs: 10 * SEC,
+        decidedMs: 2 * MIN,
+        status: 'Succeeded',
+        energyWh: 400,
+      }),
+      session('s1', 'a1', 30 * SEC, 40 * MIN, 20_000),
+      capture('pay-1', 41 * MIN, 3_000),
+      release('pay-1', 41 * MIN, 2_000),
+      FLUSH,
+    ]);
+    expect(state.findings.map((f) => [f.paymentRef, f.kind, f.status])).toEqual([
+      ['pay-2', 'DoubleHold', 'Open'],
+    ]);
+    // A week on, the settled first hold would leave; the second, still open, is judged again.
+    const later = run([clockAt(8 * DAY), clockAt(8 * DAY + HOUR)], state);
+    expect(later.state.holds.map((h) => h.paymentRef)).toEqual(['pay-1', 'pay-2']);
+    expect(later.events.filter((e) => e.finding.paymentRef === 'pay-2')).toEqual([]);
+    // They leave together, at the cap.
+    const capped = run([clockAt(30 * DAY + HOUR)], later.state).state;
+    expect(capped.holds.map((h) => h.paymentRef)).toEqual([]);
+  });
+
+  it('a retired hold never comes back: a fact for it counts as late until the tombstone expires', () => {
+    const resolved = run([
+      hold('pay-1', 0, 5_000, null, 7),
+      tick(2 * HOUR),
+      release('pay-1', 90 * MIN, 5_000),
+    ]).state;
+    const gone = run([clockAt(90 * MIN + 7 * DAY + HOUR)], resolved).state;
+    expect(gone.holds).toEqual([]);
+    expect(gone.retired).toEqual([{ paymentRef: 'pay-1', at: at(90 * MIN + 7 * DAY + HOUR) }]);
+    // A capture dated after the horizon would have started a hold with no authorisation: a false
+    // CaptureExceedsHold. It is late instead.
+    const late = run([capture('pay-1', 90 * MIN + 7 * DAY + HOUR, 3_000), FLUSH], gone);
+    expect(late.state.lateFacts).toBe(1);
+    expect(late.state.holds).toEqual([]);
+    expect(late.events).toEqual([]);
+    const expired = run([clockAt(90 * MIN + 37 * DAY + 2 * HOUR)], gone).state;
+    expect(expired.retired).toEqual([]);
+  });
+});
+
+describe('when a deadline moves', () => {
+  it('a checked hold whose deadline moves later is due again, and the next check says when', () => {
+    // Unmatched, the hold is checked an hour after it was placed; then its attempt arrives, the
+    // driver still charging, and the session ends hours later.
+    const orphan = run([hold('pay-1', 0, 5_000, 'tk', 2), tick(HOUR)]);
+    expect(orphan.events.map((e) => [e.finding.kind, e.finding.attempt.matchedBy])).toEqual([
+      ['StaleHold', 'none'],
+    ]);
+    expect(nextCheckAt(orphan.state, P)).toBeNull();
+    const charging = run(
+      [
+        attempt({
+          id: 'a1',
+          token: 'tk',
+          evseId: 2,
+          sessionId: 's1',
+          startedMs: 10 * SEC,
+          decidedMs: 2 * MIN,
+          status: 'Succeeded',
+          energyWh: 400,
+        }),
+        session('s1', 'a1', 30 * SEC, 3 * HOUR, 30_000),
+      ],
+      orphan.state,
+    );
+    expect(nextCheckAt(charging.state, P)).toBe(at(3 * HOUR + 15 * MIN));
+    const due = run([tick(3 * HOUR + 15 * MIN)], charging.state);
+    expect(due.events.map((e) => [e.finding.kind, e.finding.attempt.matchedBy, e.finding.revision])).toEqual([
+      ['StaleHold', 'token', 2],
+    ]);
+    expect(nextCheckAt(due.state, P)).toBeNull();
   });
 });

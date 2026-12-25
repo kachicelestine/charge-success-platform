@@ -44,5 +44,20 @@ export type KnownSession = {
   readonly energyWh: number;
 };
 
-/** Code-unit order: the same in every runtime and in Postgres `COLLATE "C"`. */
-export const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** A UTF-16 unit, moved so that surrogates (code points above U+FFFF) sort after U+E000–U+FFFF. */
+const inCodePointOrder = (u: number): number => (u < 0xd800 ? u : u < 0xe000 ? u + 0x2000 : u - 0x800);
+
+/**
+ * Unicode code-point order, which is UTF-8 byte order: Postgres `COLLATE "C"` on a UTF-8 database,
+ * so the in-memory and Postgres stores page the same. Plain `<` compares UTF-16 units, which puts
+ * U+10000 before U+E000.
+ */
+export const byCode = (a: string, b: string): number => {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const x = a.charCodeAt(i);
+    const y = b.charCodeAt(i);
+    if (x !== y) return inCodePointOrder(x) < inCodePointOrder(y) ? -1 : 1;
+  }
+  return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
+};

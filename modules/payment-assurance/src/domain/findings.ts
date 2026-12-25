@@ -97,11 +97,45 @@ export const evaluate = (
     release = now.open;
   }
   if (kind === null) return null;
+  return describe(
+    h,
+    match,
+    deadline,
+    kind,
+    refund + release > 0 ? 'Open' : 'Resolved',
+    { refund, release },
+    p,
+  );
+};
+
+/**
+ * A finding whose rule no longer applies (spec §7): `Withdrawn`, keeping its last kind, with the
+ * hold's money, match and evidence as they are now, so it shows what withdrew it.
+ */
+export const withdrawal = (
+  h: Hold,
+  match: Match | null,
+  deadline: Instant,
+  kind: FindingKind,
+  p: PaymentPolicy,
+): Answer => describe(h, match, deadline, kind, 'Withdrawn', { refund: 0, release: 0 }, p);
+
+/** A finding's answer: the hold, its match and its evidence, as they are now. */
+const describe = (
+  h: Hold,
+  match: Match | null,
+  deadline: Instant,
+  kind: FindingKind,
+  status: FindingStatus,
+  recommendation: { readonly refund: number; readonly release: number },
+  p: PaymentPolicy,
+): Answer => {
+  const now = totals(h);
   const a = match?.attempt ?? null;
   return {
     paymentRef: h.paymentRef,
     kind,
-    status: refund + release > 0 ? 'Open' : 'Resolved',
+    status,
     currency: now.currency,
     hold: {
       authorised: now.authorised,
@@ -110,7 +144,7 @@ export const evaluate = (
       refunded: now.refunded,
       open: now.open,
     },
-    recommendation: { refund, release },
+    recommendation,
     attempt: {
       attemptId: a?.attemptId ?? null,
       matchedBy: match?.by ?? 'none',

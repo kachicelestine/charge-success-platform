@@ -68,7 +68,7 @@ describe('a clean charge', () => {
     const { events, state } = run([...cleanCharge(), tick(3 * 60 * MIN), FLUSH]);
     expect(events).toEqual([]);
     expect(state.findings).toEqual([]);
-    expect(state.holds[0]?.checked).toBe(true);
+    expect(state.holds[0]?.checkedDeadline).toBe(at(55 * MIN));
   });
 
   it('a long session is not due until it ends: the success two minutes in is not the deadline', () => {
@@ -190,6 +190,12 @@ describe('StaleHold', () => {
       ['StaleHold', 'Open'],
       ['StaleHold', 'Withdrawn'],
     ]);
+    // The withdrawal shows the hold as it is now, and the release that withdrew it.
+    expect(events[1]?.finding).toMatchObject({
+      hold: { authorised: 5_000, captured: 0, released: 5_000, refunded: 0, open: 0 },
+      recommendation: { refund: 0, release: 0 },
+      evidence: { paymentEventIds: ['ev-1', 'ev-2'] },
+    });
   });
 
   it('released after the deadline: resolved', () => {

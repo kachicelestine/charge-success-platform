@@ -1,0 +1,28 @@
+{
+  "name": "@csp/payment-assurance",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Core domain: who pays. Audits card holds, captures, releases and refunds against attempts, and recommends refunds. Never moves money.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --config ../../vitest.shared.ts",
+    "test:int": "vitest run --config ../../vitest.integration.ts",
+    "mutation": "stryker run"
+  },
+  "dependencies": {
+    "@csp/event-contracts": "workspace:*",
+    "@csp/platform": "workspace:*",
+    "@csp/shared-kernel": "workspace:*"
+  },
+  "devDependencies": {
+    "@csp/testing": "workspace:*",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/vitest-runner": "catalog:",
+    "fast-check": "catalog:",
+    "vitest": "catalog:"
+  }
+}

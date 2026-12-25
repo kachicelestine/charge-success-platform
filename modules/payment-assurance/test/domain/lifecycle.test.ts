@@ -1,0 +1,305 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  applyInputs,
+  clockOf,
+  emptyStationPayments,
+  nextCheckAt,
+} from '../../src/domain/station-payments.ts';
+import {
+  at,
+  attempt,
+  CP,
+  capture,
+  FLUSH,
+  hold,
+  MIN,
+  P,
+  release,
+  resetIds,
+  resetSeqs,
+  run,
+  SEC,
+  session,
+  tick,
+} from '../support.ts';
+
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+let clocks = 0;
+/** An attempt on an EVSE no hold uses: it only moves the station's event-time clock. */
+const clockAt = (ms: number) =>
+  attempt({ id: `clock-${++clocks}`, evseId: 9, startedMs: ms, decidedMs: ms, status: 'Failed' });
+
+beforeEach(() => {
+  resetIds();
+  resetSeqs();
+  clocks = 0;
+});
+
+describe("the station's clocks", () => {
+  it('a new station holds nothing and has seen nothing', () => {
+    expect(emptyStationPayments(CP)).toEqual({
+      chargerId: CP,
+      version: 0,
+      lastAttemptSeq: 0,
+      lastSessionSeq: 0,
+      watermark: null,
+      tickedTo: null,
+      prunedBefore: null,
+      attempts: [],
+      sessions: [],
+      holds: [],
+      findings: [],
+      lateFacts: 0,
+      eventCount: 0,
+    });
+  });
+
+  it('the event-time clock never moves back for a late fact', () => {
+    const { state } = run([hold('pay-1', HOUR, 5_000, null, 7), hold('pay-2', 10 * MIN, 5_000, null, 8)]);
+    expect(clockOf(state)).toBe(at(HOUR));
+  });
+
+  it('a tick never moves back, and a repeated one changes nothing', () => {
+    const { state } = run([hold('pay-1', 0, 5_000, null, 7), tick(2 * HOUR)]);
+    expect(state.tickedTo).toBe(at(2 * HOUR));
+    for (const t of [HOUR, 2 * HOUR]) {
+      const r = applyInputs(state, [tick(t)], P);
+      expect(r.state).toBe(state);
+      expect(r.events).toEqual([]);
+    }
+  });
+
+  it('a tick on a station that has seen nothing prunes nothing', () => {
+    const r = applyInputs(emptyStationPayments(CP), [tick(0)], P);
+    expect(r.state.tickedTo).toBe(at(0));
+    expect(r.state.prunedBefore).toBeNull();
+  });
+});
+
+describe('replays, batches and order', () => {
+  it('a batch of nothing but replays returns the very same state and no events', () => {
+    const inputs = [
+      hold('pay-1', 0, 5_000, 'tk'),
+      attempt({
+        id: 'a1',
+        token: 'tk',
+        sessionId: 's1',
+        startedMs: 10 * SEC,
+        decidedMs: 2 * MIN,
+        status: 'Succeeded',
+        energyWh: 400,
+      }),
+      session('s1', 'a1', 30 * SEC, 40 * MIN, 20_000),
+      capture('pay-1', 41 * MIN, 5_000),
+    ];
+    const { state } = run(inputs);
+    const r = applyInputs(state, inputs, P);
+    expect(r.state).toBe(state);
+    expect(r.events).toEqual([]);
+  });
+
+  it('a flush in a batch with other inputs still flushes', () => {
+    const r = applyInputs(emptyStationPayments(CP), [hold('pay-1', 0, 5_000, null, 7), FLUSH], P);
+    expect(r.events.map((e) => [e.type, e.finding.kind])).toEqual([['PaymentFindingRaised', 'StaleHold']]);
+  });
+
+  it('findings come out in the order their holds were placed, numbered on from the last', () => {
+    const first = applyInputs(
+      emptyStationPayments(CP),
+      [hold('pay-a', 5 * MIN, 5_000, null, 8), hold('pay-b', 0, 5_000, null, 7), tick(2 * HOUR)],
+      P,
+    );
+    expect(first.events.map((e) => [e.seq, e.finding.paymentRef])).toEqual([
+      [1, 'pay-b'],
+      [2, 'pay-a'],
+    ]);
+    expect(first.state.findings.map((f) => f.paymentRef)).toEqual(['pay-a', 'pay-b']);
+    const second = applyInputs(
+      first.state,
+      [release('pay-a', 30 * MIN, 5_000), release('pay-b', 30 * MIN, 5_000)],
+      P,
+    );
+    expect(second.events.map((e) => [e.seq, e.finding.paymentRef, e.finding.status])).toEqual([
+      [3, 'pay-b', 'Withdrawn'],
+      [4, 'pay-a', 'Withdrawn'],
+    ]);
+    expect(second.state.eventCount).toBe(4);
+  });
+
+  it('two holds placed at the same instant on one attempt: the higher payment reference is the second', () => {
+    const { state } = run([
+      hold('pay-b', 0, 5_000, 'tk'),
+      hold('pay-a', 0, 5_000, 'tk'),
+      attempt({
+        id: 'a1',
+        token: 'tk',
+        sessionId: 's1',
+        startedMs: 10 * SEC,
+        decidedMs: 2 * MIN,
+        status: 'Succeeded',
+        energyWh: 400,
+      }),
+      session('s1', 'a1', 30 * SEC, 40 * MIN, 20_000),
+      capture('pay-a', 41 * MIN, 3_000),
+      release('pay-a', 41 * MIN, 2_000),
+      release('pay-b', 41 * MIN, 5_000),
+      FLUSH,
+    ]);
+    expect(state.findings.map((f) => [f.paymentRef, f.kind, f.status])).toEqual([
+      ['pay-b', 'DoubleHold', 'Resolved'],
+    ]);
+  });
+});
+
+describe('when a hold is due', () => {
+  it('waits while its attempt names a session not heard of yet, even on a flush', () => {
+    const waiting = run([
+      hold('pay-1', 0, 5_000, 'tk'),
+      attempt({
+        id: 'a1',
+        token: 'tk',
+        sessionId: 's1',
+        startedMs: 10 * SEC,
+        decidedMs: 2 * MIN,
+        status: 'Succeeded',
+        energyWh: 400,
+      }),
+      capture('pay-1', 41 * MIN, 3_000),
+      tick(5 * HOUR),
+      FLUSH,
+    ]);
+    expect(waiting.events).toEqual([]);
+    expect(nextCheckAt(waiting.state, P)).toBeNull();
+    const ended = run([session('s1', 'a1', 30 * SEC, 40 * MIN, 20_000)], waiting.state);
+    expect(ended.events.map((e) => [e.finding.kind, e.finding.status, e.finding.deadline])).toEqual([
+      ['StaleHold', 'Open', at(55 * MIN)],
+    ]);
+  });
+
+  it('the next check is the earliest deadline among unchecked holds, skipping holds still waiting', () => {
+    const { state } = run([
+      hold('pay-2', 10 * MIN, 5_000, null, 8),
+      hold('pay-1', 0, 5_000, null, 7),
+      hold('pay-w', 0, 5_000, 'tk', 1),
+      attempt({ id: 'a1', token: 'tk', evseId: 1, startedMs: 10 * SEC, status: 'Open' }),
+    ]);
+    expect(nextCheckAt(state, P)).toBe(at(60 * MIN));
+    const later = run([tick(65 * MIN)], state).state;
+    expect(nextCheckAt(later, P)).toBe(at(70 * MIN));
+    const reversed = run([hold('pay-1', 0, 5_000, null, 7), hold('pay-2', 10 * MIN, 5_000, null, 8)]).state;
+    expect(nextCheckAt(reversed, P)).toBe(at(60 * MIN));
+  });
+});
+
+describe('what the aggregate keeps', () => {
+  it('prunes in steps of an hour of event time', () => {
+    const a = run([hold('pay-1', 0, 5_000, null, 7)]);
+    expect(a.state.prunedBefore).toBe(at(-7 * DAY));
+    const b = run([clockAt(59 * MIN)], a.state);
+    expect(b.state.prunedBefore).toBe(at(-7 * DAY));
+    const c = run([clockAt(HOUR)], b.state);
+    expect(c.state.prunedBefore).toBe(at(HOUR - 7 * DAY));
+  });
+
+  it('a fact for a new hold dated exactly at the prune horizon counts; one before it is late', () => {
+    const { state } = run([hold('pay-0', 8 * DAY, 5_000, null, 7)]);
+    expect(state.prunedBefore).toBe(at(DAY));
+    const onTime = run([hold('pay-1', DAY, 5_000, null, 8)], state).state;
+    expect(onTime.holds.map((h) => h.paymentRef)).toEqual(['pay-0', 'pay-1']);
+    expect(onTime.lateFacts).toBe(0);
+    const late = run([hold('pay-2', DAY - 1, 5_000, null, 8)], state).state;
+    expect(late.holds.map((h) => h.paymentRef)).toEqual(['pay-0']);
+    expect(late.lateFacts).toBe(1);
+  });
+
+  it('a settled hold stays 7 days after its last fact, then leaves with its finding', () => {
+    const resolved = run([
+      hold('pay-1', 0, 5_000, null, 7),
+      tick(2 * HOUR),
+      release('pay-1', 90 * MIN, 5_000),
+    ]);
+    expect(resolved.state.findings.map((f) => [f.paymentRef, f.status])).toEqual([['pay-1', 'Resolved']]);
+    const kept = run([clockAt(90 * MIN + 7 * DAY)], resolved.state).state;
+    expect(kept.holds.map((h) => h.paymentRef)).toEqual(['pay-1']);
+    const gone = run([clockAt(90 * MIN + 7 * DAY + HOUR)], kept).state;
+    expect(gone.holds).toEqual([]);
+    expect(gone.findings).toEqual([]);
+  });
+
+  it('a hold with an Open finding stays 30 days from its placing, with its attempt and session', () => {
+    const open = run([
+      hold('pay-1', 0, 5_000, 'tk', 2),
+      attempt({
+        id: 'a1',
+        token: 'tk',
+        evseId: 2,
+        sessionId: 's1',
+        startedMs: 10 * SEC,
+        decidedMs: 2 * MIN,
+        status: 'Succeeded',
+        energyWh: 400,
+      }),
+      session('s1', 'a1', 30 * SEC, 40 * MIN, 20_000),
+      capture('pay-1', 41 * MIN, 3_000),
+      FLUSH,
+    ]);
+    expect(open.state.findings.map((f) => [f.kind, f.status])).toEqual([['StaleHold', 'Open']]);
+    const day30 = run([clockAt(30 * DAY)], open.state).state;
+    expect(day30.holds.map((h) => h.paymentRef)).toEqual(['pay-1']);
+    expect(day30.attempts.map((a) => a.attemptId)).toContain('a1');
+    expect(day30.sessions.map((s) => s.sessionId)).toEqual(['s1']);
+    const after = run([clockAt(30 * DAY + HOUR)], day30).state;
+    expect(after.holds).toEqual([]);
+    expect(after.findings).toEqual([]);
+    expect(after.attempts.map((a) => a.attemptId)).not.toContain('a1');
+  });
+
+  it('keeps an attempt still open however old, and an unmatched one while a late hold could match it', () => {
+    const horizon = DAY; // the clock reaches 8 days; retention is 7
+    const { state } = run([
+      attempt({ id: 'a-open', evseId: 3, startedMs: 0, status: 'Open' }),
+      attempt({
+        id: 'a-edge',
+        evseId: 4,
+        startedMs: horizon - 10 * MIN,
+        decidedMs: horizon - 10 * MIN,
+        status: 'Failed',
+      }),
+      attempt({
+        id: 'a-old',
+        evseId: 5,
+        startedMs: horizon - 10 * MIN - 1,
+        decidedMs: horizon - 10 * MIN - 1,
+        status: 'Failed',
+      }),
+      clockAt(8 * DAY),
+    ]);
+    const ids = state.attempts.map((a) => a.attemptId);
+    expect(ids).toContain('a-open');
+    expect(ids).toContain('a-edge');
+    expect(ids).not.toContain('a-old');
+  });
+
+  it('keeps a session by when it ended, not when it started', () => {
+    const horizon = 12 * HOUR; // the clock reaches 7 days and 12 hours
+    const { state } = run([
+      attempt({
+        id: 'a-depot',
+        evseId: 3,
+        sessionId: 's-depot',
+        startedMs: 0,
+        decidedMs: 2 * MIN,
+        status: 'Succeeded',
+        energyWh: 400,
+      }),
+      session('s-depot', 'a-depot', 0, 13 * HOUR, 60_000),
+      session('s-edge', 'a-x', horizon - HOUR, horizon, 1_000),
+      session('s-old', 'a-y', horizon - HOUR, horizon - 1, 1_000),
+      clockAt(7 * DAY + 12 * HOUR),
+    ]);
+    expect(state.attempts.map((a) => a.attemptId)).not.toContain('a-depot');
+    expect(state.sessions.map((s) => s.sessionId).sort()).toEqual(['s-depot', 's-edge']);
+  });
+});

@@ -616,6 +616,34 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1))
 
+  modules/payment-assurance:
+    dependencies:
+      '@csp/event-contracts':
+        specifier: workspace:*
+        version: link:../../packages/event-contracts
+      '@csp/platform':
+        specifier: workspace:*
+        version: link:../../packages/platform
+      '@csp/shared-kernel':
+        specifier: workspace:*
+        version: link:../../packages/shared-kernel
+    devDependencies:
+      '@csp/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@stryker-mutator/core':
+        specifier: 'catalog:'
+        version: 10.2.0(@types/node@26.6.12)
+      '@stryker-mutator/vitest-runner':
+        specifier: 'catalog:'
+        version: 10.2.0(@stryker-mutator/core@10.2.0(@types/node@26.6.12))(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1)))
+      fast-check:
+        specifier: 'catalog:'
+        version: 5.0.1
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1))
+
   packages/event-contracts:
     dependencies:
       ajv:

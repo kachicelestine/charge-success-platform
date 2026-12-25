@@ -184,12 +184,17 @@ const REPORTED_FAULTS = {
   },
 } as const;
 
+/**
+ * Plays one driver intent. Returns the token the driver presented to pay with (the card or app
+ * token the charger authorised, or tried to), or null when none was presented. Simulation truth: a
+ * simulated payment provider holds money against it, as a real one holds it against the card.
+ */
 export const perform = async (
   c: VirtualCharger,
   evse: number,
   b: Behavior,
   ctx: BehaviorContext,
-): Promise<void> => {
+): Promise<string | null> => {
   ctx.n += 1;
   const token = `TAG-${c.id}-${ctx.n}`;
   switch (b) {
@@ -199,35 +204,35 @@ export const perform = async (
       await c.authorize(token);
       await charge(c, evse, ctx, token, 6, 48_000);
       await finish(c, evse, ctx);
-      return;
+      return token;
     case 'tapFirstSuccess':
       await c.authorize(token);
       c.advance(40_000);
       await c.status(evse, 'Preparing');
       await charge(c, evse, ctx, token, 5, 48_000);
       await finish(c, evse, ctx);
-      return;
+      return token;
     case 'authRejected':
       await c.status(evse, 'Preparing');
       c.advance(20_000);
       await c.authorize(`BLOCKED-${ctx.n}`);
       c.advance(30_000);
       await c.status(evse, 'Available');
-      return;
+      return `BLOCKED-${ctx.n}`;
     case 'tapRejectedThenPlug':
       await c.authorize(`INVALID-${ctx.n}`);
       c.advance(20_000);
       await c.status(evse, 'Preparing');
       c.advance(30_000);
       await c.status(evse, 'Available');
-      return;
+      return `INVALID-${ctx.n}`;
     case 'authTimeout':
       await c.status(evse, 'Preparing');
       c.advance(10_000);
       await c.authorize(`NORESP-${ctx.n}`);
       c.advance(90_000);
       await c.status(evse, 'Available');
-      return;
+      return `NORESP-${ctx.n}`;
     // Evidence twins: a car that never starts its handshake and a charger whose screen froze
     // both look like a plug-in, two quiet minutes and an unplug. One branch, identical frames.
     case 'plugAndLeave':
@@ -235,7 +240,7 @@ export const perform = async (
       await c.status(evse, 'Preparing');
       c.advance(2 * MIN);
       await c.status(evse, 'Available');
-      return;
+      return null;
     case 'connectorFault':
       await c.status(evse, 'Preparing');
       c.advance(15_000);
@@ -244,7 +249,7 @@ export const perform = async (
       await c.status(evse, 'Faulted', { errorCode: 'ConnectorLockFailure', vendorErrorCode: 'CX001' });
       c.advance(MIN);
       await c.status(evse, 'Available');
-      return;
+      return token;
     // Evidence twins: the car's side of the link drops (or the driver unplugs), or the charger's
     // modem drops. Both end as "EV disconnected" a minute in, with no fault. One branch.
     case 'earlyStop':
@@ -257,7 +262,7 @@ export const perform = async (
       await c.meter(evse, drawFor(ctx, 18_000, 30_000, 230));
       c.advance(30_000);
       await finish(c, evse, ctx, 'EVDisconnected');
-      return;
+      return token;
     // Zero energy. In 2.0.1 the charging state says who held it back: the car (SuspendedEV) or
     // the charger (SuspendedEVSE). This 1.6 charger sends no suspended status, so in 1.6 the two
     // are evidence twins.
@@ -280,14 +285,15 @@ export const perform = async (
         await c.meter(evse, { energyWh: ctx.meterWh, powerW: 0, offeredW, voltageV: 230 }, { suspended });
       }
       await finish(c, evse, ctx, 'Local');
-      return;
+      return token;
     }
-    case 'retryAfterRejection':
+    case 'retryAfterRejection': {
       await perform(c, evse, 'authRejected', ctx);
       c.advance(MIN);
-      await perform(c, evse, 'success', ctx);
+      const paid = await perform(c, evse, 'success', ctx);
       ctx.n -= 1; // one composite behaviour
-      return;
+      return paid;
+    }
     // The car's battery management stops drawing and ends the session. 1.6 has no `StoppedByEV`:
     // the evidence there is the SuspendedEV status before the unplug.
     case 'evRefusal':
@@ -307,7 +313,7 @@ export const perform = async (
         byVersion(c, { v16: 'EVDisconnected', v201: 'StoppedByEV' }),
         'ChargingStateChanged',
       );
-      return;
+      return token;
     // The station goes dark mid-session and comes back two minutes later: the site's supply was
     // cut, or a watchdog restarted crashed firmware. What tells them apart is the boot reason
     // (2.0.1) and the stop reason (both versions); the timing is the same on purpose.
@@ -324,7 +330,7 @@ export const perform = async (
       await c.stopTransaction(evse, ctx.meterWh, cut ? 'PowerLoss' : 'Reboot', 'AbnormalCondition');
       c.advance(30_000);
       await c.status(evse, 'Available');
-      return;
+      return token;
     }
     case 'undervoltage':
     case 'overheat': {
@@ -335,7 +341,7 @@ export const perform = async (
       await c.stopTransaction(evse, ctx.meterWh, byVersion(c, f.stop), 'AbnormalCondition');
       c.advance(MIN);
       await c.status(evse, 'Available');
-      return;
+      return token;
     }
   }
 };

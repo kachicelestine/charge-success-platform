@@ -167,6 +167,8 @@ const entry = (
   chargerId: 'SIM-001',
   version: '2.0.1',
   evseId: 1,
+  token: null,
+  energyWh: 0,
   ...over,
 });
 let n = 0;

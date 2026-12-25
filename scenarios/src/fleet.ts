@@ -49,6 +49,13 @@ export type ManifestEntry = {
   /** When the behaviour began and ended, in simulation time (ISO 8601, UTC). */
   readonly from: string;
   readonly to: string;
+  /**
+   * The token the driver presented to pay with, raw, or null if none. Simulation truth for the
+   * simulated payment provider (`payments.ts`); the pipeline only ever sees tokens hashed.
+   */
+  readonly token: string | null;
+  /** Energy the charger's meter advanced during the behaviour, in Wh. */
+  readonly energyWh: number;
 };
 
 /** Deterministic charger list for a scenario. */
@@ -106,7 +113,9 @@ export const playCharger = async (
       battery && STARTS_TRANSACTION.has(planned) && !battery.accepting() ? 'siteDepleted' : planned;
     intents += behavior === 'retryAfterRejection' ? 2 : 1;
     const from = charger.nowIso();
-    await perform(charger, evse, behavior, ctx.get(evse) ?? { meterWh: 0, n: 0 });
+    const c = ctx.get(evse) ?? { meterWh: 0, n: 0 };
+    const before = c.meterWh;
+    const token = await perform(charger, evse, behavior, c);
     manifest.push({
       chargerId: plan.chargerId,
       version: plan.version,
@@ -114,6 +123,8 @@ export const playCharger = async (
       behavior,
       from,
       to: charger.nowIso(),
+      token,
+      energyWh: c.meterWh - before,
     });
   };
 

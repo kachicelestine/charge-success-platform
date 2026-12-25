@@ -4,22 +4,30 @@
 //   1. completeness   every CALL each charger sent reached the evidence store, exactly once, gap-free
 //   2. equivalence    the evidence replayed through the in-memory domain = what the live API serves,
 //                     attempt by attempt, and who failed, failure by failure, with the attribution
-//                     report the API gives; and = charger-health's power summaries, session by session
+//                     report the API gives; and = charger-health's power summaries, session by session;
+//                     and, with the webhooks the run published, who pays, finding by finding, with the
+//                     payment summary the API gives
 //   3. fidelity       live vs the faithful (uncompressed) simulation: reported and explained, not gated
-// Exit code 1 when 1 or 2 fails. SIMULATED DATA.
+// Exit code 1 when 1 or 2 fails. Env TOKEN_PEPPER: the stack's, to hash tokens as it did. SIMULATED DATA.
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import type { SessionPowerView } from '@csp/charger-health';
 import type { AttemptView } from '@csp/charging-sessions';
 import { type FailureView, summariseFailures } from '@csp/diagnostics';
+import { hmacTokenHasher } from '@csp/ocpp-ingestion';
+import type { FindingView, PaymentSummary } from '@csp/payment-assurance';
 import { createDatabase } from '@csp/platform';
+import { gradePayments } from '../ground-truth/index.ts';
 import {
   answerKey,
   attemptKey,
   checkCompleteness,
   createOfflinePipeline,
+  DEV_TOKEN_PEPPER,
+  deliveryOrder,
   type EvidenceRow,
   type LiveManifest,
+  planPayments,
   reportOf,
   runOffline,
   SCENARIOS,
@@ -66,17 +74,19 @@ type Summary = {
 
 const db = createDatabase({ url: dbUrl, applicationName: 'csp-verify', max: 2 });
 const ids = manifest.chargers.map((c) => c.chargerId);
-// Diagnostics trails charging-sessions by one topic, and power summaries arrive on their own
-// consumer: wait for both to stop changing too.
+// Diagnostics trails charging-sessions by one topic, power summaries arrive on their own consumer,
+// and payment-assurance reads three topics: wait for all of them to stop changing too.
 const failuresNow = async () => {
-  const { rows } = await db.query<{ n: number; r: number; p: number }>(
+  const { rows } = await db.query<{ n: number; r: number; p: number; v: number }>(
     `SELECT (SELECT count(*)::int FROM diagnostics.failures WHERE charger_id = ANY($1::text[])) AS n,
             (SELECT coalesce(sum(revision), 0)::int FROM diagnostics.failures
               WHERE charger_id = ANY($1::text[])) AS r,
-            (SELECT count(*)::int FROM health.session_power WHERE charger_id = ANY($1::text[])) AS p`,
+            (SELECT count(*)::int FROM health.session_power WHERE charger_id = ANY($1::text[])) AS p,
+            (SELECT coalesce(sum(version), 0)::int FROM payments.station_payments
+              WHERE charger_id = ANY($1::text[])) AS v`,
     [ids],
   );
-  return `${rows[0]?.n ?? 0}:${rows[0]?.r ?? 0}:${rows[0]?.p ?? 0}`;
+  return `${rows[0]?.n ?? 0}:${rows[0]?.r ?? 0}:${rows[0]?.p ?? 0}:${rows[0]?.v ?? 0}`;
 };
 
 // ── wait until the stack has settled: the same answer twice, nothing open ──────
@@ -118,8 +128,13 @@ console.log(
 for (const p of problems) console.log(`   ✗ ${p}`);
 
 // ── 2. equivalence ─────────────────────────────────────────────────────────────
-const replay = createOfflinePipeline();
-await replay.push(toFrameRecords(rows));
+// Tokens hashed as the stack hashed them, and the webhooks the run published, each where it was sent
+// among its charger's frames: a replayed hold then matches its attempt as it did live.
+const hasher = hmacTokenHasher(process.env['TOKEN_PEPPER'] || DEV_TOKEN_PEPPER);
+const replay = createOfflinePipeline({ hashToken: hasher.hash });
+for (const step of deliveryOrder(toFrameRecords(rows), manifest))
+  'frames' in step ? await replay.push(step.frames) : await replay.pushPayments(step.payments);
+const webhooksSent = manifest.chargers.reduce((n, c) => n + (c.webhooks?.length ?? 0), 0);
 const expected = await reportOf(replay, spec, { frames: rows.length, intents: 0 });
 const mismatches: string[] = [];
 for (const id of ids) {
@@ -333,6 +348,95 @@ const compareReport = async (): Promise<Attribution | null> => {
   return isDeepStrictEqual(report, expectedReport) ? null : report;
 };
 
+// Who pays, finding by finding. The live stack ticks a station that has gone quiet, so its holds fall
+// due without another event; the replay is ticked to each live station's clock before comparing, so
+// both have checked the same holds. As with who failed, a revision or evidence that differs (a late
+// fact on the other side of a check) is reported, not gated, and a withdrawn finding counts as none.
+const paymentAnswer = (f: FindingView) =>
+  JSON.stringify([
+    f.findingId,
+    f.kind,
+    f.status,
+    f.currency,
+    f.hold,
+    f.recommendation,
+    f.attempt,
+    f.placedAt,
+    f.deadline,
+    f.policyVersion,
+  ]);
+const paymentHistory = (f: FindingView) => JSON.stringify([f.revision, f.evidence]);
+const paymentBrief = (f: FindingView | undefined) =>
+  f === undefined
+    ? 'no finding'
+    : `${f.kind} ${f.status} refund ${f.recommendation.refundMinor} release ${f.recommendation.releaseMinor} (${f.attempt.matchedBy})`;
+const standing = (fs: readonly FindingView[]) => fs.filter((f) => f.status !== 'Withdrawn');
+type Uncounted = { late: number; refused: number };
+const comparePayments = async () => {
+  const { rows: clocks } = await db.query<{ charger_id: string; clock: Date }>(
+    `SELECT charger_id, clock FROM payments.station_payments
+      WHERE charger_id = ANY($1::text[]) AND clock IS NOT NULL`,
+    [ids],
+  );
+  for (const c of clocks) await replay.tickPayments(c.charger_id, new Date(c.clock).toISOString());
+  const { rows: counted } = await db.query<Uncounted>(
+    `SELECT coalesce(sum((state->>'lateFacts')::int), 0)::int AS late,
+            coalesce(sum((state->>'refusedFacts')::int), 0)::int AS refused
+       FROM payments.station_payments WHERE charger_id = ANY($1::text[])`,
+    [ids],
+  );
+  const replayFindings = standing(
+    await replay.queries.payments.findings({ from: wideFrom, to: wideTo, limit: 10_000_000 }),
+  ).filter((f) => idSet.has(f.chargerId));
+  const liveFindings: FindingView[] = [];
+  for (const id of ids) {
+    const { findings } = await get<{ findings: FindingView[] }>(
+      `/v1/payments/findings?${failureDays}&chargerId=${encodeURIComponent(id)}&limit=${failuresPage}`,
+    );
+    if (findings.length === failuresPage) throw new Error(`${id} has ${failuresPage}+ payment findings`);
+    liveFindings.push(...standing(findings));
+  }
+  const replayById = new Map(replayFindings.map((f) => [f.findingId, f]));
+  const liveById = new Map(liveFindings.map((f) => [f.findingId, f]));
+  const differ: string[] = [];
+  for (const id of new Set([...replayById.keys(), ...liveById.keys()])) {
+    const r = replayById.get(id);
+    const l = liveById.get(id);
+    if (r === undefined || l === undefined || paymentAnswer(r) !== paymentAnswer(l))
+      differ.push(`${id}: replay ${paymentBrief(r)} | live ${paymentBrief(l)}`);
+  }
+  const historyDiffers = liveFindings.filter((f) => {
+    const r = replayById.get(f.findingId);
+    return r !== undefined && paymentHistory(r) !== paymentHistory(f);
+  }).length;
+  const replayStations = [...replay.stores.payments.payments.values()].filter((st) =>
+    idSet.has(st.chargerId),
+  );
+  return {
+    paymentMismatches: differ.sort(),
+    paymentHistoryDiffers: historyDiffers,
+    liveFindings,
+    replayFindings,
+    uncounted: {
+      live: counted[0] ?? { late: 0, refused: 0 },
+      replay: {
+        late: replayStations.reduce((n, st) => n + st.lateFacts, 0),
+        refused: replayStations.reduce((n, st) => n + st.refusedFacts, 0),
+      },
+    },
+  };
+};
+/** The live payment summary when it differs from the replay's; null when it matches or isn't checked. */
+const comparePaymentSummary = async (): Promise<PaymentSummary | null> => {
+  if (!onlyThisRun) return null;
+  const expected = await replay.queries.payments.summary({ from: fromIso, to: toIso });
+  const { findings, open, resolved, byKind, atIssue } = await get<PaymentSummary>(
+    `/v1/payments/summary?from=${from}&to=${to}`,
+  );
+  const live = { findings, open, resolved, byKind, atIssue };
+  return isDeepStrictEqual(live, expected) ? null : live;
+};
+
 // An unchanged projection is not proof that diagnostics has caught up: it can sit still while its
 // consumer works through the backlog. A difference is retried until it clears or the settling
 // period (three minutes from the start of the wait, and at least 30 s more) runs out.
@@ -342,11 +446,17 @@ let { failureMismatches, historyDiffers, liveFailures } = await compareFailures(
 let powerMismatches = await comparePower();
 let reportMismatch = await compareReport();
 let neviMismatch = await compareNevi();
+let { paymentMismatches, paymentHistoryDiffers, liveFindings, replayFindings, uncounted } =
+  await comparePayments();
+let paymentSummaryMismatch = await comparePaymentSummary();
+const paymentsSettled = () =>
+  paymentMismatches.length === 0 && paymentSummaryMismatch === null && uncounted.live.late === 0;
 while (
   (failureMismatches.length > 0 ||
     powerMismatches.length > 0 ||
     reportMismatch !== null ||
-    neviMismatch !== null) &&
+    neviMismatch !== null ||
+    !paymentsSettled()) &&
   Date.now() < failuresDeadline
 ) {
   await new Promise((r) => setTimeout(r, 3_000));
@@ -354,6 +464,9 @@ while (
   powerMismatches = await comparePower();
   reportMismatch = await compareReport();
   neviMismatch = await compareNevi();
+  ({ paymentMismatches, paymentHistoryDiffers, liveFindings, replayFindings, uncounted } =
+    await comparePayments());
+  paymentSummaryMismatch = await comparePaymentSummary();
 }
 await db.close();
 const waited = Math.round((Date.now() - compareStart) / 1000);
@@ -362,8 +475,9 @@ if (waited >= 3)
     failureMismatches.length === 0 &&
       powerMismatches.length === 0 &&
       reportMismatch === null &&
-      neviMismatch === null
-      ? `   (diagnostics and power summaries caught up after ${waited} s more)`
+      neviMismatch === null &&
+      paymentsSettled()
+      ? `   (diagnostics, power summaries and payment findings caught up after ${waited} s more)`
       : `   (still different after ${waited} s of retries)`,
   );
 const byLive = new Map<string, number>();
@@ -421,12 +535,40 @@ else
   console.log(
     `   NEVI report (${expectedNevi.pack}, GET /v1/compliance/nevi) matches the replay's: ${neviLine(expectedNevi)}`,
   );
+const amount = (minor: number, currency: string) => `${(minor / 100).toFixed(2)} ${currency}`;
+const moneyLine = (sm: PaymentSummary) =>
+  `${sm.open} open, ${sm.resolved} resolved${sm.atIssue.map((m) => `; refund ${amount(m.refundMinor, m.currency)}, release ${amount(m.releaseMinor, m.currency)}`).join('')}`;
+const paymentsChecked = webhooksSent > 0;
+if (paymentsChecked) {
+  console.log(
+    `   payment findings (who pays, ${meta.policies['payments'] ?? 'policy not reported'}): ${paymentMismatches.length === 0 ? `${replayFindings.length} identical` : `${paymentMismatches.length} differ`} from ${webhooksSent} webhooks${paymentHistoryDiffers > 0 ? `; ${paymentHistoryDiffers} with a different revision or evidence (reported, not gated)` : ''}`,
+  );
+  for (const m of paymentMismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
+  console.log(
+    `   payment facts too late to count or refused, live / replay: ${uncounted.live.late + uncounted.live.refused} / ${uncounted.replay.late + uncounted.replay.refused}${uncounted.live.late + uncounted.replay.late > 0 ? '   ✗ must be 0' : ''}`,
+  );
+  if (!onlyThisRun)
+    console.log('   (the payment summary is not checked: the store holds other chargers too)');
+  else if (paymentSummaryMismatch !== null)
+    console.log(
+      `   ✗ the payment summary differs from the replay's: live ${moneyLine(paymentSummaryMismatch)}; replay ${moneyLine(await replay.queries.payments.summary({ from: fromIso, to: toIso }))}`,
+    );
+  else
+    console.log(
+      `   the payment summary (GET /v1/payments/summary) matches the replay's: ${moneyLine(await replay.queries.payments.summary({ from: fromIso, to: toIso }))}`,
+    );
+}
 const equivalent =
   mismatches.length === 0 &&
   failureMismatches.length === 0 &&
   !reportDiffers &&
   neviMismatch === null &&
   powerMismatches.length === 0 &&
+  (!paymentsChecked ||
+    (paymentMismatches.length === 0 &&
+      paymentSummaryMismatch === null &&
+      uncounted.live.late === 0 &&
+      uncounted.replay.late === 0)) &&
   rowsEq.every(([, e, l]) => e === l);
 
 // ── 3. fidelity to the uncompressed simulation (informational) ─────────────────
@@ -445,6 +587,17 @@ if (rowsFid.some(([, f, l]) => f !== l)) {
     '   Differences come from replaying days in seconds: messages without a charger timestamp (Authorize, in\n' +
       '   OCPP 1.6 and 2.0.1) are dated by the receive clock, which did not advance with simulated time.\n' +
       '   See docs/specs/metric-ftcsr.md §9.',
+  );
+}
+
+if (paymentsChecked) {
+  const ledger = [...(await planPayments(spec, hasher.hash)).values()].flatMap((p) => p.ledger);
+  const inRunFindings = liveFindings.filter((f) => f.placedAt >= fromIso && f.placedAt < toIso);
+  const g = gradePayments(ledger, inRunFindings);
+  const injected = Object.values(g.byFault).reduce((n, f) => n + f.injected, 0);
+  const found = Object.values(g.byFault).reduce((n, f) => n + f.found, 0);
+  console.log(
+    `   Who pays, live, against the simulated provider's ledger: ${found} of ${injected} faults found; ${g.falseFindings} of ${g.settledRight} holds settled right flagged; ${g.strangers} findings on unknown references`,
   );
 }
 

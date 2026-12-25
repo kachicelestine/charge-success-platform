@@ -7,6 +7,8 @@ import {
   type FailureEventV1,
   type JsonSchema,
   type OcppFrameRecordV1,
+  type PaymentEventV1,
+  type PaymentFindingEventV1,
   type SessionEventV1,
   type SignalEventV1,
   type StatusObservationV1,
@@ -330,6 +332,109 @@ describe('signals.v1', () => {
     expect(v.read('signals.v1', { ...e, session: bare }).ok).toBe(false);
     // Only enums marked extensible open up: an unknown event type is still refused.
     expect(v.read('signals.v1', { ...e, type: 'SessionPowerForecast' }).ok).toBe(false);
+  });
+});
+
+describe('payment-events.v1', () => {
+  const base = {
+    chargerId: 'CP-1',
+    occurredAt: at,
+    source: 'simulated',
+    paymentRef: 'pay-1',
+    amountMinor: 5_000,
+    currency: 'GBP',
+  } as const;
+
+  it('accepts one of every payment fact, and rejects an amount that is not whole minor units', () => {
+    const facts: PaymentEventV1[] = [
+      { ...base, id: 'e1', type: 'HoldPlaced', evseId: 1, tokenHash: 'tk_1' },
+      { ...base, id: 'e2', type: 'HoldPlaced', evseId: null, tokenHash: null },
+      { ...base, id: 'e3', type: 'HoldIncreased', amountMinor: 2_000 },
+      { ...base, id: 'e4', type: 'Captured', amountMinor: 3_120 },
+      { ...base, id: 'e5', type: 'HoldReleased', amountMinor: 3_880 },
+      { ...base, id: 'e6', type: 'Refunded', amountMinor: 3_120 },
+    ];
+    for (const f of facts) expect(v.check('payment-events.v1', f)).toMatchObject({ ok: true });
+    expect(v.check('payment-events.v1', { ...facts[3], amountMinor: 31.2 }).ok).toBe(false);
+    expect(v.check('payment-events.v1', { ...facts[3], amountMinor: -1 }).ok).toBe(false);
+  });
+
+  it('a tolerant reader accepts a source added later, never an unknown fact type', () => {
+    const f = { ...base, id: 'e1', type: 'Captured', source: 'ocpi-cdr' };
+    expect(v.check('payment-events.v1', f).ok).toBe(false);
+    expect(v.read('payment-events.v1', f)).toMatchObject({ ok: true });
+    expect(v.read('payment-events.v1', { ...f, source: 'simulated', type: 'Chargeback' }).ok).toBe(false);
+  });
+});
+
+describe('payment-findings.v1', () => {
+  const raised = (): PaymentFindingEventV1 => ({
+    id: 'CP-1:p:1',
+    chargerId: 'CP-1',
+    seq: 1,
+    occurredAt: at,
+    type: 'PaymentFindingRaised',
+    finding: {
+      findingId: 'CP-1:pay-1',
+      chargerId: 'CP-1',
+      paymentRef: 'pay-1',
+      kind: 'ChargedForFailedAttempt',
+      status: 'Open',
+      currency: 'GBP',
+      hold: {
+        authorisedMinor: 5_000,
+        capturedMinor: 5_000,
+        releasedMinor: 0,
+        refundedMinor: 0,
+        openMinor: 0,
+      },
+      recommendation: { refundMinor: 5_000, releaseMinor: 0 },
+      attempt: {
+        attemptId: 'CP-1:a:3',
+        matchedBy: 'token',
+        status: 'Failed',
+        failureReason: 'NoEnergyDelivered',
+        energyWh: 0,
+        evseId: 1,
+        decidedAt: at,
+      },
+      placedAt: at,
+      deadline: at,
+      policyVersion: 'payment-assurance/v1',
+      revision: 1,
+      evidence: { paymentEventIds: ['e1', 'e4'], chargerEventSeqs: [4, 5, 9] },
+    },
+  });
+
+  it('accepts a finding raised and revised, and rejects one without its evidence', () => {
+    const e = raised();
+    expect(v.check('payment-findings.v1', e)).toMatchObject({ ok: true });
+    const revised: PaymentFindingEventV1 = {
+      ...e,
+      id: 'CP-1:p:2',
+      seq: 2,
+      type: 'PaymentFindingRevised',
+      finding: {
+        ...e.finding,
+        status: 'Resolved',
+        recommendation: { refundMinor: 0, releaseMinor: 0 },
+        revision: 2,
+      },
+      previous: { kind: 'ChargedForFailedAttempt', status: 'Open', revision: 1 },
+    };
+    expect(v.check('payment-findings.v1', revised)).toMatchObject({ ok: true });
+    const { evidence: _, ...bare } = e.finding;
+    expect(v.check('payment-findings.v1', { ...e, finding: bare }).ok).toBe(false);
+  });
+
+  it('a tolerant reader accepts a kind added later; the status set is closed', () => {
+    const e = raised();
+    const later = { ...e, finding: { ...e.finding, kind: 'ChargedTwice' } };
+    expect(v.check('payment-findings.v1', later).ok).toBe(false);
+    expect(v.read('payment-findings.v1', later)).toMatchObject({ ok: true });
+    expect(v.read('payment-findings.v1', { ...e, finding: { ...e.finding, status: 'Disputed' } }).ok).toBe(
+      false,
+    );
   });
 });
 

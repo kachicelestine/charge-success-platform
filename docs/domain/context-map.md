@@ -6,13 +6,13 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 
 ```
  External Published Languages: OCPP-J 1.6 / 2.0.1 / 2.1 (the gateway mirrors every frame: ocpp.frames.v1)
-                               UK OCPI 2.2.1 and EU DATEX II open status data (M2) · payment provider events (M2)
+                               UK OCPI 2.2.1 and EU DATEX II open status data · payment provider events (simulated today)
 
  ocpp-ingestion [ACL] ──charger-events.v1──▶ charging-sessions (core) ──attempts.v1, sessions.v1──┐
                       └─charger-events.v1──▶ charger-health (core) ◀── status-observations.v1 ─┐  │
  open-data-ingestion [ACL] ────────────────────────────────────────────────────────────────────┘  │
  charger-health ── signals.v1 ──────▶ diagnostics (core) ◀── charger-events.v1, attempts.v1 ─────┤
- payment events ──[ACL]──▶ payment-assurance (core, M2) ◀─────────────────────────────────────────┘
+ payment feed [ACL] ─ payment-events.v1 ─▶ payment-assurance (core) ◀── attempts.v1, sessions.v1 ─┘
  diagnostics ── failures.v1 ──▶ compliance, dashboards   payment-assurance ── payment-findings.v1 ──▶ dashboards
  failures · status time · outage segments · data quality ──(Conformist)──▶ compliance: UK, AFIR, NEVI packs, open-data report ── OHS + PL ──▶ reports
  Later: recovery (M3, dispatch; consumes failures.v1) · charger-identity (M4, OCPP security profiles)
@@ -30,11 +30,13 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 | ocpp-ingestion → charger-health | Customer/Supplier | `charger-events.v1` | implemented |
 | charging-sessions → diagnostics | Customer/Supplier | `attempts.v1` | implemented: diagnostics opens a failure case per `AttemptFailed`; one consumer group reads its three input topics, co-partitioned (ADR 0020, ADR 0022) |
 | ocpp-ingestion → diagnostics | Customer/Supplier | `charger-events.v1` | implemented: the evidence each failure case is decided from |
-| charging-sessions → payment-assurance, compliance, dashboards | Customer/Supplier | `attempts.v1`, `sessions.v1` | published; consumers planned (M2) |
+| charging-sessions → payment-assurance | Customer/Supplier | `attempts.v1`, `sessions.v1` | implemented in the module: a hold is matched to the attempt it paid for, and settled against its session end and final energy; one consumer group reads the three input topics, co-partitioned (ADR 0015). Pipeline wiring follows in the next pull request |
+| charging-sessions → compliance, dashboards | Customer/Supplier | `attempts.v1`, `sessions.v1` | published; consumers planned (M2) |
 | UK OCPI feeds → open-data-ingestion | **Anti-corruption layer** | OCPI 2.2.1 Locations | implemented: the collector polls, archives and logs status facts (ADR 0014) |
 | EU DATEX II access point → open-data-ingestion | **Anti-corruption layer** | DATEX II 3.7, AFIR profile (JSON) | implemented: the collector polls one national access point's statuses and, hourly, its table (ADR 0017) |
 | open-data-ingestion → charger-health | Customer/Supplier | `status-observations.v1` | implemented: relayed from the collector's poll log (ADR 0016); charger-health keeps status time per EVSE (`docs/specs/status-time.md`) |
-| payment provider → payment-assurance | **Anti-corruption layer** (inside the module) | provider webhooks, OCPI CDRs | planned (M2) |
+| payment feed → payment-assurance | **Anti-corruption layer** in front of each source, publishing our own Published Language | `payment-events.v1` (`docs/specs/payment-assurance.md` §3) | contract and consumer implemented; the simulated provider is the first source. Provider webhooks, OCPP 2.1 `NotifySettlement` and OCPI CDRs are later adapters behind the same contract (ADR 0015) |
+| payment-assurance → dashboards; later recovery | Customer/Supplier | `payment-findings.v1` | published (`docs/specs/payment-assurance.md` §8); consumers planned (M2) |
 | diagnostics → compliance, dashboards; later recovery | Customer/Supplier | `failures.v1` | published (`docs/specs/fault-attribution.md`); consumers planned (M2; recovery M3) |
 | charger-health → diagnostics | Customer/Supplier | `signals.v1` | implemented: one supply verdict per transaction end (`docs/specs/power-signals.md`, ADR 0021); attribution/v2 waits for the verdict on a failed attempt's transaction and reads it (ADR 0022) |
 | charger-health → compliance | Customer/Supplier | `uptime.v1` | planned (M2) |
@@ -52,16 +54,15 @@ contexts are marked with their milestone; the M2 plan is [design doc 0002](../de
 |---|---|---|---|---|
 | `ocpp.frames.v1` | chargerId | gateway (WAL shipper) | ocpp-ingestion | `packages/event-contracts/src/schemas/ocpp-frames.v1.ts` |
 | `charger-events.v1` | chargerId | ocpp-ingestion (outbox) | charging-sessions, charger-health, diagnostics | `charger-events.v1.ts` |
-| `attempts.v1` | chargerId | charging-sessions (outbox) | dashboards, diagnostics; compliance (planned) | `attempts.v1.ts` |
-| `sessions.v1` | chargerId | charging-sessions (outbox) | compliance (planned) | `sessions.v1.ts` |
+| `attempts.v1` | chargerId | charging-sessions (outbox) | dashboards, diagnostics, payment-assurance; compliance (planned) | `attempts.v1.ts` |
+| `sessions.v1` | chargerId | charging-sessions (outbox) | payment-assurance; compliance (planned) | `sessions.v1.ts` |
 | `status-observations.v1` | feedId | open-data-ingestion (relay from the poll log, ADR 0016) | charger-health (compliance reads its status time, not the topic) | `status-observations.v1.ts` |
 | `failures.v1` | chargerId | diagnostics (outbox) | compliance, dashboards (planned); recovery (M3) | `failures.v1.ts` |
 | `signals.v1` | chargerId | charger-health (outbox) | charger-health's read model; diagnostics; recovery (M3) | `signals.v1.ts` |
+| `payment-events.v1` | chargerId | a payment feed adapter (the simulated provider) | payment-assurance | `payment-events.v1.ts` |
+| `payment-findings.v1` | chargerId | payment-assurance (outbox) | dashboards (planned) | `payment-findings.v1.ts` |
 
-Planned in M2: `payment-findings.v1` (payment-assurance). It joins this table, the contract
-baseline and `pnpm contracts:check` in the pull request that first publishes it.
-
-All seven are FULL_TRANSITIVE compatible with `packages/event-contracts/baseline/` (`pnpm contracts:check`).
+All nine are FULL_TRANSITIVE compatible with `packages/event-contracts/baseline/` (`pnpm contracts:check`).
 A breaking change means a new `.v2` topic, never an edit.
 
 ## In-process dependencies

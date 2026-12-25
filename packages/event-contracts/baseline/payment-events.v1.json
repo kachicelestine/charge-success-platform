@@ -1,0 +1,237 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.csp.dev/payment-events.v1.json",
+  "title": "payment-events.v1",
+  "description": "Payment facts for card payments at chargers: a hold placed, increased, captured, released or refunded. Minor units with an ISO 4217 currency. No card data. Facts may arrive duplicated and out of order; consumers deduplicate on id.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["simulated", "provider-webhook", "ocpp-settlement"],
+          "x-extensible": true
+        },
+        "paymentRef": {
+          "type": "string"
+        },
+        "type": {
+          "const": "HoldPlaced"
+        },
+        "evseId": {
+          "type": ["integer", "null"]
+        },
+        "tokenHash": {
+          "type": ["string", "null"]
+        },
+        "amountMinor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "occurredAt",
+        "source",
+        "paymentRef",
+        "type",
+        "evseId",
+        "tokenHash",
+        "amountMinor",
+        "currency"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["simulated", "provider-webhook", "ocpp-settlement"],
+          "x-extensible": true
+        },
+        "paymentRef": {
+          "type": "string"
+        },
+        "type": {
+          "const": "HoldIncreased"
+        },
+        "amountMinor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "occurredAt",
+        "source",
+        "paymentRef",
+        "type",
+        "amountMinor",
+        "currency"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["simulated", "provider-webhook", "ocpp-settlement"],
+          "x-extensible": true
+        },
+        "paymentRef": {
+          "type": "string"
+        },
+        "type": {
+          "const": "Captured"
+        },
+        "amountMinor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "occurredAt",
+        "source",
+        "paymentRef",
+        "type",
+        "amountMinor",
+        "currency"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["simulated", "provider-webhook", "ocpp-settlement"],
+          "x-extensible": true
+        },
+        "paymentRef": {
+          "type": "string"
+        },
+        "type": {
+          "const": "HoldReleased"
+        },
+        "amountMinor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "occurredAt",
+        "source",
+        "paymentRef",
+        "type",
+        "amountMinor",
+        "currency"
+      ],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["simulated", "provider-webhook", "ocpp-settlement"],
+          "x-extensible": true
+        },
+        "paymentRef": {
+          "type": "string"
+        },
+        "type": {
+          "const": "Refunded"
+        },
+        "amountMinor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "chargerId",
+        "occurredAt",
+        "source",
+        "paymentRef",
+        "type",
+        "amountMinor",
+        "currency"
+      ],
+      "additionalProperties": true
+    }
+  ],
+  "x-extensible": true
+}

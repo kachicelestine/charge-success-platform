@@ -83,6 +83,31 @@ channels:
       signalEvent:
         payload:
           $ref: './baseline/signals.v1.json'
+  paymentEvents:
+    address: payment-events.v1
+    description: |
+      Card payments at chargers, as facts: a hold placed (with the EVSE and a keyed hash of the
+      driver's token), increased, captured, released or refunded. Amounts are whole minor units of
+      an ISO 4217 currency; no card data. Written by a payment feed adapter in front of each source
+      (simulated today). Facts may arrive duplicated and out of order; consumers deduplicate on id.
+      Key = chargerId. Spec: docs/specs/payment-assurance.md §3.
+    messages:
+      paymentEvent:
+        payload:
+          $ref: './baseline/payment-events.v1.json'
+  paymentFindings:
+    address: payment-findings.v1
+    description: |
+      Who pays (payment-assurance): at most one finding per hold, once it is due. DoubleHold,
+      ChargedForFailedAttempt, CaptureExceedsHold or StaleHold, with the refund and release that
+      would put the driver right, the attempt it matched and the payment events and charger-event
+      seqs behind it. A changed answer appends a PaymentFindingRevised with a higher revision; a
+      finding is never deleted, and one whose rule stopped applying is Withdrawn. Advice only:
+      nothing here moves money. Key = chargerId. Spec: docs/specs/payment-assurance.md §7–§8.
+    messages:
+      paymentFindingEvent:
+        payload:
+          $ref: './baseline/payment-findings.v1.json'
 operations:
   gatewayMirrorsFrames:
     action: send
@@ -120,3 +145,18 @@ operations:
   collectorPublishesStatusObservations:
     action: send
     channel: { $ref: '#/channels/statusObservations' }
+  paymentFeedPublishesPaymentEvents:
+    action: send
+    channel: { $ref: '#/channels/paymentEvents' }
+  paymentsReadPaymentEvents:
+    action: receive
+    channel: { $ref: '#/channels/paymentEvents' }
+  paymentsReadAttempts:
+    action: receive
+    channel: { $ref: '#/channels/attempts' }
+  paymentsReadSessions:
+    action: receive
+    channel: { $ref: '#/channels/sessions' }
+  paymentsPublishFindings:
+    action: send
+    channel: { $ref: '#/channels/paymentFindings' }

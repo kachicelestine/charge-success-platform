@@ -299,6 +299,85 @@ export type SignalEventV1 = {
   session: SessionPowerV1;
 };
 
+// ── payment-events.v1 ─────────────────────────────────────────────────────────
+/** Extensible: a consumer reads a source it doesn't know like any other. */
+export type PaymentSourceV1 = 'simulated' | 'provider-webhook' | 'ocpp-settlement';
+type PaymentEnvelopeV1 = {
+  /** The provider's event ID: the deduplication key. */
+  id: string;
+  chargerId: string;
+  occurredAt: string;
+  source: PaymentSourceV1;
+  paymentRef: string;
+  /** Minor units (cents, pence). */
+  amountMinor: number;
+  /** ISO 4217. */
+  currency: string;
+};
+export type PaymentEventV1 =
+  | (PaymentEnvelopeV1 & { type: 'HoldPlaced'; evseId: number | null; tokenHash: string | null })
+  | (PaymentEnvelopeV1 & { type: 'HoldIncreased' })
+  | (PaymentEnvelopeV1 & { type: 'Captured' })
+  | (PaymentEnvelopeV1 & { type: 'HoldReleased' })
+  | (PaymentEnvelopeV1 & { type: 'Refunded' });
+
+// ── payment-findings.v1 ───────────────────────────────────────────────────────
+/** Extensible: a consumer shows a kind it doesn't know by its name. */
+export type PaymentFindingKindV1 =
+  'DoubleHold' | 'ChargedForFailedAttempt' | 'CaptureExceedsHold' | 'StaleHold';
+export type PaymentFindingStatusV1 = 'Open' | 'Resolved' | 'Withdrawn';
+export type PaymentFindingV1 = {
+  /** `${chargerId}:${paymentRef}`: one finding per hold at most. */
+  findingId: string;
+  chargerId: string;
+  paymentRef: string;
+  kind: PaymentFindingKindV1;
+  status: PaymentFindingStatusV1;
+  currency: string;
+  hold: {
+    authorisedMinor: number;
+    capturedMinor: number;
+    releasedMinor: number;
+    refundedMinor: number;
+    openMinor: number;
+  };
+  /** What the operator should do now; both zero once the money is back. */
+  recommendation: { refundMinor: number; releaseMinor: number };
+  attempt: {
+    attemptId: string | null;
+    matchedBy: 'token' | 'evse-time' | 'none';
+    status: string | null;
+    failureReason: string | null;
+    energyWh: number | null;
+    evseId: number | null;
+    decidedAt: string | null;
+  };
+  placedAt: string;
+  deadline: string;
+  policyVersion: string;
+  /** 1 for the first answer, then one more per revision. */
+  revision: number;
+  evidence: { paymentEventIds: string[]; chargerEventSeqs: number[] };
+};
+export type PaymentFindingEventV1 =
+  | {
+      id: string;
+      chargerId: string;
+      seq: number;
+      occurredAt: string;
+      type: 'PaymentFindingRaised';
+      finding: PaymentFindingV1;
+    }
+  | {
+      id: string;
+      chargerId: string;
+      seq: number;
+      occurredAt: string;
+      type: 'PaymentFindingRevised';
+      finding: PaymentFindingV1;
+      previous: { kind: PaymentFindingKindV1; status: PaymentFindingStatusV1; revision: number };
+    };
+
 export type TopicPayloads = {
   'ocpp.frames.v1': OcppFrameRecordV1;
   'charger-events.v1': ChargerEventV1;
@@ -307,4 +386,6 @@ export type TopicPayloads = {
   'status-observations.v1': StatusObservationV1;
   'failures.v1': FailureEventV1;
   'signals.v1': SignalEventV1;
+  'payment-events.v1': PaymentEventV1;
+  'payment-findings.v1': PaymentFindingEventV1;
 };

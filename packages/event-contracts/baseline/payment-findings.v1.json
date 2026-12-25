@@ -1,0 +1,393 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.csp.dev/payment-findings.v1.json",
+  "title": "payment-findings.v1",
+  "description": "Was the driver charged right: at most one finding per hold (DoubleHold, ChargedForFailedAttempt, CaptureExceedsHold or StaleHold) with a recommended refund or release and its evidence. Every event carries the full snapshot; a revision appends, never overwrites. The module recommends; it never moves money.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "PaymentFindingRaised"
+        },
+        "finding": {
+          "type": "object",
+          "properties": {
+            "findingId": {
+              "type": "string"
+            },
+            "chargerId": {
+              "type": "string"
+            },
+            "paymentRef": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["DoubleHold", "ChargedForFailedAttempt", "CaptureExceedsHold", "StaleHold"],
+              "x-extensible": true
+            },
+            "status": {
+              "type": "string",
+              "enum": ["Open", "Resolved", "Withdrawn"]
+            },
+            "currency": {
+              "type": "string"
+            },
+            "hold": {
+              "type": "object",
+              "properties": {
+                "authorisedMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "capturedMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "releasedMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "refundedMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "openMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": ["authorisedMinor", "capturedMinor", "releasedMinor", "refundedMinor", "openMinor"],
+              "additionalProperties": true
+            },
+            "recommendation": {
+              "type": "object",
+              "properties": {
+                "refundMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "releaseMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": ["refundMinor", "releaseMinor"],
+              "additionalProperties": true
+            },
+            "attempt": {
+              "type": "object",
+              "properties": {
+                "attemptId": {
+                  "type": ["string", "null"]
+                },
+                "matchedBy": {
+                  "type": "string",
+                  "enum": ["token", "evse-time", "none"]
+                },
+                "status": {
+                  "type": ["string", "null"]
+                },
+                "failureReason": {
+                  "type": ["string", "null"]
+                },
+                "energyWh": {
+                  "type": ["number", "null"]
+                },
+                "evseId": {
+                  "type": ["integer", "null"]
+                },
+                "decidedAt": {
+                  "type": ["string", "null"],
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "attemptId",
+                "matchedBy",
+                "status",
+                "failureReason",
+                "energyWh",
+                "evseId",
+                "decidedAt"
+              ],
+              "additionalProperties": true
+            },
+            "placedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "deadline": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "policyVersion": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "paymentEventIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "chargerEventSeqs": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "required": ["paymentEventIds", "chargerEventSeqs"],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "findingId",
+            "chargerId",
+            "paymentRef",
+            "kind",
+            "status",
+            "currency",
+            "hold",
+            "recommendation",
+            "attempt",
+            "placedAt",
+            "deadline",
+            "policyVersion",
+            "revision",
+            "evidence"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "chargerId", "seq", "occurredAt", "type", "finding"],
+      "additionalProperties": true
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chargerId": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "const": "PaymentFindingRevised"
+        },
+        "finding": {
+          "type": "object",
+          "properties": {
+            "findingId": {
+              "type": "string"
+            },
+            "chargerId": {
+              "type": "string"
+            },
+            "paymentRef": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["DoubleHold", "ChargedForFailedAttempt", "CaptureExceedsHold", "StaleHold"],
+              "x-extensible": true
+            },
+            "status": {
+              "type": "string",
+              "enum": ["Open", "Resolved", "Withdrawn"]
+            },
+            "currency": {
+              "type": "string"
+            },
+            "hold": {
+              "type": "object",
+              "properties": {
+                "authorisedMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "capturedMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "releasedMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "refundedMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "openMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": ["authorisedMinor", "capturedMinor", "releasedMinor", "refundedMinor", "openMinor"],
+              "additionalProperties": true
+            },
+            "recommendation": {
+              "type": "object",
+              "properties": {
+                "refundMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "releaseMinor": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": ["refundMinor", "releaseMinor"],
+              "additionalProperties": true
+            },
+            "attempt": {
+              "type": "object",
+              "properties": {
+                "attemptId": {
+                  "type": ["string", "null"]
+                },
+                "matchedBy": {
+                  "type": "string",
+                  "enum": ["token", "evse-time", "none"]
+                },
+                "status": {
+                  "type": ["string", "null"]
+                },
+                "failureReason": {
+                  "type": ["string", "null"]
+                },
+                "energyWh": {
+                  "type": ["number", "null"]
+                },
+                "evseId": {
+                  "type": ["integer", "null"]
+                },
+                "decidedAt": {
+                  "type": ["string", "null"],
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "attemptId",
+                "matchedBy",
+                "status",
+                "failureReason",
+                "energyWh",
+                "evseId",
+                "decidedAt"
+              ],
+              "additionalProperties": true
+            },
+            "placedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "deadline": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "policyVersion": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "paymentEventIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "chargerEventSeqs": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "required": ["paymentEventIds", "chargerEventSeqs"],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "findingId",
+            "chargerId",
+            "paymentRef",
+            "kind",
+            "status",
+            "currency",
+            "hold",
+            "recommendation",
+            "attempt",
+            "placedAt",
+            "deadline",
+            "policyVersion",
+            "revision",
+            "evidence"
+          ],
+          "additionalProperties": true
+        },
+        "previous": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["DoubleHold", "ChargedForFailedAttempt", "CaptureExceedsHold", "StaleHold"],
+              "x-extensible": true
+            },
+            "status": {
+              "type": "string",
+              "enum": ["Open", "Resolved", "Withdrawn"]
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": ["kind", "status", "revision"],
+          "additionalProperties": true
+        }
+      },
+      "required": ["id", "chargerId", "seq", "occurredAt", "type", "finding", "previous"],
+      "additionalProperties": true
+    }
+  ],
+  "x-extensible": true
+}

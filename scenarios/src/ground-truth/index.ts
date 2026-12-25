@@ -22,6 +22,15 @@ export {
   TWINS,
 } from './labels.ts';
 export { gradeNevi, type NeviGrade } from './nevi.ts';
+export {
+  type ExpectedFindingKind,
+  expectedRecommendation,
+  type FaultGrade,
+  gradePayments,
+  PAYMENT_LABELS,
+  type PaymentGrade,
+  type Recommendation,
+} from './payments.ts';
 export { gradePowerSignals, type ObservedSession, type PowerGrade } from './power.ts';
 export {
   type AttemptAccuracy,

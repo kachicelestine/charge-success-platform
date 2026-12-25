@@ -4,7 +4,8 @@
 // read ground-truth/, and nothing it reads is ever given to the pipeline. Exits 1 if any attempt is
 // wrong, missing or extra, if a failed attempt has no diagnosis, if charger-health finds a draining
 // battery at a charger that has none, if a pattern answer names the wrong domain, if the NEVI pack
-// excludes an outage that didn't begin during a fault of the side its category names, or, on
+// excludes an outage that didn't begin during a fault of the side its category names, if a card
+// payment the simulated provider got wrong isn't found, or one it got right is flagged, or, on
 // mixed-faults, if attribution misses a target of design doc 0002 §7. The targets were set for
 // mixed-faults alone; other scenarios report them without failing on them. --policy runs an older
 // attribution policy, to measure the "before" of a change.
@@ -21,10 +22,12 @@ import {
   type FaultDomain,
   gradeAttribution,
   gradeNevi,
+  gradePayments,
   gradePowerSignals,
+  PAYMENT_LABELS,
   summariseTruth,
 } from '../ground-truth/index.ts';
-import { planFleet, playOffline, SCENARIOS } from '../index.ts';
+import { PROVIDER_FAULTS, planFleet, playOffline, SCENARIOS } from '../index.ts';
 
 const DAY = 86_400_000;
 const POLICIES: Readonly<Record<string, AttributionPolicy>> = {
@@ -52,7 +55,7 @@ if (!policy) {
 }
 const spec = { ...base, seed: seedArg === undefined ? base.seed : Number(seedArg) };
 const started = performance.now();
-const { pipeline, manifest } = await playOffline(spec, { policy });
+const { pipeline, manifest, ledger, webhooks } = await playOffline(spec, { policy });
 const to = new Date(Date.parse(spec.start) + spec.days * DAY).toISOString();
 const observed = await pipeline.queries.charging.attempts({ from: spec.start, to, limit: 10_000_000 });
 const { accuracy: a, truth } = checkAttempts(manifest, observed);
@@ -191,6 +194,53 @@ row(
   'Counted, by reason ',
   counted.length === 0 ? 'none' : counted.map((r) => `${r} ${nevi.value.counted[r]}`).join(', '),
 );
+let paymentsRight = true;
+if (spec.payments) {
+  // Holds are bucketed by when they were placed; the last ones settle after the run ends.
+  const range = { from: spec.start, to: new Date(Date.parse(to) + DAY).toISOString() };
+  const findings = await pipeline.queries.payments.findings({ ...range, limit: 10_000_000 });
+  const summary = await pipeline.queries.payments.summary(range);
+  const pa = gradePayments(ledger, findings);
+  const money = (minor: number) => `${(minor / 100).toFixed(2)} ${spec.payments?.currency}`;
+  console.log("\nWho pays: payment-assurance's findings graded against the simulated provider's ledger");
+  row('Card holds / webhooks delivered (late, some twice) ', `${pa.holds} / ${webhooks.length}`);
+  row('Holds the provider settled right: flagged (must be 0) ', `${pa.falseFindings} of ${pa.settledRight}`);
+  console.log(
+    `  ${'Provider fault'.padEnd(20)}${'Expected finding'.padEnd(26)}${['Injected', 'Found', 'Kind', 'Money', 'Attempt', 'Missed'].map((h) => h.padStart(9)).join('')}`,
+  );
+  for (const f of PROVIDER_FAULTS) {
+    const x = pa.byFault[f];
+    console.log(
+      `  ${f.padEnd(20)}${PAYMENT_LABELS[f].kind.padEnd(26)}${[x.injected, x.found, x.wrongKind, x.wrongMoney, x.wrongAttempt, x.missed].map((n) => String(n).padStart(9)).join('')}`,
+    );
+  }
+  console.log(
+    '  (Kind, Money, Attempt: found with the wrong kind, the wrong money, or on the wrong attempt.)',
+  );
+  row('Findings on references the provider never issued ', String(pa.strangers));
+  const late = [...pipeline.stores.payments.payments.values()].reduce((n, s) => n + s.lateFacts, 0);
+  row('Facts too late to count (must be 0) ', String(late));
+  row(
+    'Recommended: refund / release (truth) ',
+    `${money(pa.atIssue.refundMinor)} / ${money(pa.atIssue.releaseMinor)}`,
+  );
+  const served = summary.atIssue.find((m) => m.currency === spec.payments?.currency);
+  row(
+    '... as the summary query serves it ',
+    `${money(served?.refundMinor ?? 0)} / ${money(served?.releaseMinor ?? 0)}`,
+  );
+  row(
+    'Matched by token / EVSE and time / not matched ',
+    ['token', 'evse-time', 'none']
+      .map((b) => findings.filter((x) => x.attempt.matchedBy === b).length)
+      .join(' / '),
+  );
+  paymentsRight =
+    pa.perfect &&
+    late === 0 &&
+    (served?.refundMinor ?? 0) === pa.atIssue.refundMinor &&
+    (served?.releaseMinor ?? 0) === pa.atIssue.releaseMinor;
+}
 console.log(`\nDone in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exit(
   a.matched === a.expected &&
@@ -199,6 +249,7 @@ process.exit(
     g.pattern.correct === g.pattern.answered &&
     pg.falsePatterns === 0 &&
     ng.wrong === 0 &&
+    paymentsRight &&
     (g.meetsTargets || !targetsApply)
     ? 0
     : 1,

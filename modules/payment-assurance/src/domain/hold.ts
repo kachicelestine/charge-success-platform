@@ -45,8 +45,8 @@ export const newHold = (f: PaymentFact): Hold => ({
   checkedDeadline: null,
 });
 
-/** Whether a hold has a deadline it hasn't been checked against yet. */
-export const pending = (h: Hold, deadline: Instant | null): boolean =>
+/** Whether a hold has a deadline it hasn't been checked against yet. An unknown deadline isn't one. */
+export const pending = (h: Hold, deadline: Instant | null): deadline is Instant =>
   deadline !== null && h.checkedDeadline !== deadline;
 
 /** Adds a fact in order. A fact whose ID the hold already has returns null: it was a duplicate. */

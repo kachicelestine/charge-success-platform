@@ -66,10 +66,10 @@ describe('money', () => {
 
   it('a read-side total is exact or an error, never rounded', () => {
     expect(sumMinor(Number.MAX_SAFE_INTEGER - 2, 2)).toBe(Number.MAX_SAFE_INTEGER);
-    expect(() => sumMinor(Number.MAX_SAFE_INTEGER, 2)).toThrow(RangeError);
+    expect(() => sumMinor(Number.MAX_SAFE_INTEGER, 2)).toThrow(/a money total passed 9007199254740991/);
     expect(exactMinor('0')).toBe(0);
     expect(exactMinor('9007199254740991')).toBe(Number.MAX_SAFE_INTEGER);
-    expect(() => exactMinor('9007199254740993')).toThrow(RangeError);
+    expect(() => exactMinor('9007199254740993')).toThrow(/9007199254740993 minor units can't be represented/);
     expect(() => exactMinor('-1')).toThrow(RangeError);
   });
 });

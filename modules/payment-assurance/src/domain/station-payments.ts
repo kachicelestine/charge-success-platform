@@ -335,7 +335,7 @@ export const applyInputs = (
 export const nextCheckAt = (s: StationPayments, p: PaymentPolicy): Instant | null => {
   let next: Instant | null = null;
   for (const { hold, deadline } of checkAll(s, p))
-    if (deadline !== null && pending(hold, deadline) && (next === null || deadline < next)) next = deadline;
+    if (pending(hold, deadline) && (next === null || deadline < next)) next = deadline;
   return next;
 };
 

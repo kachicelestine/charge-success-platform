@@ -2,7 +2,7 @@
   "name": "@csp/pipeline",
   "version": "0.0.0",
   "private": true,
-  "description": "Deployable: hosts the ocpp-ingestion, charging-sessions, charger-health and diagnostics consumers and their outbox relays.",
+  "description": "Deployable: hosts the ocpp-ingestion, charging-sessions, charger-health, diagnostics and payment-assurance consumers and their outbox relays.",
   "type": "module",
   "scripts": {
     "start": "node src/main.ts",
@@ -14,6 +14,7 @@
     "@csp/diagnostics": "workspace:*",
     "@csp/event-contracts": "workspace:*",
     "@csp/ocpp-ingestion": "workspace:*",
+    "@csp/payment-assurance": "workspace:*",
     "@csp/platform": "workspace:*",
     "@csp/shared-kernel": "workspace:*"
   }

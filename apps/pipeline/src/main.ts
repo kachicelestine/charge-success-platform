@@ -1,12 +1,13 @@
 /**
  * Composition root of the pipeline deployable (ADR 0002, modular monolith): one process hosting
- * four bounded contexts' consumers and four outbox relays. Each context keeps its own schema,
+ * five bounded contexts' consumers and five outbox relays. Each context keeps its own schema,
  * consumer group and outbox; they meet only through the published `*.v1` topics.
  *
  *   ocpp.frames.v1 ─▶ ocpp-ingestion ─outbox▶ charger-events.v1 ─┬▶ charging-sessions ─outbox▶ attempts.v1, sessions.v1
  *                                                               ├▶ charger-health: uptime (read models only)
  *                                                               ├▶ charger-health: power ─outbox▶ signals.v1
  *                 charger-events.v1 + attempts.v1 + signals.v1 ─┴▶ diagnostics ─outbox▶ failures.v1
+ *   payment-events.v1 (payment feed) + attempts.v1 + sessions.v1 ──▶ payment-assurance ─outbox▶ payment-findings.v1
  *   status-observations.v1 (open-data collector) ──────────────────▶ charger-health (status time)
  */
 import {
@@ -54,6 +55,17 @@ import {
   PostgresIngestionStore,
 } from '@csp/ocpp-ingestion';
 import {
+  assurePayments,
+  createPaymentAttemptsHandler,
+  createPaymentEventsHandler,
+  createPaymentSessionsHandler,
+  PAYMENT_POLICY_V1,
+  PAYMENTS_MIGRATIONS,
+  PAYMENTS_SCHEMA,
+  PostgresPaymentsStore,
+  tickQuietStations,
+} from '@csp/payment-assurance';
+import {
   type BatchConsumer,
   connectKafka,
   createDatabase,
@@ -85,6 +97,7 @@ for (const [schema, migrations] of [
   [CHARGING_SCHEMA, CHARGING_MIGRATIONS],
   [HEALTH_SCHEMA, HEALTH_MIGRATIONS],
   [DIAGNOSTICS_SCHEMA, DIAGNOSTICS_MIGRATIONS],
+  [PAYMENTS_SCHEMA, PAYMENTS_MIGRATIONS],
 ] as const) {
   const { applied } = await migrate(db, schema, migrations, log);
   if (applied.length > 0) log.info({ schema, applied }, 'schema migrated');
@@ -100,14 +113,18 @@ await kafka.ensureTopics(
     config: { 'retention.ms': String(TOPIC_RETENTION_MS[topic]), 'min.insync.replicas': '1' },
   })),
 );
-// diagnostics owns a station on all three of its input topics (ADR 0020, ADR 0022): their
-// partitions must line up, or the range assignor gives one station's topics to different consumers.
-const DIAGNOSTICS_INPUTS = ['charger-events.v1', 'attempts.v1', 'signals.v1'] as const;
-const inputPartitions = await Promise.all(DIAGNOSTICS_INPUTS.map((t) => kafka.partitionCount(t)));
-if (new Set(inputPartitions).size !== 1)
-  throw new Error(
-    `diagnostics needs equal partition counts on its inputs: ${DIAGNOSTICS_INPUTS.map((t, i) => `${t} has ${inputPartitions[i]}`).join(', ')}`,
-  );
+// diagnostics and payment-assurance each own a station on all of their input topics (ADR 0020,
+// ADR 0022, ADR 0015): the partitions must line up, or the range assignor gives one station's
+// topics to different consumers.
+const requireCopartitioned = async (context: string, topics: readonly Topic[]) => {
+  const counts = await Promise.all(topics.map((t) => kafka.partitionCount(t)));
+  if (new Set(counts).size !== 1)
+    throw new Error(
+      `${context} needs equal partition counts on its inputs: ${topics.map((t, i) => `${t} has ${counts[i]}`).join(', ')}`,
+    );
+};
+await requireCopartitioned('diagnostics', ['charger-events.v1', 'attempts.v1', 'signals.v1']);
+await requireCopartitioned('payment-assurance', ['payment-events.v1', 'attempts.v1', 'sessions.v1']);
 const producer = await kafka.producer();
 
 // ── use cases wired to adapters (plain constructor injection) ────────────────
@@ -125,6 +142,30 @@ const power = new PostgresPowerStore(db);
 const statusTime = new PostgresStatusTimeStore(db);
 const diagnostics = new PostgresDiagnosisStore(db);
 const diagnosis = diagnose({ uow: diagnostics, policy: DEFAULT_ATTRIBUTION_POLICY });
+const payments = new PostgresPaymentsStore(db, PAYMENT_POLICY_V1);
+const assurance = { uow: payments, policy: PAYMENT_POLICY_V1 };
+const assure = assurePayments(assurance);
+const uncounted = metrics.counter(
+  'payment_facts_uncounted_total',
+  "Payment facts payment-assurance couldn't apply, by reason: late (before the prune horizon or for a retired hold) or refused (a full hold)",
+);
+/** A payment-assurance handler whose late and refused facts are counted and logged, never silent. */
+const counted =
+  (
+    topic: Topic,
+    handle: (m: { key: string | null; value: string }[]) => Promise<{ late: number; refused: number }>,
+  ) =>
+  async (m: { key: string | null; value: string }[]) => {
+    const r = await handle(m);
+    if (r.late > 0) uncounted.inc({ reason: 'late' }, r.late);
+    if (r.refused > 0) uncounted.inc({ reason: 'refused' }, r.refused);
+    if (r.late + r.refused > 0)
+      log.warn({ topic, late: r.late, refused: r.refused }, 'payment facts not applied');
+  };
+const paymentInvalid = (topic: Topic) => (reason: string) => {
+  invalid.inc({ topic });
+  log.warn({ reason }, `${topic} record payment-assurance cannot use`);
+};
 const statusGaps = metrics.counter(
   'status_observation_gaps_total',
   "Jumps in a feed's status-observations.v1 sequence: facts charger-health never saw, by feed",
@@ -193,6 +234,18 @@ const handlers = {
       log.warn({ reason }, 'attempts.v1 record diagnostics cannot use');
     },
   }),
+  paymentFacts: counted(
+    'payment-events.v1',
+    createPaymentEventsHandler({ apply: assure, contracts, onInvalid: paymentInvalid('payment-events.v1') }),
+  ),
+  paymentAttempts: counted(
+    'attempts.v1',
+    createPaymentAttemptsHandler({ apply: assure, contracts, onInvalid: paymentInvalid('attempts.v1') }),
+  ),
+  paymentSessions: counted(
+    'sessions.v1',
+    createPaymentSessionsHandler({ apply: assure, contracts, onInvalid: paymentInvalid('sessions.v1') }),
+  ),
 };
 
 const lagMs = metrics.histogram(
@@ -243,17 +296,51 @@ const consumers: BatchConsumer[] = [
     'attempts.v1': handlers.diagnosisAttempts,
     'signals.v1': handlers.diagnosisSignals,
   }),
+  // One group on all three topics, so a station's payments, attempts and sessions reach one writer
+  // (ADR 0015).
+  await consume('csp-payment-assurance', {
+    'payment-events.v1': handlers.paymentFacts,
+    'attempts.v1': handlers.paymentAttempts,
+    'sessions.v1': handlers.paymentSessions,
+  }),
 ];
 const relays = [
   startOutboxRelay({ db, schema: INGESTION_SCHEMA, producer, log, metrics }),
   startOutboxRelay({ db, schema: CHARGING_SCHEMA, producer, log, metrics }),
   startOutboxRelay({ db, schema: HEALTH_SCHEMA, producer, log, metrics }),
   startOutboxRelay({ db, schema: DIAGNOSTICS_SCHEMA, producer, log, metrics }),
+  startOutboxRelay({ db, schema: PAYMENTS_SCHEMA, producer, log, metrics }),
 ];
+
+// A station whose last driver has left sends nothing more, so its holds would never fall due: tick
+// the quiet ones on a timer (payment-assurance spec §8). One run at a time; a run that loses a race
+// with the consumer for a station leaves it to the next run. Shutdown waits for a run in flight.
+const TICK_EVERY_MS = 60_000;
+const tickQuiet = tickQuietStations(assurance);
+let tickRun: Promise<void> | null = null;
+const ticker = setInterval(() => {
+  if (tickRun) return;
+  tickRun = tickQuiet()
+    .then((r) => {
+      if (!r.ok)
+        log.info({ chargerId: r.error.chargerId }, 'payment tick raced a consumer; next run retries');
+    })
+    .catch((e: unknown) => log.error({ err: e }, 'payment tick failed; next run retries'))
+    .finally(() => {
+      tickRun = null;
+    });
+}, TICK_EVERY_MS);
 ready = true;
 log.info({ consumers: consumers.length, relays: relays.length }, 'pipeline running');
 
 onShutdown(log, [
+  {
+    name: 'payment ticks',
+    close: async () => {
+      clearInterval(ticker);
+      await tickRun;
+    },
+  },
   { name: 'consumers', close: async () => void (await Promise.all(consumers.map((c) => c.close()))) },
   { name: 'relays', close: async () => void (await Promise.all(relays.map((r) => r.close()))) },
   { name: 'producer', close: () => producer.close() },

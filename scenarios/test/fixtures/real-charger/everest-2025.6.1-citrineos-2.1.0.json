@@ -1,0 +1,1607 @@
+{
+  "v": 1,
+  "recordedBy": "EVerest everest-demo 2025.6.1-dt-esdp → gateway → CitrineOS v2.1.0, CI run 51699033083",
+  "chargerId": "cp001",
+  "runs": [
+    {
+      "name": "clean",
+      "from": "2026-12-25T01:11:03.850Z",
+      "to": "2026-12-25T01:14:11.963Z"
+    },
+    {
+      "name": "refused-token",
+      "from": "2026-12-25T01:14:11.965Z",
+      "to": "2026-12-25T01:14:39.996Z"
+    },
+    {
+      "name": "under-voltage",
+      "from": "2026-12-25T01:14:39.998Z",
+      "to": "2026-12-25T01:15:58.044Z"
+    },
+    {
+      "name": "pilot-fault",
+      "from": "2026-12-25T01:15:58.046Z",
+      "to": "2026-12-25T01:17:16.084Z"
+    },
+    {
+      "name": "over-temperature-derate",
+      "from": "2026-12-25T01:17:16.086Z",
+      "to": "2026-12-25T01:20:24.249Z"
+    }
+  ],
+  "rows": [
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 0,
+      "received_at": "2026-12-25T01:11:02.679Z",
+      "kind": "ConnectionOpened",
+      "direction": null,
+      "raw": null,
+      "detail": {
+        "protocol": "2.1",
+        "subprotocol": "ocpp2.1"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 1,
+      "received_at": "2026-12-25T01:11:02.681Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"1cc07c81-edf1-44c9-9e32-f2d54e3e8bad\",\"BootNotification\",{\"chargingStation\":{\"firmwareVersion\":\"1.0\",\"model\":\"EVerestModel\",\"serialNumber\":\"012345678\",\"vendorName\":\"EVerestVendor\"},\"reason\":\"PowerUp\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 2,
+      "received_at": "2026-12-25T01:11:02.806Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"1cc07c81-edf1-44c9-9e32-f2d54e3e8bad\",{\"currentTime\":\"2026-12-25T01:11:02.774Z\",\"status\":\"Accepted\",\"interval\":60}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 3,
+      "received_at": "2026-12-25T01:11:02.900Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"08b1f019-d560-457a-948f-cc0c06709fe8\",\"SecurityEventNotification\",{\"techInfo\":\"Charging Station powered up! Firmware version: 1.0\",\"timestamp\":\"2026-12-25T01:11:02.486Z\",\"type\":\"StartupOfTheDevice\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 4,
+      "received_at": "2026-12-25T01:11:02.922Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"08b1f019-d560-457a-948f-cc0c06709fe8\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 5,
+      "received_at": "2026-12-25T01:11:02.926Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"a263f0dc-c055-413b-a481-c935b7e73ae5\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Available\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:11:02.900Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 6,
+      "received_at": "2026-12-25T01:11:02.985Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"a263f0dc-c055-413b-a481-c935b7e73ae5\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 7,
+      "received_at": "2026-12-25T01:11:02.986Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"266902ce-f265-47fc-91bd-ef83b4449245\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Available\",\"evseId\":2,\"timestamp\":\"2026-12-25T01:11:02.902Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 8,
+      "received_at": "2026-12-25T01:11:03.037Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"266902ce-f265-47fc-91bd-ef83b4449245\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 9,
+      "received_at": "2026-12-25T01:11:05.842Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"38ded136-096d-40e1-b56c-c34432fa8d5c\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Occupied\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:11:05.841Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 10,
+      "received_at": "2026-12-25T01:11:05.896Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"38ded136-096d-40e1-b56c-c34432fa8d5c\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 11,
+      "received_at": "2026-12-25T01:11:06.991Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"43683371-0a85-41ef-a53f-52c24ddc33a8\",\"TransactionEvent\",{\"eventType\":\"Started\",\"evse\":{\"connectorId\":1,\"id\":1},\"idToken\":{\"idToken\":\"DEADBEEF\",\"type\":\"ISO14443\"},\"meterValue\":[{\"sampledValue\":[{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0}],\"timestamp\":\"2026-12-25T01:11:06.000Z\"}],\"offline\":false,\"seqNo\":0,\"timestamp\":\"2026-12-25T01:11:06.981Z\",\"transactionInfo\":{\"chargingState\":\"EVConnected\",\"transactionId\":\"7162c09a-156b-47c7-9cce-aca412ec9cfd\"},\"triggerReason\":\"Authorized\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 12,
+      "received_at": "2026-12-25T01:11:07.152Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"43683371-0a85-41ef-a53f-52c24ddc33a8\",{\"idTokenInfo\":{\"status\":\"Accepted\"}}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 13,
+      "received_at": "2026-12-25T01:11:08.920Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"6a37dc62-e55f-4a50-b28a-fda7a3db3ebb\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"offline\":false,\"seqNo\":1,\"timestamp\":\"2026-12-25T01:11:08.918Z\",\"transactionInfo\":{\"chargingState\":\"Charging\",\"transactionId\":\"7162c09a-156b-47c7-9cce-aca412ec9cfd\"},\"triggerReason\":\"ChargingStateChanged\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 14,
+      "received_at": "2026-12-25T01:11:08.973Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"6a37dc62-e55f-4a50-b28a-fda7a3db3ebb\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 15,
+      "received_at": "2026-12-25T01:12:02.898Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"859cf3ac-6409-4ad6-8884-ebfc093eb569\",\"Heartbeat\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 16,
+      "received_at": "2026-12-25T01:12:02.908Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"859cf3ac-6409-4ad6-8884-ebfc093eb569\",{\"currentTime\":\"2026-12-25T01:12:02.904Z\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 17,
+      "received_at": "2026-12-25T01:12:07.163Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[2,\"08c57eda-257d-4535-95a5-d4189db31f83\",\"CostUpdated\",{\"totalCost\":0,\"transactionId\":\"7162c09a-156b-47c7-9cce-aca412ec9cfd\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 18,
+      "received_at": "2026-12-25T01:12:07.164Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[3,\"08c57eda-257d-4535-95a5-d4189db31f83\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 19,
+      "received_at": "2026-12-25T01:13:02.898Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"b2c76903-4251-4102-ae84-22c1382286c0\",\"Heartbeat\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 20,
+      "received_at": "2026-12-25T01:13:02.906Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"b2c76903-4251-4102-ae84-22c1382286c0\",{\"currentTime\":\"2026-12-25T01:13:02.902Z\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 21,
+      "received_at": "2026-12-25T01:13:07.188Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"40a863bc-0cd3-49dd-b138-3382a4523c21\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"meterValue\":[{\"sampledValue\":[{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":348.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Power.Active.Import\",\"unitOfMeasure\":{\"unit\":\"W\"},\"value\":10590.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Power.Active.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"W\"},\"value\":3530.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Power.Active.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"W\"},\"value\":3530.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Power.Active.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"W\"},\"value\":3530.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.951103210449219},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.951103210449219},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.951103210449219},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":221.32154846191406},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":221.32154846191406},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":221.32154846191406}],\"timestamp\":\"2026-12-25T01:13:06.000Z\"}],\"offline\":false,\"seqNo\":2,\"timestamp\":\"2026-12-25T01:13:06.981Z\",\"transactionInfo\":{\"chargingState\":\"Charging\",\"transactionId\":\"7162c09a-156b-47c7-9cce-aca412ec9cfd\"},\"triggerReason\":\"MeterValuePeriodic\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 22,
+      "received_at": "2026-12-25T01:13:07.189Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[2,\"21477673-187c-4b43-a63f-e19460db3112\",\"CostUpdated\",{\"totalCost\":0,\"transactionId\":\"7162c09a-156b-47c7-9cce-aca412ec9cfd\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 23,
+      "received_at": "2026-12-25T01:13:07.190Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[3,\"21477673-187c-4b43-a63f-e19460db3112\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 24,
+      "received_at": "2026-12-25T01:13:07.243Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"40a863bc-0cd3-49dd-b138-3382a4523c21\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 25,
+      "received_at": "2026-12-25T01:13:59.620Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"3e615d96-3fce-4ce7-865d-05bdb3243a60\",\"TransactionEvent\",{\"eventType\":\"Ended\",\"meterValue\":[{\"sampledValue\":[{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0}],\"timestamp\":\"2026-12-25T01:11:06.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":150.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":50.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":50.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":50.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":222.5758819580078},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":222.5758819580078},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":222.5758819580078}],\"timestamp\":\"2026-12-25T01:11:59.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":171.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":57.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":57.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":57.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.13947296142578},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.13947296142578},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.13947296142578}],\"timestamp\":\"2026-12-25T01:12:06.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":327.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":109.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":109.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":109.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":222.080078125},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":222.080078125},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":222.080078125}],\"timestamp\":\"2026-12-25T01:12:59.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":348.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.951103210449219},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.951103210449219},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.951103210449219}],\"timestamp\":\"2026-12-25T01:13:06.000Z\"},{\"sampledValue\":[{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":503.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":168.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":168.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":168.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0}],\"timestamp\":\"2026-12-25T01:13:59.000Z\"}],\"offline\":false,\"seqNo\":3,\"timestamp\":\"2026-12-25T01:13:59.564Z\",\"transactionInfo\":{\"chargingState\":\"Idle\",\"stoppedReason\":\"EVDisconnected\",\"transactionId\":\"7162c09a-156b-47c7-9cce-aca412ec9cfd\"},\"triggerReason\":\"EVCommunicationLost\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 26,
+      "received_at": "2026-12-25T01:13:59.694Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"3e615d96-3fce-4ce7-865d-05bdb3243a60\",{\"totalCost\":0}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 27,
+      "received_at": "2026-12-25T01:13:59.743Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"4c2b5b9a-2e53-4e89-9d95-68f322de4a57\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Available\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:13:59.741Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 28,
+      "received_at": "2026-12-25T01:13:59.796Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"4c2b5b9a-2e53-4e89-9d95-68f322de4a57\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 29,
+      "received_at": "2026-12-25T01:14:02.898Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"d6b0fdbd-4783-4efe-9ac5-b6be8a17421b\",\"Heartbeat\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 30,
+      "received_at": "2026-12-25T01:14:02.905Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"d6b0fdbd-4783-4efe-9ac5-b6be8a17421b\",{\"currentTime\":\"2026-12-25T01:14:02.901Z\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 31,
+      "received_at": "2026-12-25T01:14:13.859Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"12a43c94-997f-4cec-a1a8-71af8075e981\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Occupied\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:14:13.859Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 32,
+      "received_at": "2026-12-25T01:14:13.889Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"12a43c94-997f-4cec-a1a8-71af8075e981\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 33,
+      "received_at": "2026-12-25T01:14:14.974Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"44d501ef-9878-48bc-b3a1-aaecf290b46a\",\"Authorize\",{\"idToken\":{\"idToken\":\"C0FFEE00\",\"type\":\"ISO14443\"}}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 34,
+      "received_at": "2026-12-25T01:14:15.026Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"44d501ef-9878-48bc-b3a1-aaecf290b46a\",{\"idTokenInfo\":{\"status\":\"Unknown\"}}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 35,
+      "received_at": "2026-12-25T01:14:36.979Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"c693e3b2-eb4c-4ef9-8019-6b6a8bc935c3\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Available\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:14:36.978Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 36,
+      "received_at": "2026-12-25T01:14:37.108Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"c693e3b2-eb4c-4ef9-8019-6b6a8bc935c3\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 37,
+      "received_at": "2026-12-25T01:14:41.686Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"9be78dcf-81a9-424e-ab5f-2fb23e3fbcee\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Occupied\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:14:41.685Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 38,
+      "received_at": "2026-12-25T01:14:41.747Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"9be78dcf-81a9-424e-ab5f-2fb23e3fbcee\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 39,
+      "received_at": "2026-12-25T01:14:43.159Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"98e45646-56b2-4464-97dc-01083defc3ea\",\"TransactionEvent\",{\"eventType\":\"Started\",\"evse\":{\"connectorId\":1,\"id\":1},\"idToken\":{\"idToken\":\"DEADBEEF\",\"type\":\"ISO14443\"},\"meterValue\":[{\"sampledValue\":[{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0}],\"timestamp\":\"2026-12-25T01:14:42.000Z\"}],\"offline\":false,\"seqNo\":0,\"timestamp\":\"2026-12-25T01:14:43.145Z\",\"transactionInfo\":{\"chargingState\":\"EVConnected\",\"transactionId\":\"2d30ceb5-3e52-4e74-b013-fab65ea1e8d0\"},\"triggerReason\":\"Authorized\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 40,
+      "received_at": "2026-12-25T01:14:43.216Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"98e45646-56b2-4464-97dc-01083defc3ea\",{\"idTokenInfo\":{\"status\":\"Accepted\"}}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 41,
+      "received_at": "2026-12-25T01:14:44.846Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"07c2f176-a661-4d07-80e3-0140512ff5db\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"offline\":false,\"seqNo\":1,\"timestamp\":\"2026-12-25T01:14:44.843Z\",\"transactionInfo\":{\"chargingState\":\"Charging\",\"transactionId\":\"2d30ceb5-3e52-4e74-b013-fab65ea1e8d0\"},\"triggerReason\":\"ChargingStateChanged\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 42,
+      "received_at": "2026-12-25T01:14:44.901Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"07c2f176-a661-4d07-80e3-0140512ff5db\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 43,
+      "received_at": "2026-12-25T01:14:58.026Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"fadc7483-2d86-431f-a5be-77d53833b88b\",\"NotifyEvent\",{\"eventData\":[{\"actualValue\":\"true\",\"cleared\":false,\"component\":{\"evse\":{\"id\":1},\"name\":\"EVSE\"},\"eventId\":0,\"eventNotificationType\":\"HardWiredNotification\",\"techCode\":\"CX006\",\"techInfo\":\"Input voltage to the vehicle has dropped below an acceptable level.\",\"timestamp\":\"2026-12-25T01:14:58.018Z\",\"trigger\":\"Alerting\",\"variable\":{\"name\":\"Problem\"}}],\"generatedAt\":\"2026-12-25T01:14:58.025Z\",\"seqNo\":0}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 44,
+      "received_at": "2026-12-25T01:14:58.157Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"fadc7483-2d86-431f-a5be-77d53833b88b\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 45,
+      "received_at": "2026-12-25T01:14:58.157Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"364747d9-3ce4-4e4c-b1a9-044c7b1a2a26\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Faulted\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:14:58.112Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 46,
+      "received_at": "2026-12-25T01:14:58.210Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"364747d9-3ce4-4e4c-b1a9-044c7b1a2a26\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 47,
+      "received_at": "2026-12-25T01:14:58.892Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"8536ce22-c76e-4461-9e6d-e26255520b70\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"offline\":false,\"seqNo\":2,\"timestamp\":\"2026-12-25T01:14:58.886Z\",\"transactionInfo\":{\"chargingState\":\"SuspendedEV\",\"transactionId\":\"2d30ceb5-3e52-4e74-b013-fab65ea1e8d0\"},\"triggerReason\":\"ChargingStateChanged\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 48,
+      "received_at": "2026-12-25T01:14:58.917Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"8536ce22-c76e-4461-9e6d-e26255520b70\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 49,
+      "received_at": "2026-12-25T01:15:00.004Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"027a071b-9c31-4960-975c-99efd8156e83\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"meterValue\":[{\"sampledValue\":[{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":38.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":13.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":13.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":13.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":223.41099548339844},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":223.41099548339844},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":223.41099548339844}],\"timestamp\":\"2026-12-25T01:14:59.000Z\"}],\"offline\":false,\"seqNo\":3,\"timestamp\":\"2026-12-25T01:15:00.001Z\",\"transactionInfo\":{\"chargingState\":\"SuspendedEV\",\"transactionId\":\"2d30ceb5-3e52-4e74-b013-fab65ea1e8d0\"},\"triggerReason\":\"MeterValueClock\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 50,
+      "received_at": "2026-12-25T01:15:00.059Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"027a071b-9c31-4960-975c-99efd8156e83\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 51,
+      "received_at": "2026-12-25T01:15:00.063Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"7160fc56-c47c-4c14-abc5-c319c1527d76\",\"MeterValues\",{\"evseId\":2,\"meterValue\":[{\"sampledValue\":[{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":230.0408172607422},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":230.0408172607422},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":230.0408172607422}],\"timestamp\":\"2026-12-25T01:14:59.000Z\"}]}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 52,
+      "received_at": "2026-12-25T01:15:00.092Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"7160fc56-c47c-4c14-abc5-c319c1527d76\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 53,
+      "received_at": "2026-12-25T01:15:02.898Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"62b6914a-bd62-480e-835f-f662770b663d\",\"Heartbeat\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 54,
+      "received_at": "2026-12-25T01:15:02.909Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"62b6914a-bd62-480e-835f-f662770b663d\",{\"currentTime\":\"2026-12-25T01:15:02.905Z\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 55,
+      "received_at": "2026-12-25T01:15:13.036Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"698e4aa3-c419-4f97-b816-490e61319475\",\"NotifyEvent\",{\"eventData\":[{\"actualValue\":\"false\",\"cleared\":true,\"component\":{\"evse\":{\"id\":1},\"name\":\"EVSE\"},\"eventId\":1,\"eventNotificationType\":\"HardWiredNotification\",\"techCode\":\"CX006\",\"techInfo\":\"Input voltage to the vehicle has dropped below an acceptable level.\",\"timestamp\":\"2026-12-25T01:14:58.018Z\",\"trigger\":\"Alerting\",\"variable\":{\"name\":\"Problem\"}}],\"generatedAt\":\"2026-12-25T01:15:13.034Z\",\"seqNo\":0}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 56,
+      "received_at": "2026-12-25T01:15:13.066Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"698e4aa3-c419-4f97-b816-490e61319475\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 57,
+      "received_at": "2026-12-25T01:15:13.067Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"887018f6-e776-4937-96be-2bfdeee89711\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Occupied\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:15:13.060Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 58,
+      "received_at": "2026-12-25T01:15:13.133Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"887018f6-e776-4937-96be-2bfdeee89711\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 59,
+      "received_at": "2026-12-25T01:15:14.018Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"223a2e0b-29d7-479a-80ad-3eb72b220767\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"offline\":false,\"seqNo\":4,\"timestamp\":\"2026-12-25T01:15:13.928Z\",\"transactionInfo\":{\"chargingState\":\"Charging\",\"transactionId\":\"2d30ceb5-3e52-4e74-b013-fab65ea1e8d0\"},\"triggerReason\":\"ChargingStateChanged\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 60,
+      "received_at": "2026-12-25T01:15:14.045Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"223a2e0b-29d7-479a-80ad-3eb72b220767\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 61,
+      "received_at": "2026-12-25T01:15:43.213Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[2,\"156f7f1e-7451-4627-8887-b77c6cfa9439\",\"CostUpdated\",{\"totalCost\":0,\"transactionId\":\"2d30ceb5-3e52-4e74-b013-fab65ea1e8d0\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 62,
+      "received_at": "2026-12-25T01:15:43.214Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[3,\"156f7f1e-7451-4627-8887-b77c6cfa9439\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 63,
+      "received_at": "2026-12-25T01:15:45.491Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"e68f97fc-647e-4e7d-b3fd-c24d71f6c43f\",\"TransactionEvent\",{\"eventType\":\"Ended\",\"meterValue\":[{\"sampledValue\":[{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0}],\"timestamp\":\"2026-12-25T01:14:42.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":38.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":13.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":13.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":13.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":223.41099548339844},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":223.41099548339844},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":223.41099548339844}],\"timestamp\":\"2026-12-25T01:14:59.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":123.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":41.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":41.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":41.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.872482299804688},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.872482299804688},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.872482299804688}],\"timestamp\":\"2026-12-25T01:15:43.000Z\"},{\"sampledValue\":[{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":129.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":43.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":43.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":43.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.089691162109375},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.089691162109375},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.089691162109375}],\"timestamp\":\"2026-12-25T01:15:45.000Z\"}],\"offline\":false,\"seqNo\":5,\"timestamp\":\"2026-12-25T01:15:45.481Z\",\"transactionInfo\":{\"chargingState\":\"Idle\",\"stoppedReason\":\"EVDisconnected\",\"transactionId\":\"2d30ceb5-3e52-4e74-b013-fab65ea1e8d0\"},\"triggerReason\":\"EVCommunicationLost\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 64,
+      "received_at": "2026-12-25T01:15:45.582Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"e68f97fc-647e-4e7d-b3fd-c24d71f6c43f\",{\"totalCost\":0}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 65,
+      "received_at": "2026-12-25T01:15:45.585Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"b9aac4bd-74e1-4c0b-a6d1-c39a4b017428\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Available\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:15:45.538Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 66,
+      "received_at": "2026-12-25T01:15:45.630Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"b9aac4bd-74e1-4c0b-a6d1-c39a4b017428\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 67,
+      "received_at": "2026-12-25T01:15:59.756Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"76ab20f4-3f05-4b71-a4b3-0e82e0789d7f\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Occupied\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:15:59.755Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 68,
+      "received_at": "2026-12-25T01:15:59.811Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"76ab20f4-3f05-4b71-a4b3-0e82e0789d7f\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 69,
+      "received_at": "2026-12-25T01:16:01.197Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"d06a0b61-4935-41fe-9071-976555155fee\",\"TransactionEvent\",{\"eventType\":\"Started\",\"evse\":{\"connectorId\":1,\"id\":1},\"idToken\":{\"idToken\":\"DEADBEEF\",\"type\":\"ISO14443\"},\"meterValue\":[{\"sampledValue\":[{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0}],\"timestamp\":\"2026-12-25T01:16:01.000Z\"}],\"offline\":false,\"seqNo\":0,\"timestamp\":\"2026-12-25T01:16:01.189Z\",\"transactionInfo\":{\"chargingState\":\"EVConnected\",\"transactionId\":\"9b57cc30-9665-4441-b717-6c72a521f5ef\"},\"triggerReason\":\"Authorized\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 70,
+      "received_at": "2026-12-25T01:16:01.256Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"d06a0b61-4935-41fe-9071-976555155fee\",{\"idTokenInfo\":{\"status\":\"Accepted\"}}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 71,
+      "received_at": "2026-12-25T01:16:02.898Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"a896b7e8-ee4f-495a-81d7-67aa9c156c49\",\"Heartbeat\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 72,
+      "received_at": "2026-12-25T01:16:02.903Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"a896b7e8-ee4f-495a-81d7-67aa9c156c49\",{\"currentTime\":\"2026-12-25T01:16:02.901Z\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 73,
+      "received_at": "2026-12-25T01:16:03.091Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"0ae1c75d-4f4b-4370-bec4-2cdb24e7ad02\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"offline\":false,\"seqNo\":1,\"timestamp\":\"2026-12-25T01:16:03.088Z\",\"transactionInfo\":{\"chargingState\":\"Charging\",\"transactionId\":\"9b57cc30-9665-4441-b717-6c72a521f5ef\"},\"triggerReason\":\"ChargingStateChanged\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 74,
+      "received_at": "2026-12-25T01:16:03.143Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"0ae1c75d-4f4b-4370-bec4-2cdb24e7ad02\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 75,
+      "received_at": "2026-12-25T01:16:16.065Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"5eaab831-fba3-4691-b853-cb31ee864b51\",\"NotifyEvent\",{\"eventData\":[{\"actualValue\":\"true\",\"cleared\":false,\"component\":{\"evse\":{\"id\":1},\"name\":\"EVSE\"},\"eventId\":2,\"eventNotificationType\":\"HardWiredNotification\",\"techCode\":\"CX014\",\"techInfo\":\"The control pilot voltage is out of range.\",\"timestamp\":\"2026-12-25T01:16:16.062Z\",\"trigger\":\"Alerting\",\"variable\":{\"name\":\"Problem\"}}],\"generatedAt\":\"2026-12-25T01:16:16.064Z\",\"seqNo\":0}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 76,
+      "received_at": "2026-12-25T01:16:16.096Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"5eaab831-fba3-4691-b853-cb31ee864b51\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 77,
+      "received_at": "2026-12-25T01:16:16.181Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"66ef3c40-0658-4c98-a01e-9a9eaf07aa72\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Faulted\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:16:16.180Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 78,
+      "received_at": "2026-12-25T01:16:16.251Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"66ef3c40-0658-4c98-a01e-9a9eaf07aa72\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 79,
+      "received_at": "2026-12-25T01:16:17.136Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"afa3c3b1-6272-4e8c-88df-c97d1c805ddb\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"offline\":false,\"seqNo\":2,\"timestamp\":\"2026-12-25T01:16:17.133Z\",\"transactionInfo\":{\"chargingState\":\"SuspendedEV\",\"transactionId\":\"9b57cc30-9665-4441-b717-6c72a521f5ef\"},\"triggerReason\":\"ChargingStateChanged\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 80,
+      "received_at": "2026-12-25T01:16:17.200Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"afa3c3b1-6272-4e8c-88df-c97d1c805ddb\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 81,
+      "received_at": "2026-12-25T01:16:31.077Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"e66fc18b-4435-446b-90c1-80e2d60188dc\",\"NotifyEvent\",{\"eventData\":[{\"actualValue\":\"false\",\"cleared\":true,\"component\":{\"evse\":{\"id\":1},\"name\":\"EVSE\"},\"eventId\":3,\"eventNotificationType\":\"HardWiredNotification\",\"techCode\":\"CX014\",\"techInfo\":\"The control pilot voltage is out of range.\",\"timestamp\":\"2026-12-25T01:16:16.062Z\",\"trigger\":\"Alerting\",\"variable\":{\"name\":\"Problem\"}}],\"generatedAt\":\"2026-12-25T01:16:31.074Z\",\"seqNo\":0}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 82,
+      "received_at": "2026-12-25T01:16:31.131Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"e66fc18b-4435-446b-90c1-80e2d60188dc\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 83,
+      "received_at": "2026-12-25T01:16:31.132Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"83022f3e-eed3-4aa1-84f9-f5f702da1b93\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Occupied\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:16:31.085Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 84,
+      "received_at": "2026-12-25T01:16:31.186Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"83022f3e-eed3-4aa1-84f9-f5f702da1b93\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 85,
+      "received_at": "2026-12-25T01:16:31.928Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"d5ab0417-d166-4385-8a9f-49b5db5e0b7b\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"offline\":false,\"seqNo\":3,\"timestamp\":\"2026-12-25T01:16:31.926Z\",\"transactionInfo\":{\"chargingState\":\"Charging\",\"transactionId\":\"9b57cc30-9665-4441-b717-6c72a521f5ef\"},\"triggerReason\":\"ChargingStateChanged\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 86,
+      "received_at": "2026-12-25T01:16:31.952Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"d5ab0417-d166-4385-8a9f-49b5db5e0b7b\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 87,
+      "received_at": "2026-12-25T01:17:01.242Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[2,\"12b02160-2f32-44c2-9c17-d5a32256adc7\",\"CostUpdated\",{\"totalCost\":0,\"transactionId\":\"9b57cc30-9665-4441-b717-6c72a521f5ef\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 88,
+      "received_at": "2026-12-25T01:17:01.243Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[3,\"12b02160-2f32-44c2-9c17-d5a32256adc7\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 89,
+      "received_at": "2026-12-25T01:17:02.898Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"f5a16f45-3930-4845-b376-0576253df464\",\"Heartbeat\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 90,
+      "received_at": "2026-12-25T01:17:02.904Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"f5a16f45-3930-4845-b376-0576253df464\",{\"currentTime\":\"2026-12-25T01:17:02.901Z\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 91,
+      "received_at": "2026-12-25T01:17:04.029Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"c2da91c9-7bfb-46a5-876e-d3194fcb5613\",\"TransactionEvent\",{\"eventType\":\"Ended\",\"meterValue\":[{\"sampledValue\":[{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0}],\"timestamp\":\"2026-12-25T01:16:01.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":119.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":40.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":40.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":40.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":224.39707946777344},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":224.39707946777344},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":224.39707946777344}],\"timestamp\":\"2026-12-25T01:16:59.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":122.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":41.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":41.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":41.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.016550064086914},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.016550064086914},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.016550064086914}],\"timestamp\":\"2026-12-25T01:17:00.000Z\"},{\"sampledValue\":[{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":130.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":43.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":43.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":43.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.127031326293945},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.127031326293945},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":16.127031326293945}],\"timestamp\":\"2026-12-25T01:17:03.000Z\"}],\"offline\":false,\"seqNo\":4,\"timestamp\":\"2026-12-25T01:17:03.924Z\",\"transactionInfo\":{\"chargingState\":\"Idle\",\"stoppedReason\":\"EVDisconnected\",\"transactionId\":\"9b57cc30-9665-4441-b717-6c72a521f5ef\"},\"triggerReason\":\"EVCommunicationLost\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 92,
+      "received_at": "2026-12-25T01:17:04.105Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"c2da91c9-7bfb-46a5-876e-d3194fcb5613\",{\"totalCost\":0}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 93,
+      "received_at": "2026-12-25T01:17:04.109Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"4dd58ff8-c27c-47fe-8cc4-48df79ff69fa\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Available\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:17:04.036Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 94,
+      "received_at": "2026-12-25T01:17:04.153Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"4dd58ff8-c27c-47fe-8cc4-48df79ff69fa\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 95,
+      "received_at": "2026-12-25T01:17:17.699Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"13042de1-741f-44eb-94ce-8ad0ea8d9a78\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Occupied\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:17:17.698Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 96,
+      "received_at": "2026-12-25T01:17:17.769Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"13042de1-741f-44eb-94ce-8ad0ea8d9a78\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 97,
+      "received_at": "2026-12-25T01:17:19.193Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"879e14ab-2fc0-45f9-bea3-9dd10514c386\",\"TransactionEvent\",{\"eventType\":\"Started\",\"evse\":{\"connectorId\":1,\"id\":1},\"idToken\":{\"idToken\":\"DEADBEEF\",\"type\":\"ISO14443\"},\"meterValue\":[{\"sampledValue\":[{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0}],\"timestamp\":\"2026-12-25T01:17:18.000Z\"}],\"offline\":false,\"seqNo\":0,\"timestamp\":\"2026-12-25T01:17:19.185Z\",\"transactionInfo\":{\"chargingState\":\"EVConnected\",\"transactionId\":\"967fa755-f8ed-4450-ac2a-f6804dbf1762\"},\"triggerReason\":\"Authorized\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 98,
+      "received_at": "2026-12-25T01:17:19.253Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"879e14ab-2fc0-45f9-bea3-9dd10514c386\",{\"idTokenInfo\":{\"status\":\"Accepted\"}}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 99,
+      "received_at": "2026-12-25T01:17:20.835Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"73f2ea6d-4ed4-4e8e-8cae-3ba2e93667ea\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"offline\":false,\"seqNo\":1,\"timestamp\":\"2026-12-25T01:17:20.833Z\",\"transactionInfo\":{\"chargingState\":\"Charging\",\"transactionId\":\"967fa755-f8ed-4450-ac2a-f6804dbf1762\"},\"triggerReason\":\"ChargingStateChanged\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 100,
+      "received_at": "2026-12-25T01:17:20.894Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"73f2ea6d-4ed4-4e8e-8cae-3ba2e93667ea\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 101,
+      "received_at": "2026-12-25T01:17:39.115Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"12bf6ca3-8e2a-4255-aeb4-5b1ca784c9e3\",\"NotifyEvent\",{\"eventData\":[{\"actualValue\":\"true\",\"cleared\":false,\"component\":{\"evse\":{\"id\":1},\"name\":\"EVSE\"},\"eventId\":4,\"eventNotificationType\":\"HardWiredNotification\",\"techCode\":\"CX003\",\"techInfo\":\"High temperature inside the EVSE is derating power delivery.\",\"timestamp\":\"2026-12-25T01:17:39.112Z\",\"trigger\":\"Alerting\",\"variable\":{\"name\":\"Problem\"}}],\"generatedAt\":\"2026-12-25T01:17:39.113Z\",\"seqNo\":0}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 102,
+      "received_at": "2026-12-25T01:17:39.190Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"12bf6ca3-8e2a-4255-aeb4-5b1ca784c9e3\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 103,
+      "received_at": "2026-12-25T01:18:02.898Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"9948174e-0792-4d17-bada-af0e0fd6d1e6\",\"Heartbeat\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 104,
+      "received_at": "2026-12-25T01:18:02.907Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"9948174e-0792-4d17-bada-af0e0fd6d1e6\",{\"currentTime\":\"2026-12-25T01:18:02.901Z\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 105,
+      "received_at": "2026-12-25T01:18:19.151Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"4c50c2da-c0c3-459d-bfaa-ce1519d77f00\",\"NotifyEvent\",{\"eventData\":[{\"actualValue\":\"false\",\"cleared\":true,\"component\":{\"evse\":{\"id\":1},\"name\":\"EVSE\"},\"eventId\":5,\"eventNotificationType\":\"HardWiredNotification\",\"techCode\":\"CX003\",\"techInfo\":\"High temperature inside the EVSE is derating power delivery.\",\"timestamp\":\"2026-12-25T01:17:39.112Z\",\"trigger\":\"Alerting\",\"variable\":{\"name\":\"Problem\"}}],\"generatedAt\":\"2026-12-25T01:18:19.150Z\",\"seqNo\":0}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 106,
+      "received_at": "2026-12-25T01:18:19.180Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"4c50c2da-c0c3-459d-bfaa-ce1519d77f00\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 107,
+      "received_at": "2026-12-25T01:18:19.266Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[2,\"eeed096e-8dd2-4e7b-a630-41e84f1d13f5\",\"CostUpdated\",{\"totalCost\":0,\"transactionId\":\"967fa755-f8ed-4450-ac2a-f6804dbf1762\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 108,
+      "received_at": "2026-12-25T01:18:19.267Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[3,\"eeed096e-8dd2-4e7b-a630-41e84f1d13f5\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 109,
+      "received_at": "2026-12-25T01:19:02.898Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"e3d6f12d-8817-428f-8071-1f929ec37671\",\"Heartbeat\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 110,
+      "received_at": "2026-12-25T01:19:02.904Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"e3d6f12d-8817-428f-8071-1f929ec37671\",{\"currentTime\":\"2026-12-25T01:19:02.901Z\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 111,
+      "received_at": "2026-12-25T01:19:19.244Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"e018ae12-c943-4e68-93ee-bbf7974a6553\",\"TransactionEvent\",{\"eventType\":\"Updated\",\"meterValue\":[{\"sampledValue\":[{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":348.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Power.Active.Import\",\"unitOfMeasure\":{\"unit\":\"W\"},\"value\":10548.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Power.Active.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"W\"},\"value\":3516.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Power.Active.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"W\"},\"value\":3516.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Power.Active.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"W\"},\"value\":3516.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.917593002319336},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.917593002319336},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.917593002319336},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":220.85659790039063},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":220.85659790039063},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":220.85659790039063}],\"timestamp\":\"2026-12-25T01:19:18.000Z\"}],\"offline\":false,\"seqNo\":2,\"timestamp\":\"2026-12-25T01:19:19.185Z\",\"transactionInfo\":{\"chargingState\":\"Charging\",\"transactionId\":\"967fa755-f8ed-4450-ac2a-f6804dbf1762\"},\"triggerReason\":\"MeterValuePeriodic\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 112,
+      "received_at": "2026-12-25T01:19:19.270Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[2,\"f3c15488-1ab1-4f38-abfc-028fbf1cf13f\",\"CostUpdated\",{\"totalCost\":0,\"transactionId\":\"967fa755-f8ed-4450-ac2a-f6804dbf1762\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 113,
+      "received_at": "2026-12-25T01:19:19.271Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[3,\"f3c15488-1ab1-4f38-abfc-028fbf1cf13f\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 114,
+      "received_at": "2026-12-25T01:19:19.359Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"e018ae12-c943-4e68-93ee-bbf7974a6553\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 115,
+      "received_at": "2026-12-25T01:20:02.899Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"e79039f0-e5b0-4201-b0e1-1f181f39dd4f\",\"Heartbeat\",{}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 116,
+      "received_at": "2026-12-25T01:20:02.908Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"e79039f0-e5b0-4201-b0e1-1f181f39dd4f\",{\"currentTime\":\"2026-12-25T01:20:02.902Z\"}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 117,
+      "received_at": "2026-12-25T01:20:11.821Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"e6b62d4c-ff3f-47d3-af98-0eedc1219521\",\"TransactionEvent\",{\"eventType\":\"Ended\",\"meterValue\":[{\"sampledValue\":[{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.Begin\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0}],\"timestamp\":\"2026-12-25T01:17:18.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":115.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":38.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":38.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":38.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":222.3314666748047},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":222.3314666748047},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":222.3314666748047}],\"timestamp\":\"2026-12-25T01:17:59.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":172.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":57.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":57.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":57.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.986769676208496},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.986769676208496},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.986769676208496}],\"timestamp\":\"2026-12-25T01:18:19.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":292.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":97.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":97.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":97.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":221.9772491455078},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":221.9772491455078},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":221.9772491455078}],\"timestamp\":\"2026-12-25T01:18:59.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":348.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":116.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.917593002319336},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.917593002319336},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Sample.Periodic\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":15.917593002319336}],\"timestamp\":\"2026-12-25T01:19:18.000Z\"},{\"sampledValue\":[{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":470.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":157.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":157.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":157.0},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L1-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":221.79444885253906},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"phase\":\"L2-N\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":221.79444885253906},{\"context\":\"Sample.Clock\",\"location\":\"Outlet\",\"measurand\":\"Voltage\",\"unitOfMeasure\":{\"unit\":\"V\"},\"value\":221.79444885253906}],\"timestamp\":\"2026-12-25T01:19:59.000Z\"},{\"sampledValue\":[{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":503.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":168.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":168.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Energy.Active.Import.Register\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"Wh\"},\"value\":168.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L1\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L2\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"phase\":\"L3\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0},{\"context\":\"Transaction.End\",\"location\":\"Outlet\",\"measurand\":\"Current.Import\",\"unitOfMeasure\":{\"unit\":\"A\"},\"value\":0.0}],\"timestamp\":\"2026-12-25T01:20:11.000Z\"}],\"offline\":false,\"seqNo\":3,\"timestamp\":\"2026-12-25T01:20:11.786Z\",\"transactionInfo\":{\"chargingState\":\"Idle\",\"stoppedReason\":\"EVDisconnected\",\"transactionId\":\"967fa755-f8ed-4450-ac2a-f6804dbf1762\"},\"triggerReason\":\"EVCommunicationLost\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 118,
+      "received_at": "2026-12-25T01:20:11.902Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"e6b62d4c-ff3f-47d3-af98-0eedc1219521\",{\"totalCost\":0}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 119,
+      "received_at": "2026-12-25T01:20:11.906Z",
+      "kind": "Frame",
+      "direction": "ChargerToCsms",
+      "raw": "[2,\"d8a111f1-1cb1-4bf5-af2d-8a21414b3643\",\"StatusNotification\",{\"connectorId\":1,\"connectorStatus\":\"Available\",\"evseId\":1,\"timestamp\":\"2026-12-25T01:20:11.827Z\"}]",
+      "detail": {
+        "direction": "ChargerToCsms",
+        "frameType": "CALL"
+      }
+    },
+    {
+      "charger_id": "cp001",
+      "connection_id": "cp001~40d18fda.1",
+      "seq": 120,
+      "received_at": "2026-12-25T01:20:11.963Z",
+      "kind": "Frame",
+      "direction": "CsmsToCharger",
+      "raw": "[3,\"d8a111f1-1cb1-4bf5-af2d-8a21414b3643\",{}]",
+      "detail": {
+        "direction": "CsmsToCharger",
+        "frameType": "CALLRESULT"
+      }
+    }
+  ]
+}

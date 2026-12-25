@@ -261,7 +261,8 @@ many messages the charger had sent first. A run compresses days into seconds, so
 all at the end would leave them more than the 7-day retention behind their attempts, too late to
 count. The seed fails if the charger plays different behaviours from the plan. `verify` replays the
 stored evidence with each webhook at the position the manifest records, and holds the live findings
-and summary to the replay's ([payment-assurance spec](payment-assurance.md) §8). It then grades
+and summary to the replay's ([payment-assurance spec](payment-assurance.md) §8); the summary only
+while the store holds no other station's payment findings. It then grades
 the live findings against the ledger, for information, as it does attempts (§4): the live run
 dates some messages by the receive clock, so its matches can differ from the faithful simulation.
 

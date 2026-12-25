@@ -432,9 +432,20 @@ const comparePayments = async () => {
     },
   };
 };
+let paymentOtherStations = false;
 /** The live payment summary when it differs from the replay's; null when it matches or isn't checked. */
 const comparePaymentSummary = async (): Promise<PaymentSummary | null> => {
   if (!onlyThisRun) return null;
+  // The summary counts every station's findings, and a station with card holds but no attempt is
+  // not on /v1/chargers: it is checked only when no other station has a finding in the API's range.
+  const { rows } = await db.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM payments.findings
+      WHERE placed_at >= $1::timestamptz AND placed_at < $2::timestamptz
+        AND NOT (charger_id = ANY($3::text[]))`,
+    [`${from}T00:00:00.000Z`, `${to}T00:00:00.000Z`, ids],
+  );
+  paymentOtherStations = (rows[0]?.n ?? 0) > 0;
+  if (paymentOtherStations) return null;
   const expected = await replay.queries.payments.summary({ from: fromIso, to: toIso });
   const { findings, open, resolved, byKind, atIssue } = await get<PaymentSummary>(
     `/v1/payments/summary?from=${from}&to=${to}`,
@@ -554,7 +565,7 @@ if (paymentsChecked) {
   console.log(
     `   payment facts too late to count or refused, live / replay: ${uncounted.live.late + uncounted.live.refused} / ${uncounted.replay.late + uncounted.replay.refused}${uncounted.live.late + uncounted.replay.late > 0 ? '   ✗ must be 0' : ''}`,
   );
-  if (!onlyThisRun)
+  if (!onlyThisRun || paymentOtherStations)
     console.log('   (the payment summary is not checked: the store holds other chargers too)');
   else if (paymentSummaryMismatch !== null)
     console.log(

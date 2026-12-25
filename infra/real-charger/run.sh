@@ -22,7 +22,8 @@ status=0
 
 echo
 echo "Every frame through the gateway (ingestion.frames, charger cp001):"
+# For reading only: if it fails, the driver's verdict still decides the exit code.
 "${COMPOSE[@]}" exec -T postgres psql -U csp -d csp -Atc \
   "SELECT seq, direction, raw FROM ingestion.frames WHERE charger_id = 'cp001' AND raw IS NOT NULL
-   ORDER BY received_at, seq"
+   ORDER BY received_at, seq" || echo "warning: could not print the frames" >&2
 exit "$status"

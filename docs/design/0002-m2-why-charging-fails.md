@@ -239,10 +239,10 @@ evidence decides when it is not; otherwise the answer is Unknown.**
   intervals in `Down` or `Offline`, in the same transaction as its uptime accruals. Compliance joins
   them to diagnostics' failure cases when a report is asked for, by place and time, and stores
   nothing (ADR 0023). A segment is excluded only when every case about it is `direct` and in one
-  excludable domain and the segment is the whole outage, from `Up` straight back to `Up`; every
-  other segment stays counted with a reason. The API serves the report (`/v1/compliance/nevi`),
-  the dashboard shows uptime with and without exclusions, and `verify` checks the live report
-  against the replay's.
+  excludable domain and the segment is the whole outage: it came from no other outage state and
+  went straight back to `Up`. Every other segment stays counted with a reason. The API serves the
+  report (`/v1/compliance/nevi`), the dashboard shows uptime with and without exclusions, and
+  `verify` checks the live report against the replay's.
   - **Measured** on `mixed-faults`: 519 exclusions, 889 of 10,849.5 outage minutes, uptime 99.3262% →
     99.3814%. Graded against the faults the simulator played, no exclusion is wrong, and every outage
     a power or vehicle fault began during a failed attempt is excluded (also 105 of 105 on

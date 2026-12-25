@@ -211,7 +211,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: seven topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 731 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 734 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 `make mutation` runs Stryker on the diagnostics domain; it is slow on a laptop, so CI runs it.
 

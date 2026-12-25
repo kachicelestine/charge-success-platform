@@ -90,7 +90,7 @@ Reviewed on 2026-12-25 for the real-charger run (ADR 0024). It adds no interface
 it runs as its own Compose project, `csp-real-charger`, with no host ports at all, and only in CI or
 by `make real-charger`. Inside it, CitrineOS's port 8081 commissions any station that connects
 (security profile 0), which its maintainers mark as for testing only, and the gateway relays to it
-over `ws://`. That is the same open spoofing and tampering as the table's first rows, on a network
-nothing outside the job can reach. The run seeds one public demo token (`DEADBEEF`) into CitrineOS,
-and its third-party images are pinned by digest. Nothing from this stack belongs in a deployment:
-the five steps above still apply.
+over `ws://`. That is the same open spoofing and tampering as the table's first rows, on networks
+with no published ports: no other machine can reach them, though the Docker host itself can. The
+run seeds one public demo token (`DEADBEEF`) into CitrineOS, and its third-party images are pinned
+by digest. Nothing from this stack belongs in a deployment: the five steps above still apply.

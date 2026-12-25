@@ -12,7 +12,7 @@ record, never deleted. Code: `modules/ocpp-ingestion/src/domain/frame-stream.ts`
 |---|---|---|
 | `connections` | each connection's last applied gateway `seq` (high-water mark) | recent connections only |
 | `recentKeys` | `(direction, type, messageId)` → payload hash, for retransmission dedupe | fixed window |
-| `pending` | CALLs awaiting a reply: `at`, `sentAt`, `clockUnknown`, `offline` | answered or timed out |
+| `pending` | CALLs awaiting a reply: `at`, `sentAt`, `clockUnknown`, `offline`, and the context the reply needs (token hash, vehicle signature, EVSE) | answered or timed out |
 | `transactions` | OCPP transaction context (`OcppTransactionId` → connector, start) | open transactions |
 | `skewMs` | receive clock − charger clock | one number |
 | `held` | drafts waiting for the charger clock | `maxHeld` 32, or 10 s of receive time |
@@ -29,6 +29,8 @@ record, never deleted. Code: `modules/ocpp-ingestion/src/domain/frame-stream.ts`
 6. One timeline per charger: everything is dated on the charger clock, and output doesn't change
    when the receive clock shifts by a constant.
 7. Every CALL is tracked until its reply or time-out.
+8. It never sees a vehicle ID: the ingest use case pseudonymises frames before they reach it, so
+   its state and events hold a vehicle's signature and token hash, never the address (ADR 0013).
 
 ## Commands → events
 

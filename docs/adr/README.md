@@ -1,7 +1,6 @@
 # Architecture decision records
 
 MADR format. Accepted ADRs are immutable: a change of mind is a new ADR that supersedes the old one.
-Number 0013 is reserved for an M2 decision not yet taken: vehicle identification and privacy (design doc 0002 §7).
 
 | # | Decision | Status |
 |---|---|---|
@@ -17,6 +16,7 @@ Number 0013 is reserved for an M2 decision not yet taken: vehicle identification
 | [0010](0010-supply-chain-and-build-scripts.md) | Supply chain: pnpm build scripts off, release-age gate, pinned images | Accepted |
 | [0011](0011-task-runner-fallback.md) | Task runner falls back to pnpm when Turborepo cannot run | Accepted |
 | [0012](0012-attribution-by-rules-not-a-model.md) | Fault attribution by versioned rules, not a learned model | Accepted |
+| [0013](0013-vehicle-ids-pseudonymised-where-frames-enter.md) | Vehicle IDs are pseudonymised where frames enter, and never stored | Accepted |
 | [0014](0014-open-data-collection.md) | Open-data collection: real UK feeds, archive first (the M2 open-data gate passed) | Accepted |
 | [0015](0015-payment-assurance-audits-never-bills.md) | Payment assurance audits payments against attempts, and never moves money | Accepted |
 | [0016](0016-poll-log-as-outbox.md) | Publishing open-data facts: the poll log is the outbox | Accepted |

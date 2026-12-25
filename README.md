@@ -229,7 +229,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: nine topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 866 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 891 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 `make mutation` runs Stryker on the diagnostics and payment-assurance domains; it is slow on a
 laptop, so CI runs it.
@@ -279,6 +279,11 @@ laptop, so CI runs it.
 - **Payments come from a simulated provider.** No real provider's webhooks are read yet, and v1
   reads no tariff: it flags money taken for nothing or beyond the hold, not a partial charge that
   was too high ([spec](docs/specs/payment-assurance.md) §10).
+- **A car's own ID is kept only in transit.** With Autocharge, a car's MAC address arrives as its
+  token. Ingestion pseudonymises it before anything is stored or published (ADR 0013), but the
+  gateway's WAL and the `ocpp.frames.v1` topic hold the address for up to 30 days, and card UIDs
+  are stored as received ([threat model](docs/threat-model.md)). No simulated driver uses
+  Autocharge yet.
 - **A single-node Compose stack**, for development and demos, not a production deployment.
 
 ## Status
@@ -296,11 +301,11 @@ laptop, so CI runs it.
 |---|---|
 | [Design doc](docs/design/0001-charge-success-platform.md) · [M2 plan](docs/design/0002-m2-why-charging-fails.md) | Problem, goals, design, alternatives, risks, rollout · M2: did it fail, who failed, who pays |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, modules, deployables, enforced rules, where each rule lives |
-| [ADRs](docs/adr/README.md) | 22 decisions, from the in-path gateway to a real charger stack in CI |
+| [ADRs](docs/adr/README.md) | 24 decisions, from the in-path gateway to a real charger stack in CI |
 | [FTCSR spec](docs/specs/metric-ftcsr.md) · [NEVI uptime spec](docs/specs/nevi-uptime.md) | Versioned metric definitions, worked examples, known biases |
 | [Status time](docs/specs/status-time.md) · [UK reliability](docs/specs/uk-reliability.md) · [EU AFIR data](docs/specs/eu-afir-data.md) · [Open-data quality](docs/specs/open-data-quality.md) | Real open data: what the feeds published, the rule packs that read it, and whose doing the gaps were |
 | [Ground truth](docs/specs/ground-truth.md) | Who really failed in each simulated fault, the faults only Unknown answers rightly, and how attribution is graded without grading our own exam |
-| [Threat model](docs/threat-model.md) | STRIDE review of the gateway and data plane as built, with what's open |
+| [Threat model](docs/threat-model.md) · [Vehicle identification](docs/specs/vehicle-identification.md) | STRIDE review of the gateway and data plane as built, with what's open · what a car's own ID may tell us, and what is kept |
 | [Domain](docs/domain/) | [Event Storming](docs/domain/event-storming.md), [context map](docs/domain/context-map.md), [glossary](docs/domain/glossary.md), [aggregate canvases](docs/domain/aggregates/README.md) |
 | [SLOs](docs/slo.md) · [capacity](docs/capacity.md) · [runbooks](docs/runbooks/README.md) | Operability |
 

@@ -10,6 +10,9 @@ in code. Terms that mean different things in different places are named apart.
 | Frame stream | ocpp-ingestion | The aggregate holding what ingestion remembers about one charger: connection high-water marks, recent message keys, pending calls, transaction context, clock skew |
 | Mirror gap | gateway, ocpp-ingestion | Mirrored records that were lost or refused (WAL full). Always reported, never silent |
 | `OcppTransactionId` | ocpp-ingestion | OCPP's transaction identifier. Not a session |
+| Vehicle ID | ocpp-ingestion | A car's own ID token: an Autocharge `VID:` MAC address, or a 2.0.1 `MacAddress` token. Pseudonymised before any frame is stored or read, never kept (ADR 0013) |
+| Vehicle signature | ocpp-ingestion (published) | What a vehicle ID says about the car on `AuthorizationResolved`: its `administration` (`Universal`, `Local`, `Unknown`) and, only when `Universal`, the 24-bit vendor `prefix`. Never the address |
+| Pseudonym | ocpp-ingestion | What replaces a vehicle ID in stored frames: the prefix if universal, and a keyed digest. One per car, recognised and never pseudonymised twice (`docs/specs/vehicle-identification.md` §3) |
 | Event time | all | When something happened at the charger. The charger's timestamp, or `receivedAt − skew` when the message has none |
 | Attempt | charging-sessions | A driver's intent to charge at a connector, whether or not a transaction ever starts |
 | First attempt | charging-sessions | An attempt that is not a retry (FirstAttemptPolicy v1: no failed attempt decided on the same station in the previous 10 minutes) |

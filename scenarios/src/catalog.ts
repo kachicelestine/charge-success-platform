@@ -1,4 +1,28 @@
+import type { PaymentsSpec } from './payments-spec.ts';
 import type { ScenarioSpec } from './spec.ts';
+
+/**
+ * Card payments through a simulated provider (`payments.ts`). Six drivers in ten pay by card at the
+ * charger. The provider gets some payments wrong on purpose, each in one of five ways, and its
+ * webhooks arrive late, duplicated and sometimes with a mid-session increase, as real ones do. Every
+ * injected fault must be found, and no payment settled right may get a finding (design doc 0002 §7,
+ * criterion 7). The hold, price and fault rates are illustrative, not any provider's or operator's.
+ * Fixed before measuring.
+ */
+const CARD_PAYMENTS: PaymentsSpec = {
+  currency: 'GBP',
+  holdMinor: 5_000,
+  pricePerKwhMinor: 79,
+  cardShare: 0.6,
+  faults: {
+    doubleTap: 0.03,
+    chargedForNothing: 0.3,
+    overCapture: 0.03,
+    neverReleased: 0.03,
+    paymentTimeout: 0.4,
+  },
+  noise: { duplicate: 0.1, increase: 0.1 },
+};
 
 /**
  * "Your chargers report 99% uptime. Your drivers see 7x%." — the M1 demo. Failure shares are
@@ -28,6 +52,7 @@ export const BASELINE: ScenarioSpec = {
     retryAfterRejection: 2,
   },
   outage: { weeklyProbability: 0.3, hours: [2, 6] },
+  payments: CARD_PAYMENTS,
 };
 
 /** A small version of the baseline for fast tests and the live laptop demo. */
@@ -102,32 +127,14 @@ export const POWER_LIMITED: ScenarioSpec = {
 };
 
 /**
- * Who pays: the baseline fleet with card payments through a simulated provider (`payments.ts`).
- * Six drivers in ten pay by card at the charger. The provider gets some payments wrong on purpose,
- * each in one of five ways, and its webhooks arrive late, duplicated and sometimes with a mid-session
- * increase, as real ones do. Every injected fault must be found, and no payment settled right may
- * get a finding (design doc 0002 §7, criterion 7). The hold, price and fault rates are illustrative,
- * not any provider's or operator's. Fixed before measuring.
+ * Who pays, measured: the baseline fleet, card payments included, on a seed of its own. The
+ * ground-truth spec (§6) reports its figures.
  */
 export const PAYMENT_FAULTS: ScenarioSpec = {
   ...BASELINE,
   name: 'payment-faults',
   description: 'Card payments with five kinds of provider fault, among duplicated and late webhooks.',
   seed: 11,
-  payments: {
-    currency: 'GBP',
-    holdMinor: 5_000,
-    pricePerKwhMinor: 79,
-    cardShare: 0.6,
-    faults: {
-      doubleTap: 0.03,
-      chargedForNothing: 0.3,
-      overCapture: 0.03,
-      neverReleased: 0.03,
-      paymentTimeout: 0.4,
-    },
-    noise: { duplicate: 0.1, increase: 0.1 },
-  },
 };
 
 export const SCENARIOS: Readonly<Record<string, ScenarioSpec>> = {

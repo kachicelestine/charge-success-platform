@@ -405,16 +405,22 @@ const comparePayments = async () => {
     if (r === undefined || l === undefined || paymentAnswer(r) !== paymentAnswer(l))
       differ.push(`${id}: replay ${paymentBrief(r)} | live ${paymentBrief(l)}`);
   }
-  const historyDiffers = liveFindings.filter((f) => {
-    const r = replayById.get(f.findingId);
-    return r !== undefined && paymentHistory(r) !== paymentHistory(f);
-  }).length;
+  // What differs in a finding whose answer matches: its revision, its payment events or its attempt's
+  // charger events. Printed so a live run says why, not only how many.
+  const historyDiffers: string[] = [];
+  for (const l of liveFindings) {
+    const r = replayById.get(l.findingId);
+    if (r === undefined || paymentHistory(r) === paymentHistory(l)) continue;
+    historyDiffers.push(
+      `${l.findingId} (${l.kind}): revision replay ${r.revision} · live ${l.revision}; payment events ${isDeepStrictEqual(r.evidence.paymentEventIds, l.evidence.paymentEventIds) ? 'same' : 'differ'}; charger events ${isDeepStrictEqual(r.evidence.chargerEventSeqs, l.evidence.chargerEventSeqs) ? 'same' : 'differ'}`,
+    );
+  }
   const replayStations = [...replay.stores.payments.payments.values()].filter((st) =>
     idSet.has(st.chargerId),
   );
   return {
     paymentMismatches: differ.sort(),
-    paymentHistoryDiffers: historyDiffers,
+    paymentHistoryDiffers: historyDiffers.sort(),
     liveFindings,
     replayFindings,
     uncounted: {
@@ -541,8 +547,9 @@ const moneyLine = (sm: PaymentSummary) =>
 const paymentsChecked = webhooksSent > 0;
 if (paymentsChecked) {
   console.log(
-    `   payment findings (who pays, ${meta.policies['payments'] ?? 'policy not reported'}): ${paymentMismatches.length === 0 ? `${replayFindings.length} identical` : `${paymentMismatches.length} differ`} from ${webhooksSent} webhooks${paymentHistoryDiffers > 0 ? `; ${paymentHistoryDiffers} with a different revision or evidence (reported, not gated)` : ''}`,
+    `   payment findings (who pays, ${meta.policies['payments'] ?? 'policy not reported'}): ${paymentMismatches.length === 0 ? `${replayFindings.length} identical` : `${paymentMismatches.length} differ`} from ${webhooksSent} webhooks${paymentHistoryDiffers.length > 0 ? `; ${paymentHistoryDiffers.length} with a different revision or evidence (reported, not gated)` : ''}`,
   );
+  for (const h of paymentHistoryDiffers.slice(0, 5)) console.log(`     · ${h}`);
   for (const m of paymentMismatches.slice(0, 10)) console.log(`   ✗ ${m}`);
   console.log(
     `   payment facts too late to count or refused, live / replay: ${uncounted.live.late + uncounted.live.refused} / ${uncounted.replay.late + uncounted.replay.refused}${uncounted.live.late + uncounted.replay.late > 0 ? '   ✗ must be 0' : ''}`,

@@ -119,7 +119,7 @@ describe('inbound adapters', () => {
       msg(pay('e2', 'Captured', 0, 100, { currency: 'pounds' })),
       msg(pay('e3', 'HoldPlaced', 0, 5_000, { source: 'ocpi-cdr' })),
     ]);
-    expect(r).toEqual({ emitted: 0, invalid: 3, chargers: 1 });
+    expect(r).toEqual({ emitted: 0, invalid: 3, chargers: 1, late: 0, refused: 0 });
     expect(reasons[0]).toBe('NotJson');
     expect(reasons[2]).toBe('InvalidCurrencyCode');
     expect(store.payments.get('CP-1' as never)?.holds.map((h) => h.paymentRef)).toEqual(['pay-1']);
@@ -138,6 +138,8 @@ describe('inbound adapters', () => {
       emitted: 0,
       invalid: 1,
       chargers: 0,
+      late: 0,
+      refused: 0,
     });
     expect(
       (await createPaymentAttemptsHandler(deps)([bad(attempt(1, 'AttemptStarted', false))])).invalid,
@@ -154,7 +156,7 @@ describe('inbound adapters', () => {
     const r = await createPaymentAttemptsHandler(deps)([
       msg({ ...started, attempt: { ...started.attempt, trigger: 'PlugAndChargeContract' } }),
     ]);
-    expect(r).toEqual({ emitted: 0, invalid: 0, chargers: 1 });
+    expect(r).toEqual({ emitted: 0, invalid: 0, chargers: 1, late: 0, refused: 0 });
     expect(store.payments.get('CP-1' as never)?.attempts.map((a) => a.attemptId)).toEqual(['CP-1:at:1']);
   });
 });

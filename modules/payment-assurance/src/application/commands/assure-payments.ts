@@ -10,6 +10,15 @@ export type AssurePayments = {
 
 type Deps = { readonly uow: PaymentsUnitOfWork; readonly policy: PaymentPolicy };
 
+/** What one command did: events emitted, and facts it counted but couldn't apply. */
+export type Assured = {
+  readonly emitted: number;
+  /** Facts too late to count: before the prune horizon, or for a retired hold. */
+  readonly late: number;
+  /** Facts refused because their hold was full. */
+  readonly refused: number;
+};
+
 /**
  * Use case: fold one station's inputs (payment facts, attempt and session snapshots, a tick or a
  * flush) into its StationPayments, then save the aggregate, the outbox and the read model in one
@@ -17,16 +26,20 @@ type Deps = { readonly uow: PaymentsUnitOfWork; readonly policy: PaymentPolicy }
  */
 export const assurePayments =
   (deps: Deps) =>
-  async (cmd: AssurePayments): Promise<Result<{ readonly emitted: number }, ConcurrencyConflict>> =>
+  async (cmd: AssurePayments): Promise<Result<Assured, ConcurrencyConflict>> =>
     deps.uow.run(async (tx) => {
       const loaded = (await tx.loadPayments(cmd.chargerId)) ?? emptyStationPayments(cmd.chargerId);
       const r = applyInputs(loaded, cmd.inputs, deps.policy);
-      if (r.state === loaded) return ok({ emitted: 0 }); // every input was a replay
+      if (r.state === loaded) return ok({ emitted: 0, late: 0, refused: 0 }); // every input was a replay
       const saved = await tx.savePayments(r.state, loaded.version);
       if (!saved.ok) return saved;
       await tx.appendToOutbox(cmd.chargerId, r.events);
       await tx.project(cmd.chargerId, r.events);
-      return ok({ emitted: r.events.length });
+      return ok({
+        emitted: r.events.length,
+        late: r.state.lateFacts - loaded.lateFacts,
+        refused: r.state.refusedFacts - loaded.refusedFacts,
+      });
     });
 
 const each = async (

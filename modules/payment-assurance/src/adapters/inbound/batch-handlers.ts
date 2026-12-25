@@ -1,13 +1,13 @@
 import type { ContractValidator, Topic } from '@csp/event-contracts';
 import { ChargerId } from '@csp/shared-kernel';
-import type { AssurePayments } from '../../application/commands/assure-payments.ts';
+import type { Assured, AssurePayments } from '../../application/commands/assure-payments.ts';
 import type { ConcurrencyConflict } from '../../application/ports/payments-store.ts';
 import type { PaymentInput } from '../../domain/station-payments.ts';
 import { type Mapped, toAttemptInput, toPaymentInput, toSessionInput } from './mappers.ts';
 
 type UseCase = (
   cmd: AssurePayments,
-) => Promise<{ ok: true; value: { emitted: number } } | { ok: false; error: ConcurrencyConflict }>;
+) => Promise<{ ok: true; value: Assured } | { ok: false; error: ConcurrencyConflict }>;
 
 export type InboundMessage = { readonly key: string | null; readonly value: string };
 type Deps = {
@@ -61,12 +61,16 @@ const handler =
       byCharger.set(id.value, list);
     }
     let emitted = 0;
+    let late = 0;
+    let refused = 0;
     for (const [chargerId, inputs] of byCharger) {
       const r = await deps.apply({ chargerId, inputs });
       if (!r.ok) throw new Error(`StationPayments ${chargerId} was saved by another writer`);
       emitted += r.value.emitted;
+      late += r.value.late;
+      refused += r.value.refused;
     }
-    return { emitted, invalid, chargers: byCharger.size };
+    return { emitted, invalid, chargers: byCharger.size, late, refused };
   };
 
 /** Inbound adapter for `payment-events.v1`: the money. A payment source added later still reads. */

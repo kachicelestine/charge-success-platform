@@ -16,6 +16,7 @@ export { InMemoryPaymentsStore } from './adapters/outbound/in-memory-payments-st
 export { PAYMENTS_MIGRATIONS, PAYMENTS_SCHEMA } from './adapters/outbound/postgres/migrations.ts';
 export { PostgresPaymentsStore } from './adapters/outbound/postgres/postgres-payments-store.ts';
 export {
+  type Assured,
   type AssurePayments,
   assurePayments,
   flushAllPayments,

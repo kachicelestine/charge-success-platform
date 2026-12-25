@@ -82,12 +82,15 @@ export const paymentsStoreContract = (name: string, harness: () => PaymentsStore
       const id = nextId();
       const run = assurePayments({ uow: store, policy: P });
       const inputs = hour(id);
-      expect(await run({ chargerId: id, inputs: [...inputs, tick(60 * MIN)] })).toEqual(ok({ emitted: 2 }));
+      const none = { late: 0, refused: 0 };
+      expect(await run({ chargerId: id, inputs: [...inputs, tick(60 * MIN)] })).toEqual(
+        ok({ emitted: 2, ...none }),
+      );
       expect(await outboxCount(id)).toBe(2);
       // The same batch again: every fact a duplicate, every seq already applied.
-      expect(await run({ chargerId: id, inputs })).toEqual(ok({ emitted: 0 }));
+      expect(await run({ chargerId: id, inputs })).toEqual(ok({ emitted: 0, ...none }));
       // A later tick re-checks the due holds from the stored state: the same answers emit nothing.
-      expect(await run({ chargerId: id, inputs: [tick(90 * MIN)] })).toEqual(ok({ emitted: 0 }));
+      expect(await run({ chargerId: id, inputs: [tick(90 * MIN)] })).toEqual(ok({ emitted: 0, ...none }));
       const findings = await store.findings({ ...RANGE, chargerId: id, limit: 10 });
       expect(findings.map((f) => [f.paymentRef, f.kind, f.status])).toEqual([
         [`${id}-p2`, 'StaleHold', 'Open'],

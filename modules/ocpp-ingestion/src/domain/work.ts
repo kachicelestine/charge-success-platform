@@ -7,6 +7,7 @@ import type {
   InboundRecord,
   OcppVersion,
   RemoteCommand,
+  VehicleSignature,
 } from './model.ts';
 
 /** Working state and helpers shared by the FrameStream aggregate and its version translators. */
@@ -17,6 +18,8 @@ export type PendingContext = {
   readonly meterStartWh: number | null;
   readonly transactionRef: string | null;
   readonly command: RemoteCommand | null;
+  /** The token's vehicle signature, when it was a vehicle ID. Absent in contexts saved before ADR 0013. */
+  readonly vehicle: VehicleSignature | null;
 };
 export const NO_CONTEXT: PendingContext = {
   tokenHash: null,
@@ -25,7 +28,12 @@ export const NO_CONTEXT: PendingContext = {
   meterStartWh: null,
   transactionRef: null,
   command: null,
+  vehicle: null,
 };
+
+/** The `vehicle` field of an AuthorizationResolved: present only for a vehicle ID. */
+export const vehicleField = (ctx: PendingContext): { vehicle?: VehicleSignature } =>
+  ctx.vehicle ? { vehicle: ctx.vehicle } : {};
 
 export type PendingCall = {
   readonly key: string;

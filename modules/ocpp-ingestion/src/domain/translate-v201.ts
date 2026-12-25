@@ -1,6 +1,7 @@
 import { readMeterValue } from './meter.ts';
 import type { Availability, ChargingState, Direction, RemoteCommand, RpcFrame } from './model.ts';
 import { bool, int, list, obj, str } from './read.ts';
+import { vehicleOf } from './vehicle-id.ts';
 import {
   dropTx,
   emit,
@@ -13,6 +14,7 @@ import {
   takePending,
   txRef,
   upsertTx,
+  vehicleField,
   type Work,
 } from './work.ts';
 
@@ -123,7 +125,8 @@ const chargerCall = (w: Work, frame: { messageId: string; action: string; payloa
       return;
     }
     case 'Authorize': {
-      const token = str(obj(p, 'idToken'), 'idToken');
+      const idToken = obj(p, 'idToken');
+      const token = str(idToken, 'idToken');
       if (token === null) return;
       remember(w, {
         key: `ChargerToCsms|${id}`,
@@ -131,7 +134,11 @@ const chargerCall = (w: Work, frame: { messageId: string; action: string; payloa
         messageId: id,
         action,
         at: eventTime(w, null),
-        ctx: { ...NO_CONTEXT, tokenHash: w.deps.hashToken(token) },
+        ctx: {
+          ...NO_CONTEXT,
+          tokenHash: w.deps.hashToken(token),
+          vehicle: vehicleOf(token, str(idToken, 'type')),
+        },
       });
       return;
     }
@@ -233,7 +240,8 @@ const transactionEvent = (w: Work, id: string, p: unknown): void => {
     }
   }
 
-  const token = str(obj(p, 'idToken'), 'idToken');
+  const idToken = obj(p, 'idToken');
+  const token = str(idToken, 'idToken');
   const tokenHash = token === null ? (known?.tokenHash ?? null) : w.deps.hashToken(token);
   let tx: TxContext = known ?? {
     ocppTxId,
@@ -322,7 +330,12 @@ const transactionEvent = (w: Work, id: string, p: unknown): void => {
         messageId: id,
         action,
         at,
-        ctx: { ...NO_CONTEXT, tokenHash, evseId: tx.evseId },
+        ctx: {
+          ...NO_CONTEXT,
+          tokenHash,
+          evseId: tx.evseId,
+          vehicle: vehicleOf(token, str(idToken, 'type')),
+        },
       },
       offline,
     );
@@ -403,6 +416,7 @@ const result = (w: Work, direction: Direction, messageId: string, p: unknown): v
             accepted: status === 'Accepted',
             status,
             via: call.action === 'Authorize' ? 'Authorize' : 'TransactionEvent',
+            ...vehicleField(call.ctx),
           },
           occurredAt: at,
         },

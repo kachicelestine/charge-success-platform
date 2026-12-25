@@ -5,6 +5,7 @@ import {
   InMemoryIngestionStore,
   ingestFrames,
   silentObserver,
+  simulatedPseudonym,
   toChargerEventV1,
 } from '@csp/ocpp-ingestion';
 import { describe, expect, it } from 'vitest';
@@ -31,7 +32,7 @@ describe('applyChargerEvents + queries', () => {
     await createFramesBatchHandler({
       ingest: ingestFrames({
         uow: ingestion,
-        tokens: { hash: (r) => r.length.toString() },
+        tokens: { hash: (r) => r.length.toString(), pseudonym: simulatedPseudonym },
         observer: silentObserver,
         policy: DEFAULT_INGESTION_POLICY,
       }),

@@ -18,6 +18,7 @@ export {
   INGESTION_SCHEMA,
 } from './adapters/outbound/postgres/migrations.ts';
 export { PostgresIngestionStore } from './adapters/outbound/postgres/postgres-ingestion-store.ts';
+export { simulatedPseudonym, simulatedTokenHasher } from './adapters/outbound/simulated-token-hasher.ts';
 export {
   type IngestFrames,
   type IngestFramesDeps,
@@ -33,5 +34,12 @@ export type {
 } from './application/ports/ingestion-store.ts';
 export type { TokenHasher } from './application/ports/token-hasher.ts';
 export { emptyFrameStream, type FrameStream } from './domain/frame-stream.ts';
-export type { ChargerEvent, ChargerEventType, InboundRecord } from './domain/model.ts';
+export type {
+  ChargerEvent,
+  ChargerEventType,
+  InboundRecord,
+  VehicleAdministration,
+  VehicleSignature,
+} from './domain/model.ts';
+export { vehicleOf } from './domain/vehicle-id.ts';
 export { DEFAULT_INGESTION_POLICY, type IngestionEvent, type IngestionPolicy } from './domain/work.ts';

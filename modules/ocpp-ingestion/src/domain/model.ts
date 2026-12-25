@@ -40,6 +40,17 @@ export type ChargingPhase = 'Preparing' | 'Charging' | 'SuspendedEV' | 'Suspende
 export type ChargingState = 'Charging' | 'EVConnected' | 'SuspendedEV' | 'SuspendedEVSE' | 'Idle';
 export type RemoteCommand = 'Reset' | 'UnlockConnector' | 'ChangeAvailability' | 'RemoteStop';
 
+export type VehicleAdministration = 'Universal' | 'Local' | 'Unknown';
+
+/** What a vehicle ID (an Autocharge MAC address) says about the car, and no more (ADR 0013). */
+export type VehicleSignature = {
+  readonly idType: 'MacAddress';
+  /** Universal: the prefix names the vendor. Local: set by software, often random. Unknown: not an address. */
+  readonly administration: VehicleAdministration;
+  /** The 24-bit vendor prefix (OUI) as `AA-BB-CC`, only when the address is universally administered. */
+  readonly prefix: string | null;
+};
+
 /** The canonical, version-neutral facts this context publishes (Published Language `charger-events.v1`). */
 export type ChargerEventData = {
   ChargerConnected: { readonly protocol: string };
@@ -66,6 +77,8 @@ export type ChargerEventData = {
     readonly accepted: boolean;
     readonly status: string;
     readonly via: 'Authorize' | 'StartTransaction' | 'TransactionEvent';
+    /** Present when the token was a vehicle ID: its signature, never the address. */
+    readonly vehicle?: VehicleSignature;
   };
   RemoteStartRequested: {
     readonly evseId: number | null;

@@ -1,6 +1,7 @@
 import { readMeterValue } from './meter.ts';
 import type { Availability, ChargingPhase, Direction, RemoteCommand, RpcFrame } from './model.ts';
 import { int, list, num, obj, str } from './read.ts';
+import { vehicleOf } from './vehicle-id.ts';
 import {
   dropTx,
   emit,
@@ -12,6 +13,7 @@ import {
   takePending,
   txRef,
   upsertTx,
+  vehicleField,
   type Work,
 } from './work.ts';
 
@@ -136,7 +138,7 @@ const chargerCall = (w: Work, frame: { messageId: string; action: string; payloa
     }
     case 'Authorize': {
       const idTag = str(p, 'idTag');
-      if (idTag !== null) pend({ tokenHash: w.deps.hashToken(idTag) });
+      if (idTag !== null) pend({ tokenHash: w.deps.hashToken(idTag), vehicle: vehicleOf(idTag) });
       return;
     }
     case 'StartTransaction': {
@@ -147,6 +149,7 @@ const chargerCall = (w: Work, frame: { messageId: string; action: string; payloa
       pend(
         {
           tokenHash: idTag === null ? null : w.deps.hashToken(idTag),
+          vehicle: idTag === null ? null : vehicleOf(idTag),
           evseId,
           connectorId: conn,
           meterStartWh: num(p, 'meterStart'),
@@ -265,6 +268,7 @@ const result = (w: Work, direction: Direction, messageId: string, p: unknown): v
             accepted: status === 'Accepted',
             status,
             via: 'Authorize',
+            ...vehicleField(call.ctx),
           },
           occurredAt: at,
         },
@@ -289,6 +293,7 @@ const result = (w: Work, direction: Direction, messageId: string, p: unknown): v
               accepted: status === 'Accepted',
               status,
               via: 'StartTransaction',
+              ...vehicleField(call.ctx),
             },
             occurredAt: at,
           },

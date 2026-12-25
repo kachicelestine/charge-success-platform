@@ -229,7 +229,7 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: nine topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 858 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 862 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 `make mutation` runs Stryker on the diagnostics and payment-assurance domains; it is slow on a
 laptop, so CI runs it.
@@ -241,7 +241,10 @@ laptop, so CI runs it.
 - the pipeline read its new topics' partition counts before the broker's metadata showed them, and
   exited on boot (found by the real charger stack);
 - pruning a double tap's first hold a week after it was settled turned the second hold's
-  `DoubleHold` into a `StaleHold` (found by grading payments).
+  `DoubleHold` into a `StaleHold` (found by grading payments);
+- payment facts running more than a week ahead of the attempts they paid for let pruning drop a
+  double tap's first hold, or a hold charged for nothing, before its attempt arrived, and nothing
+  counted it (found by the live demo's `verify`; pruning now follows the slower input).
 
 ## Known limitations
 

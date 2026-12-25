@@ -1,6 +1,7 @@
 # Payment assurance spec: was the driver charged right?
 
-- Status: **v1, in force** · 2026-12-25
+- Status: **v1, in force** · 2026-12-25. §8 *Retention* revised the same day: pruning follows the
+  slower of the station's two inputs, not the faster. No answer under v1 changes.
 - Policy: `payment-assurance/v1`
 - Code: [`station-payments.ts`](../../modules/payment-assurance/src/domain/station-payments.ts) (the
   aggregate), [`findings.ts`](../../modules/payment-assurance/src/domain/findings.ts) (the checks),
@@ -195,7 +196,7 @@ A hold has at most one finding. The first rule that matches decides its kind:
 | `matchWindowMs` | 10 minutes | A driver taps before plugging in (tens of seconds) or after; ten minutes covers both without reaching the previous driver |
 | `noEnergyWh` | 0 | Nothing delivered means nothing delivered |
 | `quietForMs` | 20 minutes | Longer than `settleWithinMs`, so one quiet period makes a hold decided at the station's last event due |
-| `retentionMs` | 7 days | Facts, holds and attempts behind the station's clock by more than this are pruned, unless a finding on them is still `Open` (§8, *Retention*) |
+| `retentionMs` | 7 days | Facts, holds and attempts behind the slower of the station's two clocks by more than this are pruned, unless a finding on them is still `Open` (§8, *Retention*) |
 | `maxRetentionMs` | 30 days | An `Open` finding older than this leaves the aggregate. Its last snapshot stays in the read model |
 
 ## 8. Events out, and time
@@ -233,8 +234,17 @@ placed, is reached in three quiet periods. A tick moves only the time used to de
 never the time used to prune, and because checks read facts by their own time, a tick changes
 nothing but when a finding is published. Offline runs flush instead.
 
-**Retention.** Pruning follows the station's event-time clock in 1-hour steps, and never changes an
-answer. A hold stays 7 days after its last fact; one with an `Open` finding, or with a deadline it
+**Retention.** Pruning follows event time in 1-hour steps, and never changes an answer. It follows
+the slower of the station's two clocks: the latest payment fact, and the latest attempt or session.
+A consumer that falls behind the other then catches up and finds every hold and attempt it needs.
+That consumer might be the attempts consumer after an outage, or every consumer in a demo that
+compresses days into seconds, where payments reach Kafka directly and attempts go through the
+pipeline. Pruning by the faster clock was the first version: in the live demo it pruned a double
+tap's first hold, and holds charged for nothing, before the attempts that explained them arrived,
+and nothing counted it. Every hold has an attempt, but most attempts have no hold. So a station
+that has shown no attempt yet keeps its holds up to the cap, while a station that has never had a
+card payment prunes by its attempts alone. Nothing stays more than 30 days behind the station's
+latest event. A hold stays 7 days after its last fact; one with an `Open` finding, or with a deadline it
 hasn't been checked against, stays up to 30 days after it was placed. A hold that stays keeps with
 it every hold placed before it on its attempt, because its answer reads them (the first hold is what
 proves a `DoubleHold`). An attempt stays while a kept hold matches it, while it is open, or while a
@@ -264,6 +274,11 @@ fails a run with any late fact.
   was right needs the attempt.
 - **Clock skew** between charger and provider shifts deadlines by the skew. Fifteen minutes leaves
   room for clocks synchronised to a few seconds, not for a clock an hour out.
+- **Inputs far apart.** A station's first card payment arriving more than 7 days after its attempts
+  is late: until a station has shown a card payment, its attempts prune by their own clock. Inputs
+  more than 30 days apart are past the cap: a hold leaves at 30 days whatever has arrived, and an
+  attempt that arrives after its hold has left is not counted. Late payment facts are counted and
+  fail the verifier; late attempts are not counted.
 - **One station, one consumer.** Like diagnostics, the module reads `attempts.v1`, `sessions.v1`
   and `payment-events.v1` in one consumer group, and the three topics need the same partition
   count.

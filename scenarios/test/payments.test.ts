@@ -23,7 +23,8 @@ import {
   type Webhook,
 } from '../src/index.ts';
 
-// Three days: inside the 7-day horizon, so every replay order below is one a consumer can catch up from.
+// Three days: inside the 7-day horizon, so either consumer can lag the other by the whole run. A
+// longer run, below, has the attempts consumer lag by more than the horizon.
 const SPEC = { ...PAYMENT_FAULTS, chargers: 12, days: 3 };
 const PAYMENTS = SPEC.payments;
 if (!PAYMENTS) throw new Error('payment-faults has card payments');
@@ -158,48 +159,71 @@ describe('who pays, end to end through payment-assurance', () => {
     ]);
   });
 
-  /** The same facts into a fresh payment-assurance, in another order. */
-  const replay = async (order: 'webhooks-last' | 'webhooks-first') => {
-    const contracts = createContractValidator();
-    const store = new InMemoryPaymentsStore(PAYMENT_POLICY_V1);
-    const deps = { apply: assurePayments({ uow: store, policy: PAYMENT_POLICY_V1 }), contracts };
-    const feed = async (
-      handle: (m: { key: string; value: string }[]) => Promise<{ invalid: number }>,
-      messages: { key: string; value: string }[],
-    ) => {
-      for (let i = 0; i < messages.length; i += 500)
-        expect((await handle(messages.slice(i, i + 500))).invalid).toBe(0);
-    };
-    const charging = run.pipeline.stores.sessions.outbox;
-    const of = (topic: string) =>
-      charging.filter((m) => m.topic === topic).map((m) => ({ key: m.key, value: JSON.stringify(m.value) }));
-    const webhooks = (ws: readonly Webhook[]) =>
-      ws.map((w) => ({ key: w.event.chargerId, value: JSON.stringify(w.event) }));
-    const facts = () => feed(createPaymentEventsHandler(deps), webhooks(run.webhooks));
-    const attempts = async () => {
-      await feed(createPaymentAttemptsHandler(deps), of('attempts.v1'));
-      await feed(createPaymentSessionsHandler(deps), of('sessions.v1'));
-    };
-    if (order === 'webhooks-last') {
-      await attempts();
-      await facts();
-    } else {
-      await facts();
-      await attempts();
-    }
-    expect((await flushAllPayments({ uow: store, policy: PAYMENT_POLICY_V1 })()).ok).toBe(true);
-    expect([...store.payments.values()].every((s) => s.lateFacts === 0)).toBe(true);
-    return answers(await paymentQueries(store).findings(WINDOW));
-  };
-
   it('gives the same answers when every webhook arrives after every attempt (the payments consumer catching up)', async () => {
-    expect(await replay('webhooks-last')).toEqual(answers(findings));
+    expect(await replay(run, 'webhooks-last')).toEqual(answers(findings));
   });
 
   it('gives the same answers when every attempt arrives after every webhook (the attempts consumer catching up)', async () => {
-    expect(await replay('webhooks-first')).toEqual(answers(findings));
+    expect(await replay(run, 'webhooks-first')).toEqual(answers(findings));
   });
 });
+
+describe('a consumer lagging by more than the 7-day retention', () => {
+  // Ten days, with every attempt after every webhook: the payments clock runs up to ten days ahead.
+  // Pruning waits for the slower clock (spec §8), so no hold leaves before its attempt arrives. Found
+  // by the live demo, which publishes webhooks straight to Kafka while attempts take the pipeline.
+  const LONG = { ...PAYMENT_FAULTS, chargers: 6, days: 10 };
+  let long: Awaited<ReturnType<typeof playOffline>>;
+  beforeAll(async () => {
+    long = await playOffline(LONG);
+  }, 120_000);
+
+  it('gives the same answers when the attempts consumer catches up from ten days behind', async () => {
+    const live = answers(await long.pipeline.queries.payments.findings(WINDOW));
+    expect(live.length).toBeGreaterThan(0);
+    expect(await replay(long, 'webhooks-first')).toEqual(live);
+  });
+});
+
+/**
+ * The same facts into a fresh payment-assurance, in another order: every webhook, then every message
+ * charging-sessions published in the order its outbox holds them, or the other way round.
+ */
+const replay = async (from: typeof run, order: 'webhooks-last' | 'webhooks-first') => {
+  const contracts = createContractValidator();
+  const store = new InMemoryPaymentsStore(PAYMENT_POLICY_V1);
+  const deps = { apply: assurePayments({ uow: store, policy: PAYMENT_POLICY_V1 }), contracts };
+  const handlers: Record<string, (m: { key: string; value: string }[]) => Promise<{ invalid: number }>> = {
+    'payment-events.v1': createPaymentEventsHandler(deps),
+    'attempts.v1': createPaymentAttemptsHandler(deps),
+    'sessions.v1': createPaymentSessionsHandler(deps),
+  };
+  /** Messages in order, in batches of up to 500 of one topic. */
+  const feed = async (messages: readonly { topic: string; key: string; value: string }[]) => {
+    let i = 0;
+    while (i < messages.length) {
+      const topic = (messages[i] as { topic: string }).topic;
+      let j = i;
+      while (j < messages.length && j - i < 500 && (messages[j] as { topic: string }).topic === topic) j++;
+      const handle = handlers[topic];
+      if (handle === undefined) throw new Error(`no handler for ${topic}`);
+      expect((await handle(messages.slice(i, j).map(({ key, value }) => ({ key, value })))).invalid).toBe(0);
+      i = j;
+    }
+  };
+  const charging = from.pipeline.stores.sessions.outbox
+    .filter((m) => m.topic === 'attempts.v1' || m.topic === 'sessions.v1')
+    .map((m) => ({ topic: m.topic, key: m.key, value: JSON.stringify(m.value) }));
+  const facts = from.webhooks.map((w: Webhook) => ({
+    topic: 'payment-events.v1',
+    key: w.event.chargerId,
+    value: JSON.stringify(w.event),
+  }));
+  await feed(order === 'webhooks-last' ? [...charging, ...facts] : [...facts, ...charging]);
+  expect((await flushAllPayments({ uow: store, policy: PAYMENT_POLICY_V1 })()).ok).toBe(true);
+  expect([...store.payments.values()].every((s) => s.lateFacts === 0)).toBe(true);
+  return answers(await paymentQueries(store).findings(WINDOW));
+};
 
 describe('what drivers presented', () => {
   it('records the token each driver paid with, raw, and the energy their charge delivered', () => {

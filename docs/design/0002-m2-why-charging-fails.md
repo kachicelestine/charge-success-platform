@@ -388,7 +388,10 @@ terminals mean more holds, and more chances to take money for a charge that neve
   days into seconds and publishes them at the end would leave them past the retention, too late
   to count. `verify` replays each webhook where it was sent and requires the live findings and
   summary to equal the replay's. The query API (`/v1/payments/summary`, `/v1/payments/findings`)
-  and a who-pays view on the fleet and charger pages complete the slice.
+  and a who-pays view on the fleet and charger pages complete the slice. The live check found what
+  offline grading couldn't: payments reach Kafka directly while attempts go through the pipeline,
+  so in a compressed run they ran more than the 7-day retention ahead, and pruning by the faster
+  input got 15 of 226 findings wrong or lost them. Pruning now follows the slower input (spec §8).
 
 ## 6. Region rule packs
 

@@ -39,7 +39,8 @@ with one writer. It is the same choice as `StationDiagnosis` (ADR 0020).
    not on arrival order, duplicates, batching, or when the check ran.
 7. A finding is never deleted. A changed answer appends a revision; an unchanged answer emits
    nothing. `Withdrawn` when no rule applies any more; `Resolved` when the money came back.
-8. Ticks move only the time that decides what is due; pruning follows event time alone.
+8. Ticks move only the time that decides what is due; pruning follows event time alone, by the
+   slower of the station's two inputs (payment facts; attempts and sessions), up to the cap.
 9. Pruning never changes an answer: a hold stays with every hold its answer reads, an attempt while
    a hold that can still arrive could match it, and a retired hold never comes back.
 
@@ -58,7 +59,7 @@ written to the outbox in the same unit of work. Event IDs are `${chargerId}:p:${
 
 | Part | Kept |
 |---|---|
-| Holds, with their facts | 7 days after their last fact, by the station's event-time clock. A hold with an `Open` finding, or with a deadline it hasn't been checked against, stays up to 30 days after its anchor (the input topics' retention), and with it every hold placed before it on its attempt. At most 1,000 facts each |
+| Holds, with their facts | 7 days after their last fact, by the slower of the station's two event-time clocks; while the station has shown no attempt, up to the cap. A hold with an `Open` finding, or with a deadline it hasn't been checked against, stays up to 30 days after its anchor (the input topics' retention), and with it every hold placed before it on its attempt. At most 1,000 facts each |
 | Attempts | While a kept hold matches them, while open, while they started within the retention and match window, or while their driver charged past the retention (a late hold can match them by EVSE). One whose session never arrives leaves at 30 days |
 | Sessions | While a kept attempt uses them, or while they ended within the retention |
 | Findings | The last published finding of each kept hold. A pruned finding's last snapshot stays in the read model |

@@ -4,8 +4,10 @@ import {
   clockOf,
   emptyStationPayments,
   nextCheckAt,
+  type StationPayments,
 } from '../../src/domain/station-payments.ts';
 import {
+  answers,
   at,
   attempt,
   CP,
@@ -27,14 +29,31 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 let clocks = 0;
-/** An attempt on an EVSE no hold uses: it only moves the station's event-time clock. */
+/** An attempt on an EVSE no hold uses: it only moves the station's charging clock. */
 const clockAt = (ms: number) =>
   attempt({ id: `clock-${++clocks}`, evseId: 9, startedMs: ms, decidedMs: ms, status: 'Failed' });
+
+let others = 0;
+/**
+ * Another driver at the station: an attempt, and a card hold of no money on it, so both of the
+ * station's clocks move. Pruning waits for the slower (spec §8).
+ */
+const driverAt = (ms: number) => {
+  const token = `tk-other-${++others}`;
+  return [
+    attempt({ id: `other-${others}`, token, evseId: 9, startedMs: ms, decidedMs: ms, status: 'Failed' }),
+    hold(`other-${others}`, ms, 0, token, 9),
+  ];
+};
+/** Payment references, leaving out the other drivers'. */
+const mine = (refs: readonly string[]) => refs.filter((r) => !r.startsWith('other-'));
+const refsOf = (s: StationPayments) => mine(s.holds.map((h) => h.paymentRef));
 
 beforeEach(() => {
   resetIds();
   resetSeqs();
   clocks = 0;
+  others = 0;
 });
 
 describe("the station's clocks", () => {
@@ -45,6 +64,8 @@ describe("the station's clocks", () => {
       lastAttemptSeq: 0,
       lastSessionSeq: 0,
       watermark: null,
+      paymentsClock: null,
+      chargingClock: null,
       tickedTo: null,
       prunedBefore: null,
       attempts: [],
@@ -197,22 +218,22 @@ describe('when a hold is due', () => {
 
 describe('what the aggregate keeps', () => {
   it('prunes in steps of an hour of event time', () => {
-    const a = run([hold('pay-1', 0, 5_000, null, 7)]);
+    const a = run([hold('pay-1', 0, 5_000, null, 7), ...driverAt(0)]);
     expect(a.state.prunedBefore).toBe(at(-7 * DAY));
-    const b = run([clockAt(59 * MIN)], a.state);
+    const b = run(driverAt(59 * MIN), a.state);
     expect(b.state.prunedBefore).toBe(at(-7 * DAY));
-    const c = run([clockAt(HOUR)], b.state);
+    const c = run(driverAt(HOUR), b.state);
     expect(c.state.prunedBefore).toBe(at(HOUR - 7 * DAY));
   });
 
   it('a fact for a new hold dated exactly at the prune horizon counts; one before it is late', () => {
-    const { state } = run([hold('pay-0', 8 * DAY, 5_000, null, 7)]);
+    const { state } = run([hold('pay-0', 8 * DAY, 5_000, null, 7), ...driverAt(8 * DAY)]);
     expect(state.prunedBefore).toBe(at(DAY));
     const onTime = run([hold('pay-1', DAY, 5_000, null, 8)], state).state;
-    expect(onTime.holds.map((h) => h.paymentRef)).toEqual(['pay-0', 'pay-1']);
+    expect(refsOf(onTime)).toEqual(['pay-0', 'pay-1']);
     expect(onTime.lateFacts).toBe(0);
     const late = run([hold('pay-2', DAY - 1, 5_000, null, 8)], state).state;
-    expect(late.holds.map((h) => h.paymentRef)).toEqual(['pay-0']);
+    expect(refsOf(late)).toEqual(['pay-0']);
     expect(late.lateFacts).toBe(1);
   });
 
@@ -223,10 +244,10 @@ describe('what the aggregate keeps', () => {
       release('pay-1', 90 * MIN, 5_000),
     ]);
     expect(resolved.state.findings.map((f) => [f.paymentRef, f.status])).toEqual([['pay-1', 'Resolved']]);
-    const kept = run([clockAt(90 * MIN + 7 * DAY)], resolved.state).state;
-    expect(kept.holds.map((h) => h.paymentRef)).toEqual(['pay-1']);
-    const gone = run([clockAt(90 * MIN + 7 * DAY + HOUR)], kept).state;
-    expect(gone.holds).toEqual([]);
+    const kept = run(driverAt(90 * MIN + 7 * DAY), resolved.state).state;
+    expect(refsOf(kept)).toEqual(['pay-1']);
+    const gone = run(driverAt(90 * MIN + 7 * DAY + HOUR), kept).state;
+    expect(refsOf(gone)).toEqual([]);
     expect(gone.findings).toEqual([]);
   });
 
@@ -308,10 +329,10 @@ describe('what the aggregate keeps', () => {
       release('pay-1', 30 * MIN, 5_000), // released before its orphan deadline: clean
       tick(HOUR),
       attempt({ id: 'a1', token: 'tk', evseId: 5, startedMs: 10 * SEC, status: 'Open' }),
-      clockAt(8 * DAY),
+      ...driverAt(8 * DAY),
     ]);
     expect(state.findings).toEqual([]);
-    expect(state.holds.map((h) => h.paymentRef)).toEqual([]);
+    expect(refsOf(state)).toEqual([]);
     expect(state.attempts.map((a) => a.attemptId)).toContain('a1');
   });
 
@@ -438,31 +459,110 @@ describe('what the aggregate keeps', () => {
     expect(later.holds.map((h) => h.paymentRef).sort()).toEqual(['pay-1', 'pay-2', 'pay-3', 'pay-4']);
   });
 
+  it('gives the same answers whichever consumer lags the other by ten days', () => {
+    // A driver the day before, so both clocks are known when one consumer falls behind. Built first:
+    // attempts are numbered as they are built, and a lower number after a higher one is a replay.
+    const before = driverAt(-DAY);
+    // A double tap and a capture for a failed attempt, then ten days of other drivers.
+    const doubleTap = [
+      hold('pay-1', 0, 5_000, 'tk-a', 2),
+      hold('pay-2', 20 * SEC, 5_000, 'tk-a', 2),
+      attempt({
+        id: 'a1',
+        token: 'tk-a',
+        evseId: 2,
+        sessionId: 's1',
+        startedMs: 10 * SEC,
+        decidedMs: 2 * MIN,
+        status: 'Succeeded',
+        energyWh: 400,
+      }),
+      session('s1', 'a1', 30 * SEC, 40 * MIN, 20_000),
+      capture('pay-1', 41 * MIN, 3_000),
+      release('pay-1', 41 * MIN, 2_000),
+    ];
+    const forNothing = [
+      hold('pay-3', 2 * HOUR, 5_000, 'tk-b', 3),
+      attempt({
+        id: 'a3',
+        token: 'tk-b',
+        evseId: 3,
+        sessionId: 's3',
+        startedMs: 2 * HOUR + 10 * SEC,
+        decidedMs: 2 * HOUR + 4 * MIN,
+        status: 'Failed',
+        reason: 'NoEnergyDelivered',
+      }),
+      session('s3', 'a3', 2 * HOUR + 30 * SEC, 2 * HOUR + 4 * MIN, 0),
+      capture('pay-3', 2 * HOUR + 10 * MIN, 1_000),
+      release('pay-3', 2 * HOUR + 10 * MIN, 4_000),
+    ];
+    const rest = [...driverAt(5 * DAY), ...driverAt(10 * DAY)];
+    const inputs = [...doubleTap, ...forNothing, ...rest];
+    const payments = inputs.filter((i) => i.kind === 'Payment');
+    const charging = inputs.filter((i) => i.kind !== 'Payment');
+    const inOrder = run([...before, ...inputs, FLUSH]).state;
+    const attemptsLag = run([...before, ...payments, ...charging, FLUSH]).state;
+    const paymentsLag = run([...before, ...charging, ...payments, FLUSH]).state;
+    expect(mine(Object.keys(answers(inOrder)))).toEqual(['pay-2', 'pay-3']);
+    expect(answers(inOrder)['pay-2']?.kind).toBe('DoubleHold');
+    expect(answers(inOrder)['pay-3']?.kind).toBe('ChargedForFailedAttempt');
+    expect(answers(attemptsLag)).toEqual(answers(inOrder));
+    expect(answers(paymentsLag)).toEqual(answers(inOrder));
+    expect([inOrder, attemptsLag, paymentsLag].map((x) => x.lateFacts)).toEqual([0, 0, 0]);
+  });
+
+  it('keeps holds up to the cap while the station has shown no attempt yet: their attempts may be on the way', () => {
+    const { state } = run([
+      hold('pay-1', 0, 5_000, null, 7),
+      release('pay-1', 30 * MIN, 5_000),
+      hold('pay-9', 8 * DAY, 5_000, null, 7),
+    ]);
+    expect(state.prunedBefore).toBe(at(8 * DAY - 30 * DAY));
+    expect(refsOf(state)).toEqual(['pay-1', 'pay-9']);
+    const capped = run([hold('pay-10', 30 * DAY + HOUR, 5_000, null, 7)], state).state;
+    expect(refsOf(capped)).toEqual(['pay-9', 'pay-10']);
+  });
+
+  it('an input that stops holds pruning back no further than the cap', () => {
+    const { state } = run([
+      hold('pay-1', 0, 5_000, 'tk', 2),
+      attempt({ id: 'a1', token: 'tk', evseId: 2, startedMs: 10 * SEC, decidedMs: MIN, status: 'Failed' }),
+      release('pay-1', 30 * MIN, 5_000),
+      clockAt(8 * DAY), // attempts go on; no card payment comes after the first
+    ]);
+    expect(refsOf(state)).toEqual(['pay-1']);
+    expect(state.prunedBefore).toBe(at(-7 * DAY)); // the payments clock, in steps of an hour
+    const capped = run([clockAt(30 * DAY + HOUR)], state).state;
+    expect(refsOf(capped)).toEqual([]);
+    expect(capped.prunedBefore).toBe(at(HOUR));
+  });
+
   it('a retired hold never comes back: a fact for it counts as late until the tombstone expires', () => {
     const resolved = run([
       hold('pay-1', 0, 5_000, null, 7),
       tick(2 * HOUR),
       release('pay-1', 90 * MIN, 5_000),
     ]).state;
-    const gone = run([clockAt(90 * MIN + 7 * DAY + HOUR)], resolved).state;
-    expect(gone.holds).toEqual([]);
+    const gone = run(driverAt(90 * MIN + 7 * DAY + HOUR), resolved).state;
+    expect(refsOf(gone)).toEqual([]);
     expect(gone.retired).toEqual([{ paymentRef: 'pay-1', at: at(90 * MIN + 7 * DAY + HOUR) }]);
     // A capture dated after the horizon would have started a hold with no authorisation: a false
     // CaptureExceedsHold. It is late instead.
     const late = run([capture('pay-1', 90 * MIN + 7 * DAY + HOUR, 3_000), FLUSH], gone);
     expect(late.state.lateFacts).toBe(1);
-    expect(late.state.holds).toEqual([]);
+    expect(refsOf(late.state)).toEqual([]);
     expect(late.events).toEqual([]);
     // Another reference still starts its own hold.
     const fresh = run([hold('pay-2', 90 * MIN + 7 * DAY + HOUR, 5_000, null, 7)], gone).state;
-    expect(fresh.holds.map((h) => h.paymentRef)).toEqual(['pay-2']);
+    expect(refsOf(fresh)).toEqual(['pay-2']);
     expect(fresh.lateFacts).toBe(0);
     // The tombstone outlives later prune steps, up to 30 days after it was written, and no longer.
     const retiredAt = 90 * MIN + 7 * DAY + HOUR;
-    const month = run([clockAt(retiredAt + 2 * HOUR), clockAt(retiredAt + 30 * DAY)], gone).state;
-    expect(month.retired.map((r) => r.paymentRef)).toEqual(['pay-1']);
-    const expired = run([clockAt(retiredAt + 30 * DAY + HOUR)], month).state;
-    expect(expired.retired).toEqual([]);
+    const month = run([...driverAt(retiredAt + 2 * HOUR), ...driverAt(retiredAt + 30 * DAY)], gone).state;
+    expect(mine(month.retired.map((r) => r.paymentRef))).toEqual(['pay-1']);
+    const expired = run(driverAt(retiredAt + 30 * DAY + HOUR), month).state;
+    expect(mine(expired.retired.map((r) => r.paymentRef))).toEqual([]);
   });
 });
 

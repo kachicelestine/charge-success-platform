@@ -39,7 +39,9 @@ import type { PaymentPolicy } from './policy.ts';
  *    policy, reading facts by their own time: not of arrival order, duplicates, or when it ran.
  *  - A finding is never deleted: a hold whose rule stops applying is `Withdrawn`, and one whose
  *    money came back is `Resolved`.
- *  - Ticks move only the time that decides what is due; pruning follows event time alone.
+ *  - Ticks move only the time that decides what is due; pruning follows event time alone, and the
+ *    slower of the two inputs: payment facts, and attempts with sessions. One consumer can lag the
+ *    other by up to `maxRetentionMs` and catch up without changing an answer.
  *  - Pruning never changes an answer: a hold stays with every hold its answer reads, an attempt
  *    while a hold that can still arrive could match it, and a retired hold never comes back.
  */
@@ -50,8 +52,12 @@ export type StationPayments = {
   readonly lastAttemptSeq: number;
   /** High-water mark of `sessions.v1` seqs applied. */
   readonly lastSessionSeq: number;
-  /** Latest event time seen on any input: decides what is due, and what is pruned. */
+  /** Latest event time seen on any input: decides what is due, and the hard cap on what is kept. */
   readonly watermark: Instant | null;
+  /** Latest payment fact time seen: one of the two clocks pruning waits for (spec §8). */
+  readonly paymentsClock: Instant | null;
+  /** Latest attempt or session time seen: the other. */
+  readonly chargingClock: Instant | null;
   /** Latest tick from the pipeline's clock (spec §8): decides what is due, never what is pruned. */
   readonly tickedTo: Instant | null;
   /** Facts, holds, attempts and sessions before this instant have been pruned. */
@@ -107,6 +113,8 @@ export const emptyStationPayments = (chargerId: ChargerId): StationPayments => (
   lastAttemptSeq: 0,
   lastSessionSeq: 0,
   watermark: null,
+  paymentsClock: null,
+  chargingClock: null,
   tickedTo: null,
   prunedBefore: null,
   attempts: [],
@@ -140,7 +148,12 @@ const apply = (s: StationPayments, input: PaymentInput): StationPayments => {
           (s.prunedBefore !== null && f.at < s.prunedBefore) ||
           s.retired.some((r) => r.paymentRef === f.paymentRef);
         if (late) return { ...s, lateFacts: s.lateFacts + 1 };
-        return { ...s, watermark: later(s.watermark, f.at), holds: [...s.holds, newHold(f)] };
+        return {
+          ...s,
+          watermark: later(s.watermark, f.at),
+          paymentsClock: later(s.paymentsClock, f.at),
+          holds: [...s.holds, newHold(f)],
+        };
       }
       const held = s.holds[i] as Hold;
       const added = addFact(held, f);
@@ -148,7 +161,12 @@ const apply = (s: StationPayments, input: PaymentInput): StationPayments => {
       if (held.facts.length >= MAX_FACTS_PER_HOLD) return { ...s, refusedFacts: s.refusedFacts + 1 };
       const holds = [...s.holds];
       holds[i] = added;
-      return { ...s, watermark: later(s.watermark, f.at), holds };
+      return {
+        ...s,
+        watermark: later(s.watermark, f.at),
+        paymentsClock: later(s.paymentsClock, f.at),
+        holds,
+      };
     }
     case 'Attempt': {
       if (input.seq <= s.lastAttemptSeq) return s;
@@ -157,6 +175,7 @@ const apply = (s: StationPayments, input: PaymentInput): StationPayments => {
         ...s,
         lastAttemptSeq: input.seq,
         watermark: later(s.watermark, input.at),
+        chargingClock: later(s.chargingClock, input.at),
         attempts: [...s.attempts.filter((x) => x.attemptId !== a.attemptId), a],
       };
     }
@@ -167,6 +186,7 @@ const apply = (s: StationPayments, input: PaymentInput): StationPayments => {
         ...s,
         lastSessionSeq: input.seq,
         watermark: later(s.watermark, input.at),
+        chargingClock: later(s.chargingClock, input.at),
         sessions: [...s.sessions.filter((y) => y.sessionId !== x.sessionId), x],
       };
     }
@@ -255,8 +275,20 @@ const settle = (
 };
 
 /**
- * Prunes behind the station's event-time clock (never the tick), in steps, without changing any
- * answer. A hold stays while it moved money within the retention, or has an `Open` finding, or has a
+ * The clock pruning follows: the slower of the payments and charging clocks, so a consumer that lags
+ * the other never finds what it needed gone. Every hold has an attempt, but most attempts have no
+ * hold: holds with no attempt seen yet wait (null: only the cap prunes), while a station without
+ * card payments prunes by its attempts alone.
+ */
+const pruneClockOf = (s: StationPayments): Instant | null => {
+  const { paymentsClock: pay, chargingClock: charging } = s;
+  if (charging === null || pay === null) return charging;
+  return Math.min(pay, charging) as Instant;
+};
+
+/**
+ * Prunes behind the slower input's event-time clock (never the tick), in steps, without changing any
+ * answer, and never further behind the latest event time than the hard cap. A hold stays while it moved money within the retention, or has an `Open` finding, or has a
  * deadline it hasn't been checked against, up to the hard cap; and with it every hold placed before
  * it on its attempt, which its answer reads (the first hold proves a `DoubleHold`). An attempt stays
  * while a kept hold matches it or a hold dated after the horizon still could; a session while a kept
@@ -265,9 +297,10 @@ const settle = (
 const prune = (s: StationPayments, p: PaymentPolicy): StationPayments => {
   const clock = s.watermark;
   if (clock === null) return s;
-  const horizon = (clock - p.retentionMs) as Instant;
-  if (s.prunedBefore !== null && horizon - s.prunedBefore < PRUNE_STEP_MS) return s;
   const cap = clock - p.maxRetentionMs;
+  const slower = pruneClockOf(s);
+  const horizon = (slower === null ? cap : Math.max(slower - p.retentionMs, cap)) as Instant;
+  if (s.prunedBefore !== null && horizon - s.prunedBefore < PRUNE_STEP_MS) return s;
   const open = new Set(s.findings.filter((f) => f.status === 'Open').map((f) => f.paymentRef));
   const checked = checkAll(s, p);
   const keep = ({ hold: h, deadline }: Checked) =>

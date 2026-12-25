@@ -408,9 +408,14 @@ describe('idempotency and time', () => {
 describe('retention', () => {
   it('prunes settled holds a week behind the clock, and counts a fact for one as late', () => {
     const week = 7 * 24 * 60 * MIN;
-    const { state } = run([...cleanCharge(), hold('pay-x', week + 2 * 60 * MIN, 5_000, 'tk_z', 2)]);
+    // A driver a week on moves both clocks: pruning waits for the slower of the two (spec §8).
+    const { state } = run([
+      ...cleanCharge(),
+      hold('pay-x', week + 2 * 60 * MIN, 5_000, 'tk_z', 2),
+      attempt({ id: 'a-x', token: 'tk_z', evseId: 2, startedMs: week + 2 * 60 * MIN, status: 'Open' }),
+    ]);
     expect(state.holds.map((h) => h.paymentRef)).toEqual(['pay-x']);
-    expect(state.attempts).toEqual([]);
+    expect(state.attempts.map((a) => a.attemptId)).toEqual(['a-x']);
     const late = run([capture('pay-1', 41 * MIN, 1)], state);
     expect(late.state.lateFacts).toBe(1);
     expect(late.events).toEqual([]);

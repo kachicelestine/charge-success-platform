@@ -103,7 +103,9 @@ optimistic concurrency turns the second writer into a retry, not a lost update.
 7. A finding is never deleted. A changed answer appends a revision; an unchanged one emits nothing.
    A hold whose rule stops applying is `Withdrawn`; one whose money came back is `Resolved`.
 8. Ticks move only the time that decides what is due, and a station that stays quiet keeps moving.
-   Pruning follows event time alone: holds, attempts and sessions are kept for 7 days, and an
+   Pruning follows event time alone, by the slower of the station's two inputs (payment facts;
+   attempts and sessions), so either consumer can lag the other by up to 30 days and catch up
+   without changing an answer. Holds, attempts and sessions are kept for 7 days, and an
    `Open` finding, or a hold with a deadline it hasn't been checked against, for up to 30 days.
 9. Pruning never changes an answer: a hold stays with every hold placed before it on its attempt
    (the first hold proves a `DoubleHold`), and an attempt while a hold that can still arrive could

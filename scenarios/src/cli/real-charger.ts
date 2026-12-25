@@ -35,18 +35,27 @@ const chargerId = process.env['CHARGER_ID'] ?? 'cp001';
 const S = 1_000;
 const MIN = 60 * S;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** One API read, abandoned after 15 s (the request and its body), so a poll can't outlive its deadline. */
 const get = async <T>(path: string): Promise<T> => {
-  const r = await fetch(`${api}${path}`);
+  const r = await fetch(`${api}${path}`, { signal: AbortSignal.timeout(15 * S) });
   if (!r.ok) throw new Error(`API ${path} answered ${r.status}`);
   return (await r.json()) as T;
 };
 /** Polls `probe` every `everyMs` until it returns a value, or fails after `timeoutMs`. */
-const until = async <T>(what: string, timeoutMs: number, probe: () => Promise<T | null>, everyMs = 2 * S) => {
+const until = async <T>(
+  what: string | (() => string),
+  timeoutMs: number,
+  probe: () => Promise<T | null>,
+  everyMs = 2 * S,
+) => {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const v = await probe().catch(() => null);
     if (v !== null) return v;
-    if (Date.now() > deadline) throw new Error(`timed out after ${timeoutMs / S} s waiting for ${what}`);
+    if (Date.now() > deadline)
+      throw new Error(
+        `timed out after ${timeoutMs / S} s waiting for ${typeof what === 'string' ? what : what()}`,
+      );
     await sleep(everyMs);
   }
 };
@@ -102,25 +111,38 @@ for (const scenario of PLAN) {
 const first = runs[0]?.from ?? new Date().toISOString();
 const lastDay = new Date(Date.parse(runs.at(-1)?.to ?? first) + 86_400_000).toISOString().slice(0, 10);
 const range = `from=${first.slice(0, 10)}&to=${lastDay}`;
+// The consumers run apart, so the port can be free before the attempt shows: wait for one per run.
+let waitingFor = 'every attempt decided and every failure classified';
 const snapshot = async () => {
   const { attempts } = await get<{ attempts: AttemptView[] }>(
     `/v1/chargers/${encodeURIComponent(chargerId)}/attempts?${range}&limit=200`,
   );
   const mine = attempts.filter((a) => a.startedAt >= first);
+  const without = runs.filter((r) => !mine.some((a) => a.startedAt >= r.from && a.startedAt < r.to));
+  if (without.length > 0) {
+    waitingFor = `an attempt in ${without.map((r) => r.name).join(', ')}`;
+    return null;
+  }
+  waitingFor = 'every attempt decided and every failure classified';
   if (mine.some((a) => a.status === 'Open')) return null;
   const { failures } = await get<{ failures: FailureView[] }>(
     `/v1/failures?${range}&chargerId=${encodeURIComponent(chargerId)}&limit=1000`,
   );
   const failed = mine.filter((a) => a.status === 'Failed');
   if (failed.some((a) => !failures.some((f) => f.attemptId === a.attemptId))) return null;
-  return { attempts: mine, failures, key: JSON.stringify(failures.map((f) => [f.attemptId, f.revision])) };
+  const key = JSON.stringify([
+    mine.map((a) => [a.attemptId, a.status]),
+    failures.map((f) => [f.attemptId, f.revision]),
+  ]);
+  return { attempts: mine, failures, key };
 };
-let settled = await until('every attempt decided and every failure classified', 15 * MIN, snapshot, 10 * S);
+let settled = await until(() => waitingFor, 15 * MIN, snapshot, 10 * S);
 for (;;) {
   await sleep(30 * S);
-  const again = await until('the answers to hold still', 15 * MIN, snapshot, 10 * S);
-  if (again.key === settled.key) break;
-  settled = again;
+  const again = await until(() => `the answers to hold still (${waitingFor})`, 15 * MIN, snapshot, 10 * S);
+  const still = again.key === settled.key;
+  settled = again; // the newest view, even when nothing changed
+  if (still) break;
 }
 
 const graded = gradeRealCharger(runs, settled.attempts, settled.failures);

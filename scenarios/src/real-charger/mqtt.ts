@@ -45,29 +45,44 @@ export const DISCONNECT = Buffer.from([0xe0, 0x00]);
 
 export type Broker = { readonly host: string; readonly port: number };
 
-/** Waits for CONNACK and fails unless the broker accepted the connection. */
+/** Waits for CONNACK and fails unless the broker accepted the connection, or if it closes first. */
 const connAck = (socket: Socket): Promise<void> =>
   new Promise((resolve, reject) => {
     let got = Buffer.alloc(0);
+    const settle = (e?: Error) => {
+      socket.off('data', onData);
+      socket.off('error', settle);
+      socket.off('close', onClose);
+      if (e === undefined) resolve();
+      else reject(e);
+    };
+    const onClose = () => settle(new Error('the broker closed the connection before CONNACK'));
     const onData = (chunk: Buffer) => {
       got = Buffer.concat([got, chunk]);
       if (got.length < 4) return;
-      socket.off('data', onData);
-      if (got[0] !== 0x20) reject(new Error(`expected CONNACK, got packet type 0x${got[0]?.toString(16)}`));
-      else if (got[3] !== 0) reject(new Error(`the broker refused the connection (return code ${got[3]})`));
-      else resolve();
+      if (got[0] !== 0x20) settle(new Error(`expected CONNACK, got packet type 0x${got[0]?.toString(16)}`));
+      else if (got[3] !== 0) settle(new Error(`the broker refused the connection (return code ${got[3]})`));
+      else settle();
     };
     socket.on('data', onData);
-    socket.once('error', reject);
+    socket.once('error', settle);
+    socket.once('close', onClose);
   });
 
-/** Connects, publishes each message in order at QoS 0, and disconnects. */
+/**
+ * Connects, publishes each message in order at QoS 0, and disconnects. Fails if the broker goes
+ * quiet for `timeoutMs` on the way: a connect or a CONNACK that never comes.
+ */
 export const publish = async (
   broker: Broker,
   messages: readonly { readonly topic: string; readonly payload: string }[],
-  clientId = `csp-real-charger-${process.pid}`,
+  opts: { readonly clientId?: string; readonly timeoutMs?: number } = {},
 ): Promise<void> => {
+  const { clientId = `csp-real-charger-${process.pid}`, timeoutMs = 10_000 } = opts;
   const socket = connect(broker.port, broker.host);
+  socket.setTimeout(timeoutMs, () =>
+    socket.destroy(new Error(`the broker at ${broker.host}:${broker.port} went quiet for ${timeoutMs} ms`)),
+  );
   try {
     await new Promise<void>((resolve, reject) => {
       socket.once('connect', resolve);

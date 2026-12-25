@@ -26,13 +26,18 @@ const str = (b: Buffer, at = 0) => b.subarray(at + 2, at + 2 + b.readUInt16BE(at
 let server: Server | undefined;
 afterEach(() => server?.close());
 
-/** A broker that answers CONNACK with `code` and records every byte it receives. */
-const broker = async (code = 0) => {
+/**
+ * A broker that records every byte it receives and meets CONNECT one way: answers CONNACK with
+ * `code`, stays silent, or hangs up.
+ */
+const broker = async (code = 0, onConnect: 'answer' | 'silent' | 'hang-up' = 'answer') => {
   const received: Buffer[] = [];
   server = createServer((socket) => {
     socket.on('data', (chunk: Buffer) => {
       received.push(chunk);
-      if (chunk[0] === 0x10) socket.write(Buffer.from([0x20, 0x02, 0x00, code]));
+      if (chunk[0] !== 0x10) return;
+      if (onConnect === 'answer') socket.write(Buffer.from([0x20, 0x02, 0x00, code]));
+      if (onConnect === 'hang-up') socket.end();
     });
   });
   await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
@@ -78,5 +83,19 @@ describe('the MQTT 3.1.1 publisher the real-charger driver uses', () => {
     await expect(
       publish({ host: '127.0.0.1', port: b.port }, [{ topic: 't', payload: 'p' }]),
     ).rejects.toThrow('return code 5');
+  });
+
+  it('fails, rather than waits forever, when the broker never answers CONNECT', async () => {
+    const b = await broker(0, 'silent');
+    await expect(
+      publish({ host: '127.0.0.1', port: b.port }, [{ topic: 't', payload: 'p' }], { timeoutMs: 200 }),
+    ).rejects.toThrow('went quiet for 200 ms');
+  });
+
+  it('fails when the broker hangs up before CONNACK', async () => {
+    const b = await broker(0, 'hang-up');
+    await expect(
+      publish({ host: '127.0.0.1', port: b.port }, [{ topic: 't', payload: 'p' }]),
+    ).rejects.toThrow('closed the connection before CONNACK');
   });
 });

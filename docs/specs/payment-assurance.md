@@ -244,7 +244,9 @@ tap's first hold, and holds charged for nothing, before the attempts that explai
 and nothing counted it. Every hold has an attempt, but most attempts have no hold. So a station
 that has shown no attempt yet keeps its holds up to the cap, while a station that has never had a
 card payment prunes by its attempts alone. Nothing stays more than 30 days behind the station's
-latest event. A hold stays 7 days after its last fact; one with an `Open` finding, or with a deadline it
+latest event: the horizon and that hard cap each prune when they have moved an hour, so an input
+that stops holds the horizon back but never the cap. The horizon never moves back, even when a
+station's first card payment is dated behind its attempts. A hold stays 7 days after its last fact; one with an `Open` finding, or with a deadline it
 hasn't been checked against, stays up to 30 days after it was placed. A hold that stays keeps with
 it every hold placed before it on its attempt, because its answer reads them (the first hold is what
 proves a `DoubleHold`). An attempt stays while a kept hold matches it, while it is open, or while a

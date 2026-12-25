@@ -60,8 +60,10 @@ export type StationPayments = {
   readonly chargingClock: Instant | null;
   /** Latest tick from the pipeline's clock (spec §8): decides what is due, never what is pruned. */
   readonly tickedTo: Instant | null;
-  /** Facts, holds, attempts and sessions before this instant have been pruned. */
+  /** Facts, holds, attempts and sessions before this instant have been pruned. Never moves back. */
   readonly prunedBefore: Instant | null;
+  /** The hard cap the last prune applied: it steps on its own while a stalled input holds the horizon. */
+  readonly cappedBefore: Instant | null;
   readonly attempts: readonly KnownAttempt[];
   readonly sessions: readonly KnownSession[];
   readonly holds: readonly Hold[];
@@ -117,6 +119,7 @@ export const emptyStationPayments = (chargerId: ChargerId): StationPayments => (
   chargingClock: null,
   tickedTo: null,
   prunedBefore: null,
+  cappedBefore: null,
   attempts: [],
   sessions: [],
   holds: [],
@@ -130,6 +133,9 @@ export const emptyStationPayments = (chargerId: ChargerId): StationPayments => (
 const PRUNE_STEP_MS = 60 * 60_000;
 
 const later = (a: Instant | null, b: Instant): Instant => (a === null || b > a ? b : a);
+
+/** A prune boundary has moved a step since the last prune (or none has run). */
+const stepped = (now: number, last: Instant | null): boolean => last === null || now - last >= PRUNE_STEP_MS;
 
 /** Holds in the order they were placed; a tie goes to the lower payment reference. */
 const precedes = (x: Hold, y: Hold): boolean => {
@@ -288,7 +294,8 @@ const pruneClockOf = (s: StationPayments): Instant | null => {
 
 /**
  * Prunes behind the slower input's event-time clock (never the tick), in steps, without changing any
- * answer, and never further behind the latest event time than the hard cap. A hold stays while it moved money within the retention, or has an `Open` finding, or has a
+ * answer, and never further behind the latest event time than the hard cap. The horizon and the cap
+ * each step on their own, and the horizon never moves back. A hold stays while it moved money within the retention, or has an `Open` finding, or has a
  * deadline it hasn't been checked against, up to the hard cap; and with it every hold placed before
  * it on its attempt, which its answer reads (the first hold proves a `DoubleHold`). An attempt stays
  * while a kept hold matches it or a hold dated after the horizon still could; a session while a kept
@@ -297,10 +304,14 @@ const pruneClockOf = (s: StationPayments): Instant | null => {
 const prune = (s: StationPayments, p: PaymentPolicy): StationPayments => {
   const clock = s.watermark;
   if (clock === null) return s;
-  const cap = clock - p.maxRetentionMs;
+  const cap = (clock - p.maxRetentionMs) as Instant;
   const slower = pruneClockOf(s);
-  const horizon = (slower === null ? cap : Math.max(slower - p.retentionMs, cap)) as Instant;
-  if (s.prunedBefore !== null && horizon - s.prunedBefore < PRUNE_STEP_MS) return s;
+  const behind = slower === null ? cap : Math.max(slower - p.retentionMs, cap);
+  // Never back: the slower clock drops when a station's first card payment lags its attempts, and a
+  // fact dated before an earlier horizon already counts as late.
+  const horizon = (s.prunedBefore === null ? behind : Math.max(behind, s.prunedBefore)) as Instant;
+  // Each boundary steps on its own: an input that stops holds the horizon, never the hard cap.
+  if (!stepped(horizon, s.prunedBefore) && !stepped(cap, s.cappedBefore)) return s;
   const open = new Set(s.findings.filter((f) => f.status === 'Open').map((f) => f.paymentRef));
   const checked = checkAll(s, p);
   const keep = ({ hold: h, deadline }: Checked) =>
@@ -333,6 +344,7 @@ const prune = (s: StationPayments, p: PaymentPolicy): StationPayments => {
   return {
     ...s,
     prunedBefore: horizon,
+    cappedBefore: cap,
     holds,
     attempts,
     sessions,

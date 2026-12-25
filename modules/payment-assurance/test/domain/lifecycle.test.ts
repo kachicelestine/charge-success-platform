@@ -68,6 +68,7 @@ describe("the station's clocks", () => {
       chargingClock: null,
       tickedTo: null,
       prunedBefore: null,
+      cappedBefore: null,
       attempts: [],
       sessions: [],
       holds: [],
@@ -217,13 +218,24 @@ describe('when a hold is due', () => {
 });
 
 describe('what the aggregate keeps', () => {
-  it('prunes in steps of an hour of event time', () => {
+  it('prunes when the horizon or the hard cap has moved an hour of event time', () => {
     const a = run([hold('pay-1', 0, 5_000, null, 7), ...driverAt(0)]);
     expect(a.state.prunedBefore).toBe(at(-7 * DAY));
     const b = run(driverAt(59 * MIN), a.state);
-    expect(b.state.prunedBefore).toBe(at(-7 * DAY));
+    expect([b.state.prunedBefore, b.state.cappedBefore]).toEqual([at(-7 * DAY), at(-30 * DAY)]);
+    // The attempt at an hour moves the cap a step, so the prune runs, and the horizon goes as far as
+    // the payments clock (still at 59 minutes) lets it. The hold that follows moves neither a step.
     const c = run(driverAt(HOUR), b.state);
-    expect(c.state.prunedBefore).toBe(at(HOUR - 7 * DAY));
+    expect([c.state.prunedBefore, c.state.cappedBefore]).toEqual([
+      at(59 * MIN - 7 * DAY),
+      at(HOUR - 30 * DAY),
+    ]);
+    // An hour after that, the horizon steps on its own, before the cap does.
+    const d = run(driverAt(2 * HOUR - MIN), c.state);
+    expect([d.state.prunedBefore, d.state.cappedBefore]).toEqual([
+      at(2 * HOUR - MIN - 7 * DAY),
+      at(2 * HOUR - MIN - 30 * DAY),
+    ]);
   });
 
   it('a fact for a new hold dated exactly at the prune horizon counts; one before it is late', () => {
@@ -532,10 +544,43 @@ describe('what the aggregate keeps', () => {
       clockAt(8 * DAY), // attempts go on; no card payment comes after the first
     ]);
     expect(refsOf(state)).toEqual(['pay-1']);
-    expect(state.prunedBefore).toBe(at(-7 * DAY)); // the payments clock, in steps of an hour
+    expect(state.prunedBefore).toBe(at(30 * MIN - 7 * DAY)); // the payments clock, when the cap stepped
     const capped = run([clockAt(30 * DAY + HOUR)], state).state;
     expect(refsOf(capped)).toEqual([]);
     expect(capped.prunedBefore).toBe(at(HOUR));
+  });
+
+  it('the hard cap retires a hold 30 days on while a stopped input holds the horizon back', () => {
+    const open = run([hold('pay-1', 0, 5_000, null, 7), ...driverAt(20 * DAY)]).state;
+    expect(open.findings.map((f) => [f.paymentRef, f.kind, f.status])).toEqual([
+      ['pay-1', 'StaleHold', 'Open'],
+    ]);
+    expect(open.prunedBefore).toBe(at(13 * DAY));
+    // Card payments stop; attempts go on. The horizon stays at day 13 while the cap passes day 0.
+    const capped = run([clockAt(30 * DAY + HOUR)], open).state;
+    expect(capped.prunedBefore).toBe(at(13 * DAY));
+    expect(capped.cappedBefore).toBe(at(HOUR));
+    expect(refsOf(capped)).toEqual([]);
+    expect(capped.findings.filter((f) => f.paymentRef === 'pay-1')).toEqual([]);
+    // A release that comes after counts as late: it never revises a finding past the cap.
+    const late = run([release('pay-1', 30 * DAY + 2 * HOUR, 5_000), FLUSH], capped);
+    expect(late.state.lateFacts).toBe(1);
+    expect(late.events).toEqual([]);
+  });
+
+  it("the horizon never moves back when a station's first card payment lags its attempts", () => {
+    const attemptsOnly = run([clockAt(0), clockAt(20 * DAY)]).state;
+    expect(attemptsOnly.prunedBefore).toBe(at(13 * DAY));
+    // The first payment is dated day 14: the slower clock drops to it, the horizon does not.
+    const paid = run([hold('pay-1', 14 * DAY, 5_000, null, 7)], attemptsOnly).state;
+    expect(paid.prunedBefore).toBe(at(13 * DAY));
+    // The cap steps a prune; the horizon still holds, so a hold dated before it is late.
+    const capped = run([clockAt(30 * DAY + 2 * HOUR)], paid).state;
+    expect(capped.cappedBefore).toBe(at(2 * HOUR));
+    expect(capped.prunedBefore).toBe(at(13 * DAY));
+    const late = run([hold('pay-2', 10 * DAY, 5_000, null, 7)], capped).state;
+    expect(late.lateFacts).toBe(1);
+    expect(refsOf(late)).toEqual(['pay-1']);
   });
 
   it('a retired hold never comes back: a fact for it counts as late until the tombstone expires', () => {

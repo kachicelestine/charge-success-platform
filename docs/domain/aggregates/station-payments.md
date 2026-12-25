@@ -66,7 +66,9 @@ written to the outbox in the same unit of work. Event IDs are `${chargerId}:p:${
 | Retired references | Each pruned hold's `paymentRef`, for 30 days: a fact for one counts as late instead of starting a hold that lacks its money |
 | `lateFacts`, `refusedFacts` | Counts of facts dated before the prune horizon or for a retired hold, and of facts past a hold's 1,000 |
 
-Pruning runs in 1-hour steps, so a busy station doesn't rescan its holds on every event.
+Pruning runs when the horizon or the hard cap has moved an hour, so a busy station doesn't rescan
+its holds on every event, and an input that stops never keeps a hold past the cap. The horizon
+(`prunedBefore`) never moves back; `cappedBefore` records the cap the last prune applied.
 
 ## Throughput and size
 

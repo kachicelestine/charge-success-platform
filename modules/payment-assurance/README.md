@@ -107,6 +107,7 @@ optimistic concurrency turns the second writer into a retry, not a lost update.
    attempts and sessions), so either consumer can lag the other by up to 30 days and catch up
    without changing an answer. Holds, attempts and sessions are kept for 7 days, and an
    `Open` finding, or a hold with a deadline it hasn't been checked against, for up to 30 days.
+   The 30-day cap steps on its own, so an input that stops never keeps a hold past it.
 9. Pruning never changes an answer: a hold stays with every hold placed before it on its attempt
    (the first hold proves a `DoubleHold`), and an attempt while a hold that can still arrive could
    match it. A fact for a hold already pruned is counted in `lateFacts`, never applied, and never

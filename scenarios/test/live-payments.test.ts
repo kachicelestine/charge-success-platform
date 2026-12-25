@@ -199,5 +199,6 @@ describe('a live run, replayed from what it sent', () => {
     expect(live.length).toBeGreaterThan(10);
     expect(answers(live)).toEqual(answers(await offline.pipeline.queries.payments.findings(window)));
     expect([...replay.stores.payments.payments.values()].every((s) => s.lateFacts === 0)).toBe(true);
-  });
+    // It plays the fleet twice, offline and replayed: a budget like the other whole-pipeline tests.
+  }, 60_000);
 });

@@ -78,13 +78,25 @@ export const ChargerEventsV1: JsonSchema = {
       vendorErrorCode: nstr,
       info: nstr,
     }),
-    variant('AuthorizationResolved', {
-      evseId: nint,
-      tokenHash: str,
-      accepted: bool,
-      status: str,
-      via: oneOfStr(['Authorize', 'StartTransaction', 'TransactionEvent'], true),
-    }),
+    variant(
+      'AuthorizationResolved',
+      {
+        evseId: nint,
+        tokenHash: str,
+        accepted: bool,
+        status: str,
+        via: oneOfStr(['Authorize', 'StartTransaction', 'TransactionEvent'], true),
+      },
+      // Added after release (ADR 0013): present when the token was a vehicle ID (an Autocharge MAC
+      // address). Its 24-bit vendor prefix only when universally administered; never the address.
+      {
+        vehicle: obj({
+          idType: oneOfStr(['MacAddress'], true),
+          administration: oneOfStr(['Universal', 'Local', 'Unknown'], true),
+          prefix: nstr,
+        }),
+      },
+    ),
     variant('RemoteStartRequested', { evseId: nint, tokenHash: str, accepted: bool }),
     variant('RemoteCommandIssued', {
       command: oneOfStr(['Reset', 'UnlockConnector', 'ChangeAvailability', 'RemoteStop'], true),

@@ -22,6 +22,16 @@ export type Availability = 'Available' | 'Occupied' | 'Reserved' | 'Unavailable'
 export type ChargingPhase = 'Preparing' | 'Charging' | 'SuspendedEV' | 'SuspendedEVSE' | 'Finishing';
 export type ChargingState = 'Charging' | 'EVConnected' | 'SuspendedEV' | 'SuspendedEVSE' | 'Idle';
 
+/**
+ * What a vehicle ID says about the car (ADR 0013). `prefix` is the 24-bit vendor prefix as
+ * `AA-BB-CC`, only when the address is universally administered; the address itself is never sent.
+ */
+export type VehicleSignatureV1 = {
+  idType: 'MacAddress';
+  administration: 'Universal' | 'Local' | 'Unknown';
+  prefix: string | null;
+};
+
 export type ChargerEventDataV1 = {
   ChargerConnected: { protocol: string };
   ChargerDisconnected: { code: number; reason: string };
@@ -42,6 +52,8 @@ export type ChargerEventDataV1 = {
     accepted: boolean;
     status: string;
     via: 'Authorize' | 'StartTransaction' | 'TransactionEvent';
+    /** Present when the token was a vehicle ID (ADR 0013). */
+    vehicle?: VehicleSignatureV1;
   };
   RemoteStartRequested: { evseId: number | null; tokenHash: string; accepted: boolean };
   RemoteCommandIssued: {

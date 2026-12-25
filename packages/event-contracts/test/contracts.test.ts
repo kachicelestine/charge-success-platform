@@ -115,6 +115,25 @@ describe('conformance: TS types and JSON Schemas agree', () => {
     expect(v.check('charger-events.v1', sample({ powerOfferedW: '50kW' })).ok).toBe(false);
   });
 
+  it('accepts an authorization with and without the vehicle signature added after release (ADR 0013)', () => {
+    const resolved = (data: object) => ({
+      ...envelope,
+      type: 'AuthorizationResolved',
+      data: { evseId: 1, tokenHash: 'tk_1', accepted: false, status: 'Invalid', via: 'Authorize', ...data },
+    });
+    for (const vehicle of [
+      {},
+      { vehicle: { idType: 'MacAddress', administration: 'Universal', prefix: '00-00-5E' } },
+      { vehicle: { idType: 'MacAddress', administration: 'Local', prefix: null } },
+    ])
+      expect(v.check('charger-events.v1', resolved(vehicle))).toMatchObject({ ok: true });
+    expect(
+      v.check('charger-events.v1', resolved({ vehicle: { idType: 'MacAddress', administration: 'Local' } }))
+        .ok,
+    ).toBe(false);
+    expect(v.check('charger-events.v1', resolved({ vehicle: '00:00:5E:00:53:01' })).ok).toBe(false);
+  });
+
   it('accepts attempt and session events', () => {
     const a: AttemptEventV1 = {
       id: 'CP-1:a:1',

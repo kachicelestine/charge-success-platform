@@ -5,6 +5,7 @@ import {
   InMemoryIngestionStore,
   ingestFrames,
   silentObserver,
+  simulatedPseudonym,
   toChargerEventV1,
 } from '@csp/ocpp-ingestion';
 import { type ChargerId, fnv1a64 } from '@csp/shared-kernel';
@@ -34,7 +35,7 @@ export const observe = async (records: readonly OcppFrameRecordV1[]): Promise<Ob
   const store = new InMemoryIngestionStore();
   const ingest = ingestFrames({
     uow: store,
-    tokens: { hash: (raw) => `h_${fnv1a64(raw)}` },
+    tokens: { hash: (raw) => `h_${fnv1a64(raw)}`, pseudonym: simulatedPseudonym },
     observer: silentObserver,
     policy: DEFAULT_INGESTION_POLICY,
   });
@@ -91,7 +92,7 @@ export const chargerEventMessages = async (records: readonly OcppFrameRecordV1[]
   await createFramesBatchHandler({
     ingest: ingestFrames({
       uow: store,
-      tokens: { hash: (raw) => `h_${fnv1a64(raw)}` },
+      tokens: { hash: (raw) => `h_${fnv1a64(raw)}`, pseudonym: simulatedPseudonym },
       observer: silentObserver,
       policy: DEFAULT_INGESTION_POLICY,
     }),

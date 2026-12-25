@@ -36,6 +36,7 @@ import {
   InMemoryIngestionStore,
   ingestFrames,
   silentObserver,
+  simulatedPseudonym,
   toChargerEventV1,
 } from '@csp/ocpp-ingestion';
 import {
@@ -85,7 +86,7 @@ export const createOfflinePipeline = (
   const ingest = createFramesBatchHandler({
     ingest: ingestFrames({
       uow: ingestion,
-      tokens: { hash: hashToken },
+      tokens: { hash: hashToken, pseudonym: simulatedPseudonym },
       observer: silentObserver,
       policy: DEFAULT_INGESTION_POLICY,
     }),

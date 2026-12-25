@@ -498,6 +498,26 @@
               "type": "string",
               "enum": ["Authorize", "StartTransaction", "TransactionEvent"],
               "x-extensible": true
+            },
+            "vehicle": {
+              "type": "object",
+              "properties": {
+                "idType": {
+                  "type": "string",
+                  "enum": ["MacAddress"],
+                  "x-extensible": true
+                },
+                "administration": {
+                  "type": "string",
+                  "enum": ["Universal", "Local", "Unknown"],
+                  "x-extensible": true
+                },
+                "prefix": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["idType", "administration", "prefix"],
+              "additionalProperties": true
             }
           },
           "required": ["evseId", "tokenHash", "accepted", "status", "via"],

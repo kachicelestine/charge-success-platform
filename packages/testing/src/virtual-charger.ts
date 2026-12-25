@@ -137,11 +137,14 @@ export class VirtualCharger {
     });
   }
 
-  /** Returns the authorization status, or 'NoResponse' when the CSMS never answered. */
-  async authorize(token: string): Promise<string> {
+  /**
+   * Returns the authorization status, or 'NoResponse' when the CSMS never answered. `idTokenType` is
+   * the 2.0.1 IdToken type (`MacAddress` for a car's own ID); 1.6 has none.
+   */
+  async authorize(token: string, idTokenType = 'ISO14443'): Promise<string> {
     const r = await this.call(
       'Authorize',
-      this.version === '1.6' ? { idTag: token } : { idToken: { idToken: token, type: 'ISO14443' } },
+      this.version === '1.6' ? { idTag: token } : { idToken: { idToken: token, type: idTokenType } },
     );
     if (r === null) return 'NoResponse';
     const info = (this.version === '1.6' ? r['idTagInfo'] : r['idTokenInfo']) as
@@ -154,6 +157,7 @@ export class VirtualCharger {
     evse: number,
     token: string,
     meterStartWh: number,
+    idTokenType = 'ISO14443',
   ): Promise<{ txId: string; status: string } | null> {
     if (this.version === '1.6') {
       const r = await this.call('StartTransaction', {
@@ -174,7 +178,7 @@ export class VirtualCharger {
       triggerReason: 'Authorized',
       seqNo: 0,
       transactionInfo: { transactionId: txId, chargingState: 'EVConnected' },
-      idToken: { idToken: token, type: 'ISO14443' },
+      idToken: { idToken: token, type: idTokenType },
       evse: { id: evse, connectorId: 1 },
       meterValue: [this.meterValue({ energyWh: meterStartWh }, 'Transaction.Begin')],
     });

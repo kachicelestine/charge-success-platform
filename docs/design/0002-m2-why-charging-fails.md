@@ -315,12 +315,13 @@ driver intent, so the README can report measured accuracy instead of a configure
 ### 4.5 Vehicle identification and privacy
 A **vehicle cohort** is the best available signature, with its provenance: the vendor prefix (OUI)
 of an Autocharge MAC address; else protocol and voltage class, where published; else
-**unidentified**. A MAC address identifies a car and so its owner: derived cohort data keeps only
-the 24-bit prefix and a keyed hash, with a retention limit, never the full address (ADR 0013). Raw
-evidence is different: an Autocharge MAC arrives in `idToken`, and `ingestion.frames` stores the
-frame as received, so the address stays there until a redaction or retention control removes it
-(tracked in the [threat model](../threat-model.md)). ADR 0013 decides that control. Cohorts in
-simulation are synthetic.
+**unidentified**. A MAC address identifies a car and so its owner, so the platform never keeps it.
+ADR 0013 decided where: ingestion pseudonymises a vehicle ID before a frame is stored or read,
+keeping the 24-bit prefix (only for a universally administered address) and a keyed digest.
+`charger-events.v1` carries the signature, never the address. Only the transit copies keep the
+address: the gateway's WAL until a frame is mirrored, and `ocpp.frames.v1` for its 30 days
+([vehicle-identification spec](../specs/vehicle-identification.md)). Raw frames keep no retention
+limit: they stay the evidence store. Cohorts in simulation use addresses no vendor owns.
 
 ## 5. Who pays? Payment assurance
 

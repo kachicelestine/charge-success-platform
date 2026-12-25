@@ -13,9 +13,10 @@ import type {
   PaymentsUnitOfWork,
   QuietStation,
 } from '../../../application/ports/payments-store.ts';
+import { exactMinor } from '../../../domain/money.ts';
 import type { PaymentPolicy } from '../../../domain/policy.ts';
 import {
-  clockOf,
+  auditClockOf,
   emptyStationPayments,
   type NumberedEvent,
   nextCheckAt,
@@ -43,7 +44,7 @@ const transaction = (sql: Sql, policy: PaymentPolicy): PaymentsTransaction => ({
     const params = [
       state.chargerId,
       JSON.stringify(body),
-      iso(clockOf(state)),
+      iso(auditClockOf(state)),
       iso(nextCheckAt(state, policy)),
     ];
     const r =
@@ -175,8 +176,8 @@ export class PostgresPaymentsStore implements PaymentsUnitOfWork, FindingsReadMo
       status: r.status,
       currency: r.currency,
       count: r.count,
-      refundMinor: Number(r.refund_minor),
-      releaseMinor: Number(r.release_minor),
+      refundMinor: exactMinor(r.refund_minor),
+      releaseMinor: exactMinor(r.release_minor),
     }));
   }
 

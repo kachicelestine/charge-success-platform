@@ -10,7 +10,20 @@ import type { PaymentsUnitOfWork } from '../../src/application/ports/payments-st
 import { summariseFindingCounts, summariseFindings } from '../../src/application/queries/payment-summary.ts';
 import type { PaymentInput } from '../../src/domain/station-payments.ts';
 import { emptyStationPayments } from '../../src/domain/station-payments.ts';
-import { attempt, capture, hold, MIN, P, refund, release, SEC, session, T0, tick } from '../support.ts';
+import {
+  attempt,
+  capture,
+  FLUSH,
+  hold,
+  MIN,
+  P,
+  refund,
+  release,
+  SEC,
+  session,
+  T0,
+  tick,
+} from '../support.ts';
 
 export type PaymentsStoreHarness = {
   readonly store: PaymentsUnitOfWork & FindingsReadModel;
@@ -144,5 +157,49 @@ export const paymentsStoreContract = (name: string, harness: () => PaymentsStore
       expect((await store.quietStations(P.quietForMs)).map((q) => q.chargerId)).not.toContain(id);
       expect(await store.stations()).toContain(id);
       expect((await flushAllPayments({ uow: store, policy: P })()).ok).toBe(true);
+    });
+
+    it('a station that stays quiet keeps moving: an unmatched hold is reached in three quiet periods', async () => {
+      const { store, age } = harness();
+      const id = nextId();
+      await assurePayments({ uow: store, policy: P })({
+        chargerId: id,
+        inputs: [hold(`${id}-p9`, 0, 5_000, null, 4)], // no attempt will come: due an hour on
+      });
+      for (const period of [0, 1, 2]) {
+        await age(id, P.quietForMs);
+        const quiet = (await store.quietStations(P.quietForMs)).find((q) => q.chargerId === id);
+        expect(quiet?.clock).toBe(T0 + period * P.quietForMs);
+        expect((await tickQuietStations({ uow: store, policy: P })()).ok).toBe(true);
+      }
+      expect((await store.findings({ ...RANGE, chargerId: id, limit: 10 })).map((f) => f.kind)).toEqual([
+        'StaleHold',
+      ]);
+      await age(id, P.quietForMs);
+      expect((await store.quietStations(P.quietForMs)).map((q) => q.chargerId)).not.toContain(id);
+    });
+
+    it('pages findings in code-point order, as Postgres COLLATE "C" does', async () => {
+      const { store } = harness();
+      const id = nextId();
+      await assurePayments({ uow: store, policy: P })({
+        chargerId: id,
+        inputs: [hold('\uE000', 0, 5_000, null, 3), hold('\u{10000}', 0, 5_000, null, 4), FLUSH],
+      });
+      const page = await store.findings({ ...RANGE, chargerId: id, limit: 1 });
+      expect(page.map((f) => f.paymentRef)).toEqual(['\u{10000}']);
+    });
+
+    it('two holds whose charger and reference run together alike keep their own findings', async () => {
+      const { store } = harness();
+      const id = nextId();
+      const other = `${id}:1` as ChargerId;
+      const run = assurePayments({ uow: store, policy: P });
+      await run({ chargerId: other, inputs: [hold('x', 0, 5_000, null, 3), FLUSH] });
+      await run({ chargerId: id, inputs: [hold('1:x', 0, 5_000, null, 3), FLUSH] });
+      const ids = async (chargerId: ChargerId) =>
+        (await store.findings({ ...RANGE, chargerId, limit: 10 })).map((f) => f.findingId);
+      expect(await ids(other)).toEqual([`${other}/x`]);
+      expect(await ids(id)).toEqual([`${id}/1:x`]);
     });
   });

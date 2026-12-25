@@ -1,12 +1,12 @@
 import type { PaymentFindingKindV1, PaymentFindingStatusV1 } from '@csp/event-contracts';
+import { byCode } from '../../domain/facts.ts';
+import { sumMinor } from '../../domain/money.ts';
 import type {
   FindingCount,
   FindingFilter,
   FindingsReadModel,
   FindingView,
 } from '../ports/findings-read-model.ts';
-
-const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export type PaymentSummary = {
   /** Findings that still apply (not withdrawn). */
@@ -18,7 +18,7 @@ export type PaymentSummary = {
     readonly open: number;
     readonly resolved: number;
   }[];
-  /** Money the open findings recommend moving now, per currency, in minor units. */
+  /** Money the open findings recommend moving now, per currency, in minor units. Exact, or a RangeError. */
   readonly atIssue: readonly {
     readonly currency: string;
     readonly refundMinor: number;
@@ -49,8 +49,8 @@ export const summariseFindingCounts = (counts: readonly FindingCount[]): Payment
       k.open += c.count;
       open += c.count;
       const m = money.get(c.currency) ?? { refundMinor: 0, releaseMinor: 0 };
-      m.refundMinor += c.refundMinor;
-      m.releaseMinor += c.releaseMinor;
+      m.refundMinor = sumMinor(m.refundMinor, c.refundMinor);
+      m.releaseMinor = sumMinor(m.releaseMinor, c.releaseMinor);
       money.set(c.currency, m);
     } else {
       k.resolved += c.count;

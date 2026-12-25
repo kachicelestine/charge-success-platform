@@ -11,8 +11,10 @@ import type {
   PaymentsUnitOfWork,
   QuietStation,
 } from '../../application/ports/payments-store.ts';
+import { byCode } from '../../domain/facts.ts';
+import { sumMinor } from '../../domain/money.ts';
 import type { PaymentPolicy } from '../../domain/policy.ts';
-import { clockOf, nextCheckAt, type StationPayments } from '../../domain/station-payments.ts';
+import { auditClockOf, nextCheckAt, type StationPayments } from '../../domain/station-payments.ts';
 import { findingSnapshot, type OutboundMessage, toIntegrationEvents } from './contract-mapper.ts';
 
 /** Compared as instants, so "…00Z" and "…00.000Z" bounds behave the same. */
@@ -20,8 +22,6 @@ const inRange = (t: string, f: { readonly from: string; readonly to: string }) =
   const ms = Date.parse(t);
   return ms >= Date.parse(f.from) && ms < Date.parse(f.to);
 };
-/** Code-unit order: the same as Postgres COLLATE "C". */
-const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * In-memory unit of work + read model, for the offline pipeline and tests. Nothing is visible until
@@ -94,7 +94,7 @@ export class InMemoryPaymentsStore implements PaymentsUnitOfWork, FindingsReadMo
     const now = this.now();
     const quiet: QuietStation[] = [];
     for (const [chargerId, s] of this.payments) {
-      const clock = clockOf(s);
+      const clock = auditClockOf(s);
       if (clock === null || nextCheckAt(s, this.policy) === null) continue;
       if (now - (this.touched.get(chargerId) ?? 0) >= quietForMs) quiet.push({ chargerId, clock });
     }
@@ -112,8 +112,8 @@ export class InMemoryPaymentsStore implements PaymentsUnitOfWork, FindingsReadMo
         status: v.status,
         currency: v.currency,
         count: (c?.count ?? 0) + 1,
-        refundMinor: (c?.refundMinor ?? 0) + v.recommendation.refundMinor,
-        releaseMinor: (c?.releaseMinor ?? 0) + v.recommendation.releaseMinor,
+        refundMinor: sumMinor(c?.refundMinor ?? 0, v.recommendation.refundMinor),
+        releaseMinor: sumMinor(c?.releaseMinor ?? 0, v.recommendation.releaseMinor),
       });
     }
     return [...by.values()].sort(

@@ -121,7 +121,40 @@ describe('inbound adapters', () => {
     ]);
     expect(r).toEqual({ emitted: 0, invalid: 3, chargers: 1 });
     expect(reasons[0]).toBe('NotJson');
-    expect(reasons[2]).toBe('CurrencyNotIso4217');
+    expect(reasons[2]).toBe('InvalidCurrencyCode');
     expect(store.payments.get('CP-1' as never)?.holds.map((h) => h.paymentRef)).toEqual(['pay-1']);
+  });
+
+  it('reports a charger ID outside the identity rules as invalid on every topic, never drops it quietly', async () => {
+    const store = new InMemoryPaymentsStore(P);
+    const reasons: string[] = [];
+    const deps = {
+      apply: assurePayments({ uow: store, policy: P }),
+      contracts,
+      onInvalid: (r: string) => reasons.push(r),
+    };
+    const bad = (v: { chargerId: string }) => msg({ ...v, chargerId: 'CP/1' });
+    expect(await createPaymentEventsHandler(deps)([bad(pay('e1', 'HoldPlaced', 0, 5_000))])).toEqual({
+      emitted: 0,
+      invalid: 1,
+      chargers: 0,
+    });
+    expect(
+      (await createPaymentAttemptsHandler(deps)([bad(attempt(1, 'AttemptStarted', false))])).invalid,
+    ).toBe(1);
+    expect((await createPaymentSessionsHandler(deps)([bad(session(1, false))])).invalid).toBe(1);
+    expect(reasons).toEqual(Array(3).fill('InvalidChargerId: "CP/1"'));
+    expect(store.payments.size).toBe(0);
+  });
+
+  it('reads an attempt whose trigger a later producer added: extensible values are let through', async () => {
+    const store = new InMemoryPaymentsStore(P);
+    const deps = { apply: assurePayments({ uow: store, policy: P }), contracts };
+    const started = attempt(1, 'AttemptStarted', false);
+    const r = await createPaymentAttemptsHandler(deps)([
+      msg({ ...started, attempt: { ...started.attempt, trigger: 'PlugAndChargeContract' } }),
+    ]);
+    expect(r).toEqual({ emitted: 0, invalid: 0, chargers: 1 });
+    expect(store.payments.get('CP-1' as never)?.attempts.map((a) => a.attemptId)).toEqual(['CP-1:at:1']);
   });
 });

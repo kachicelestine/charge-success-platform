@@ -12,7 +12,10 @@ export interface PaymentsTransaction {
   project(chargerId: ChargerId, events: readonly NumberedEvent[]): Promise<void>;
 }
 
-/** A station that may need a tick: its event-time clock and when it last changed, in real time. */
+/**
+ * A station that may need a tick, and its audit clock: the later of its event-time clock and its
+ * last tick. The next tick goes on from there, so a station that stays quiet keeps moving.
+ */
 export type QuietStation = { readonly chargerId: ChargerId; readonly clock: Instant };
 
 export interface PaymentsUnitOfWork {

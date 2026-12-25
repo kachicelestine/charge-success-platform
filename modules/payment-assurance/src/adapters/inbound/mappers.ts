@@ -10,14 +10,17 @@ export type Mapped =
 
 const invalid = (reason: string): Mapped => ({ kind: 'Invalid', reason });
 
-/** `payment-events.v1` → a payment fact. The anti-corruption step: money is checked to be whole minor units. */
+/**
+ * `payment-events.v1` → a payment fact. The anti-corruption step: an amount must be a whole number
+ * of minor units from 0 to `MAX_AMOUNT_MINOR`, and a currency three capital letters.
+ */
 export const toPaymentInput = (e: PaymentEventV1): Mapped => {
   const at = Instant.parse(e.occurredAt);
   if (!at.ok) return invalid('UnparseableTime');
   const amount = minorUnits(e.amountMinor);
   if (!amount.ok) return invalid('AmountNotMinorUnits');
   const currency = Currency(e.currency);
-  if (!currency.ok) return invalid('CurrencyNotIso4217');
+  if (!currency.ok) return invalid('InvalidCurrencyCode');
   if (e.paymentRef.length === 0 || e.id.length === 0) return invalid('EmptyReference');
   const placed = e.type === 'HoldPlaced';
   const fact: PaymentFact = {

@@ -9,7 +9,11 @@ export type OutboundMessage = {
   readonly value: PaymentFindingEventV1;
 };
 
-export const findingId = (chargerId: string, paymentRef: string): string => `${chargerId}:${paymentRef}`;
+/**
+ * One finding per hold: `${chargerId}/${paymentRef}`. A charger ID never holds a `/` (OCPP 2.0.1
+ * identity), so the first one splits the pair and no two holds share an ID.
+ */
+export const findingId = (chargerId: ChargerId, paymentRef: string): string => `${chargerId}/${paymentRef}`;
 
 export const findingSnapshot = (chargerId: ChargerId, f: Finding): PaymentFindingV1 => ({
   findingId: findingId(chargerId, f.paymentRef),

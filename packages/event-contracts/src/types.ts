@@ -327,7 +327,7 @@ export type PaymentFindingKindV1 =
   'DoubleHold' | 'ChargedForFailedAttempt' | 'CaptureExceedsHold' | 'StaleHold';
 export type PaymentFindingStatusV1 = 'Open' | 'Resolved' | 'Withdrawn';
 export type PaymentFindingV1 = {
-  /** `${chargerId}:${paymentRef}`: one finding per hold at most. */
+  /** `${chargerId}/${paymentRef}`: one finding per hold at most. A charger ID never holds a `/`. */
   findingId: string;
   chargerId: string;
   paymentRef: string;

@@ -52,8 +52,9 @@ export const flushAllPayments = (deps: Deps) => async () =>
 
 /**
  * Use case: tick stations that have been quiet for the policy's `quietForMs` with a hold still to
- * check, moving each one's clock that far past its last event (spec §8). Run on a timer by the
- * pipeline; offline runs flush instead.
+ * check, moving each one's audit clock that far on (spec §8): past its last event, then past its
+ * last tick, so a hold due an hour after the last event is reached in three quiet periods. Run on a
+ * timer by the pipeline; offline runs flush instead.
  */
 export const tickQuietStations = (deps: Deps) => async () =>
   each(

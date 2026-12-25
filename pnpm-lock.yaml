@@ -306,6 +306,9 @@ importers:
       '@csp/diagnostics':
         specifier: workspace:*
         version: link:../../modules/diagnostics
+      '@csp/payment-assurance':
+        specifier: workspace:*
+        version: link:../../modules/payment-assurance
       '@csp/platform':
         specifier: workspace:*
         version: link:../../packages/platform

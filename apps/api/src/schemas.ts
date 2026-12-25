@@ -454,3 +454,157 @@ export const neviResponse = {
     counted: { ...intsOf(COUNTED), description: 'Outage segments that stay counted, by why' },
   },
 } as const;
+
+const FINDING_KINDS = ['DoubleHold', 'ChargedForFailedAttempt', 'CaptureExceedsHold', 'StaleHold'] as const;
+const FINDING_STATUSES = ['Open', 'Resolved', 'Withdrawn'] as const;
+const findingKind = {
+  type: 'string',
+  enum: FINDING_KINDS,
+  description: 'The payment rule the hold broke (docs/specs/payment-assurance.md §7)',
+} as const;
+const minor = { type: 'integer', minimum: 0, description: 'Whole minor units of the currency' } as const;
+const currency = { type: 'string', pattern: '^[A-Z]{3}$', description: 'ISO 4217 code' } as const;
+
+export const paymentSummaryResponse = {
+  type: 'object',
+  required: ['simulated', 'from', 'to', 'findings', 'open', 'resolved', 'byKind', 'atIssue'],
+  properties: {
+    simulated: { type: 'boolean' },
+    from: day,
+    to: day,
+    findings: { type: 'integer', description: 'Findings on holds placed in the range that still apply' },
+    open: { type: 'integer', description: 'Findings whose money has not come back yet' },
+    resolved: { type: 'integer', description: 'Findings whose money came back after they were raised' },
+    byKind: {
+      type: 'array',
+      description: 'Every finding kind, in precedence order, with its open and resolved counts',
+      items: {
+        type: 'object',
+        required: ['kind', 'open', 'resolved'],
+        properties: { kind: findingKind, open: { type: 'integer' }, resolved: { type: 'integer' } },
+      },
+    },
+    atIssue: {
+      type: 'array',
+      description: 'Money the open findings recommend moving now, per currency',
+      items: {
+        type: 'object',
+        required: ['currency', 'refundMinor', 'releaseMinor'],
+        properties: { currency, refundMinor: minor, releaseMinor: minor },
+      },
+    },
+  },
+} as const;
+
+export const paymentFindingsQuery = {
+  type: 'object',
+  required: ['from', 'to'],
+  additionalProperties: false,
+  properties: {
+    from: { ...day, description: 'First UTC day the hold was placed, inclusive' },
+    to: { ...day, description: 'Last UTC day, exclusive' },
+    chargerId: { type: 'string', maxLength: 48 },
+    kind: findingKind,
+    status: { type: 'string', enum: FINDING_STATUSES },
+    limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
+  },
+} as const;
+
+const nullable = (t: string) => ({ type: [t, 'null'] }) as const;
+
+export const paymentFindingsResponse = {
+  type: 'object',
+  required: ['simulated', 'findings'],
+  properties: {
+    simulated: { type: 'boolean' },
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: [
+          'findingId',
+          'chargerId',
+          'paymentRef',
+          'kind',
+          'status',
+          'currency',
+          'hold',
+          'recommendation',
+          'attempt',
+          'placedAt',
+          'deadline',
+          'policyVersion',
+          'revision',
+          'evidence',
+        ],
+        properties: {
+          findingId: { type: 'string', description: 'chargerId/paymentRef: one finding per hold at most' },
+          chargerId: { type: 'string' },
+          paymentRef: { type: 'string', description: "The provider's opaque reference for the hold" },
+          kind: findingKind,
+          status: {
+            type: 'string',
+            enum: FINDING_STATUSES,
+            description: 'Open: money to move; Resolved: it came back; Withdrawn: a later fact cleared it',
+          },
+          currency,
+          hold: {
+            type: 'object',
+            required: ['authorisedMinor', 'capturedMinor', 'releasedMinor', 'refundedMinor', 'openMinor'],
+            properties: {
+              authorisedMinor: minor,
+              capturedMinor: minor,
+              releasedMinor: minor,
+              refundedMinor: minor,
+              openMinor: { ...minor, description: 'Still held on the card' },
+            },
+          },
+          recommendation: {
+            type: 'object',
+            required: ['refundMinor', 'releaseMinor'],
+            description: 'What the operator should do now; both zero once the money is back',
+            properties: { refundMinor: minor, releaseMinor: minor },
+          },
+          attempt: {
+            type: 'object',
+            required: [
+              'attemptId',
+              'matchedBy',
+              'status',
+              'failureReason',
+              'energyWh',
+              'evseId',
+              'decidedAt',
+            ],
+            description: 'The attempt the hold paid for, and how it was matched',
+            properties: {
+              attemptId: nullable('string'),
+              matchedBy: { type: 'string', enum: ['token', 'evse-time', 'none'] },
+              status: nullable('string'),
+              failureReason: nullable('string'),
+              energyWh: nullable('number'),
+              evseId: nullable('integer'),
+              decidedAt: { type: ['string', 'null'], format: 'date-time' },
+            },
+          },
+          placedAt: { type: 'string', format: 'date-time' },
+          deadline: {
+            type: 'string',
+            format: 'date-time',
+            description: 'When the hold should have been settled',
+          },
+          policyVersion: { type: 'string', description: 'The payment rules of this revision' },
+          revision: { type: 'integer', minimum: 1 },
+          evidence: {
+            type: 'object',
+            required: ['paymentEventIds', 'chargerEventSeqs'],
+            properties: {
+              paymentEventIds: { type: 'array', items: { type: 'string' } },
+              chargerEventSeqs: { type: 'array', items: { type: 'integer' } },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;

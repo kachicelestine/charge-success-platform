@@ -1,6 +1,7 @@
 import { DEFAULT_POLICIES } from '@csp/charging-sessions';
 import { type FailureView, summariseFailures } from '@csp/diagnostics';
-import { MIXED_FAULTS, playOffline, runOffline, SMOKE } from '@csp/scenarios';
+import type { FindingView } from '@csp/payment-assurance';
+import { MIXED_FAULTS, PAYMENT_FAULTS, playOffline, runOffline, SMOKE } from '@csp/scenarios';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApi } from '../src/app.ts';
@@ -23,6 +24,7 @@ beforeAll(async () => {
     health: pipeline.queries.health,
     diagnosis: pipeline.queries.diagnosis,
     nevi: pipeline.queries.nevi,
+    payments: pipeline.queries.payments,
     ready: async () => true,
     defaultRange: { from: '2026-03-02', to: '2026-03-04' },
     policies: { success: DEFAULT_POLICIES.success.version },
@@ -105,6 +107,8 @@ describe('query API', () => {
         '/v1/fleet/attribution',
         '/v1/failures',
         '/v1/compliance/nevi',
+        '/v1/payments/summary',
+        '/v1/payments/findings',
       ]),
     );
   });
@@ -172,6 +176,7 @@ describe('query API: NEVI uptime', () => {
       health: pipeline.queries.health,
       diagnosis: pipeline.queries.diagnosis,
       nevi: pipeline.queries.nevi,
+      payments: pipeline.queries.payments,
       ready: async () => true,
       defaultRange: { from: '2026-03-02', to: '2026-03-04' },
       policies: {},
@@ -203,5 +208,83 @@ describe('query API: NEVI uptime', () => {
   it('refuses an impossible range', async () => {
     const r = await nevi.inject({ method: 'GET', url: '/v1/compliance/nevi?from=2026-03-04&to=2026-03-02' });
     expect(r.statusCode).toBe(400);
+  });
+});
+
+describe('query API: who pays', () => {
+  // Enough chargers and days that every provider fault is injected, so every finding kind and both
+  // match methods go through the response schema.
+  const spec = { ...PAYMENT_FAULTS, chargers: 12, days: 3 };
+  const window = { from: '2026-03-02T00:00:00.000Z', to: '2026-03-05T00:00:00.000Z' };
+  const days = 'from=2026-03-02&to=2026-03-05';
+  let pays: FastifyInstance;
+  let findings: readonly FindingView[];
+  let summary: Awaited<
+    ReturnType<Awaited<ReturnType<typeof playOffline>>['pipeline']['queries']['payments']['summary']>
+  >;
+  beforeAll(async () => {
+    const { pipeline } = await playOffline(spec);
+    findings = await pipeline.queries.payments.findings({ ...window, limit: 10_000 });
+    summary = await pipeline.queries.payments.summary(window);
+    pays = await buildApi({
+      charging: pipeline.queries.charging,
+      health: pipeline.queries.health,
+      diagnosis: pipeline.queries.diagnosis,
+      nevi: pipeline.queries.nevi,
+      payments: pipeline.queries.payments,
+      ready: async () => true,
+      defaultRange: { from: '2026-03-02', to: '2026-03-05' },
+      policies: {},
+      corsOrigins: [],
+    });
+  }, 60_000);
+  afterAll(async () => pays?.close());
+  const ask = async (url: string) => {
+    const r = await pays.inject({ method: 'GET', url });
+    return { status: r.statusCode, body: r.json() };
+  };
+
+  it('summarises findings by kind and the money to move, as payment-assurance does', async () => {
+    const { status, body } = await ask(`/v1/payments/summary?${days}`);
+    expect(status).toBe(200);
+    expect(body).toEqual({ simulated: true, from: '2026-03-02', to: '2026-03-05', ...summary });
+    expect(body.byKind.map((k: { kind: string }) => k.kind)).toEqual([
+      'DoubleHold',
+      'ChargedForFailedAttempt',
+      'CaptureExceedsHold',
+      'StaleHold',
+    ]);
+    expect(body.atIssue).toHaveLength(1);
+    expect(body.atIssue[0].refundMinor + body.atIssue[0].releaseMinor).toBeGreaterThan(0);
+  });
+
+  it('lists every finding, newest hold first, every field kept, as the replay holds it', async () => {
+    const { status, body } = await ask(`/v1/payments/findings?${days}&limit=1000`);
+    expect(status).toBe(200);
+    expect(body.findings).toEqual(findings);
+    expect(new Set(findings.map((f) => f.kind)).size).toBe(4);
+    expect(new Set(findings.map((f) => f.attempt.matchedBy))).toEqual(new Set(['token', 'evse-time']));
+    const placed = body.findings.map((f: FindingView) => f.placedAt);
+    expect([...placed].sort().reverse()).toEqual(placed);
+  });
+
+  it('filters by charger, kind and status, and caps the page', async () => {
+    const one = findings[0] as FindingView;
+    const byCharger = await ask(`/v1/payments/findings?${days}&chargerId=${one.chargerId}&limit=1000`);
+    expect(byCharger.body.findings).toEqual(findings.filter((f) => f.chargerId === one.chargerId));
+    const byKind = await ask(`/v1/payments/findings?${days}&kind=${one.kind}&limit=1000`);
+    expect(byKind.body.findings).toEqual(findings.filter((f) => f.kind === one.kind));
+    const open = await ask(`/v1/payments/findings?${days}&status=Open&limit=1000`);
+    expect(open.body.findings).toEqual(findings.filter((f) => f.status === 'Open'));
+    expect((await ask(`/v1/payments/findings?${days}&limit=2`)).body.findings).toEqual(findings.slice(0, 2));
+  });
+
+  it('refuses an unknown kind or status, a page size out of bounds and an impossible range', async () => {
+    expect((await ask(`/v1/payments/findings?${days}&kind=Overcharge`)).status).toBe(400);
+    expect((await ask(`/v1/payments/findings?${days}&status=Closed`)).status).toBe(400);
+    expect((await ask(`/v1/payments/findings?${days}&limit=0`)).status).toBe(400);
+    expect((await ask(`/v1/payments/findings?${days}&limit=1001`)).status).toBe(400);
+    expect((await ask('/v1/payments/summary?from=2026-03-05&to=2026-03-02')).status).toBe(400);
+    expect((await ask('/v1/payments/findings?from=2026-02-31&to=2026-03-05')).status).toBe(400);
   });
 });

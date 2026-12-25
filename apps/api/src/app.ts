@@ -2,6 +2,7 @@ import type { HealthQueries } from '@csp/charger-health';
 import type { ChargingQueries } from '@csp/charging-sessions';
 import type { NeviQueries } from '@csp/compliance';
 import type { DiagnosisQueries, FailureView } from '@csp/diagnostics';
+import type { FindingFilter, PaymentQueries } from '@csp/payment-assurance';
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
@@ -13,6 +14,7 @@ export type ApiDeps = {
   readonly health: HealthQueries;
   readonly diagnosis: DiagnosisQueries;
   readonly nevi: NeviQueries;
+  readonly payments: PaymentQueries;
   readonly ready: () => Promise<boolean>;
   readonly defaultRange: { readonly from: string; readonly to: string };
   readonly policies: Readonly<Record<string, string>>;
@@ -44,7 +46,7 @@ const badRange = (r: Range): string | null => {
 };
 
 /**
- * The query API: a thin backend-for-frontend over three bounded contexts' public query use cases.
+ * The query API: a thin backend-for-frontend over the bounded contexts' public query use cases.
  * It joins their answers by day or charger for display and owns no metric formula: every number
  * comes from a context's domain function.
  */
@@ -57,12 +59,16 @@ export const buildApi = async (deps: ApiDeps): Promise<FastifyInstance> => {
       info: {
         title: 'Charge Success Platform API',
         version: '1.0.0',
-        description: `First-time charge success next to reported uptime, and who failed. ${NOTICE}`,
+        description: `First-time charge success next to reported uptime, who failed, and who pays. ${NOTICE}`,
       },
       tags: [
         { name: 'fleet' },
         { name: 'chargers' },
         { name: 'who failed', description: 'Each failed attempt attributed to one side, with evidence' },
+        {
+          name: 'who pays',
+          description: 'Card holds checked against the attempt they paid for: refunds and releases to make',
+        },
         { name: 'compliance', description: 'Region rule packs over the measured facts' },
         { name: 'ops' },
       ],
@@ -209,6 +215,55 @@ export const buildApi = async (deps: ApiDeps): Promise<FastifyInstance> => {
         ...(domain ? { domain } : {}),
       });
       return { simulated: true, failures };
+    },
+  );
+
+  app.get<{ Querystring: Range }>(
+    '/v1/payments/summary',
+    {
+      schema: {
+        tags: ['who pays'],
+        summary:
+          'Who pays: payment findings by kind and status, and the money to refund and release, for holds placed in the range',
+        querystring: s.rangeQuery,
+        response: { 200: s.paymentSummaryResponse, 400: s.problem },
+      },
+    },
+    async (req) => {
+      guard(req.query);
+      return { simulated: true, ...req.query, ...(await deps.payments.summary(instants(req.query))) };
+    },
+  );
+
+  app.get<{
+    Querystring: Range & {
+      chargerId?: string;
+      kind?: FindingFilter['kind'];
+      status?: FindingFilter['status'];
+      limit: number;
+    };
+  }>(
+    '/v1/payments/findings',
+    {
+      schema: {
+        tags: ['who pays'],
+        summary:
+          'Payment findings, newest hold first: the rule, the hold, the attempt it paid for, the money to move, the evidence',
+        querystring: s.paymentFindingsQuery,
+        response: { 200: s.paymentFindingsResponse, 400: s.problem },
+      },
+    },
+    async (req) => {
+      guard(req.query);
+      const { chargerId, kind, status, limit } = req.query;
+      const findings = await deps.payments.findings({
+        ...instants(req.query),
+        limit,
+        ...(chargerId ? { chargerId } : {}),
+        ...(kind ? { kind } : {}),
+        ...(status ? { status } : {}),
+      });
+      return { simulated: true, findings };
     },
   );
 

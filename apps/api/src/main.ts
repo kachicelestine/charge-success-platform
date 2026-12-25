@@ -3,6 +3,7 @@ import { healthQueries, PostgresHealthStore } from '@csp/charger-health';
 import { chargingQueries, DEFAULT_POLICIES, PostgresChargingStore } from '@csp/charging-sessions';
 import { neviQueries, US_NEVI_680_116_V1 } from '@csp/compliance';
 import { DEFAULT_ATTRIBUTION_POLICY, diagnosisQueries, PostgresDiagnosisStore } from '@csp/diagnostics';
+import { PAYMENT_POLICY_V1, PostgresPaymentsStore, paymentQueries } from '@csp/payment-assurance';
 import { createDatabase, createLogger, onShutdown, readConfig } from '@csp/platform';
 import { buildApi } from './app.ts';
 
@@ -28,6 +29,7 @@ const app = await buildApi({
   health,
   diagnosis,
   nevi: neviQueries({ ports: health, failures: diagnosis }),
+  payments: paymentQueries(new PostgresPaymentsStore(db, PAYMENT_POLICY_V1)),
   ready: async () => {
     try {
       await db.query('SELECT 1 FROM charging.attempts LIMIT 1');
@@ -42,6 +44,7 @@ const app = await buildApi({
     firstAttempt: DEFAULT_POLICIES.firstAttempt.version,
     attribution: DEFAULT_ATTRIBUTION_POLICY.version,
     nevi: US_NEVI_680_116_V1.version,
+    payments: PAYMENT_POLICY_V1.version,
   },
   corsOrigins: cfg.corsOrigins,
   logger: true,

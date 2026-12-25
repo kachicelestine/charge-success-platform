@@ -177,6 +177,9 @@ const get = async <T>(path: string): Promise<T> => {
 };
 const q = (r: Range) => `from=${encodeURIComponent(r.from)}&to=${encodeURIComponent(r.to)}`;
 
+/** How many open, and how many resolved, findings a charger's page lists. */
+export const STANDING_LIMIT = 200;
+
 export const api = {
   meta: () => get<Meta>('/v1/meta'),
   summary: (r: Range) => get<Summary>(`/v1/fleet/summary?${q(r)}`),
@@ -200,15 +203,57 @@ export const api = {
     ).failures,
   nevi: (r: Range) => get<Nevi>(`/v1/compliance/nevi?${q(r)}`),
   paymentSummary: (r: Range) => get<PaymentSummary>(`/v1/payments/summary?${q(r)}`),
-  paymentFindings: async (r: Range, o: { chargerId?: string; limit?: number } = {}) =>
+  paymentFindings: async (
+    r: Range,
+    o: { chargerId?: string; status?: PaymentFinding['status']; limit?: number } = {},
+  ) =>
     (
       await get<{ findings: PaymentFinding[] }>(
-        `/v1/payments/findings?${q(r)}&limit=${o.limit ?? 200}${o.chargerId ? `&chargerId=${encodeURIComponent(o.chargerId)}` : ''}`,
+        `/v1/payments/findings?${q(r)}&limit=${o.limit ?? 200}${o.chargerId ? `&chargerId=${encodeURIComponent(o.chargerId)}` : ''}${o.status ? `&status=${o.status}` : ''}`,
       )
     ).findings,
+  /**
+   * A charger's findings that still apply, asked for by status so withdrawn findings never use up
+   * the limit and hide an open one.
+   */
+  standingPaymentFindings: async (r: Range, chargerId: string, limit = STANDING_LIMIT) => {
+    const [open, resolved] = await Promise.all([
+      api.paymentFindings(r, { chargerId, status: 'Open', limit }),
+      api.paymentFindings(r, { chargerId, status: 'Resolved', limit }),
+    ]);
+    return mergeStanding(open, resolved, limit);
+  },
   ports: async (id: string) =>
     (await get<{ ports: Port[] }>(`/v1/chargers/${encodeURIComponent(id)}/ports`)).ports,
 };
+
+/** Findings that still apply, newest hold first, as the API orders them. */
+export type Standing = {
+  readonly findings: readonly PaymentFinding[];
+  /** Either list came back full: older findings in the range are not shown. */
+  readonly truncated: boolean;
+};
+
+const newestFirst = (a: PaymentFinding, b: PaymentFinding): number =>
+  a.placedAt === b.placedAt
+    ? a.findingId < b.findingId
+      ? 1
+      : a.findingId > b.findingId
+        ? -1
+        : 0
+    : a.placedAt < b.placedAt
+      ? 1
+      : -1;
+
+/** The open and resolved lists as one, newest hold first; truncated when either reached the limit. */
+export const mergeStanding = (
+  open: readonly PaymentFinding[],
+  resolved: readonly PaymentFinding[],
+  limit: number,
+): Standing => ({
+  findings: [...open, ...resolved].sort(newestFirst),
+  truncated: open.length >= limit || resolved.length >= limit,
+});
 
 /** A YYYY-MM-DD that names a real calendar day. Date.parse alone rolls 2026-02-31 over to March. */
 const isRealDay = (day: string): boolean => {

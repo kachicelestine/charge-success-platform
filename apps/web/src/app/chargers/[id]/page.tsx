@@ -6,6 +6,7 @@ import {
   optional,
   type PaymentFinding,
   rangeFrom,
+  STANDING_LIMIT,
   settleAll,
 } from '../../../lib/api.ts';
 import {
@@ -98,7 +99,7 @@ export default async function ChargerPage({ params, searchParams }: Props) {
       settleAll([
         api.attempts(id, r),
         optional(api.failureCases(r, { chargerId: id })),
-        optional(api.paymentFindings(r, { chargerId: id })),
+        optional(api.standingPaymentFindings(r, id)),
       ]),
     ),
     api.ports(id),
@@ -109,8 +110,9 @@ export default async function ChargerPage({ params, searchParams }: Props) {
     data: [attempts, failures, payments],
   } = shown;
   const answers = new Map((failures.ok ? failures.value : []).map((f) => [f.attemptId, f]));
-  // A withdrawn finding no longer applies: a later fact showed the hold was settled right.
-  const standing = payments.ok ? payments.value.filter((f) => f.status !== 'Withdrawn') : [];
+  // A withdrawn finding no longer applies (a later fact showed the hold was settled right), so the
+  // page asks only for open and resolved ones.
+  const standing = payments.ok ? payments.value.findings : [];
   const failed = attempts.filter((a) => a.status === 'Failed').length;
 
   return (
@@ -164,6 +166,12 @@ export default async function ChargerPage({ params, searchParams }: Props) {
               Card holds at this charger that broke a payment rule, newest first: what went wrong, the money
               to move, and the attempt the hold paid for. Open a reference for the hold's totals and evidence.
             </p>
+            {payments.value.truncated && (
+              <p className="muted" role="status">
+                Showing the newest {int(STANDING_LIMIT)} open and the newest {int(STANDING_LIMIT)} resolved
+                findings: older ones in this range are not listed. Ask for a shorter range to see them.
+              </p>
+            )}
             {standing.length === 0 ? (
               <p className="muted">No card hold at this charger broke a payment rule in this range.</p>
             ) : (

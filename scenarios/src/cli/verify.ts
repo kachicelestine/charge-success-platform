@@ -14,6 +14,8 @@ import type { AttemptView } from '@csp/charging-sessions';
 import { type FailureView, summariseFailures } from '@csp/diagnostics';
 import { createDatabase } from '@csp/platform';
 import {
+  answerKey,
+  attemptKey,
   checkCompleteness,
   createOfflinePipeline,
   type EvidenceRow,
@@ -119,24 +121,6 @@ for (const p of problems) console.log(`   ✗ ${p}`);
 const replay = createOfflinePipeline();
 await replay.push(toFrameRecords(rows));
 const expected = await reportOf(replay, spec, { frames: rows.length, intents: 0 });
-// Every field a consumer sees, evidence included: equal evidence means equal charger-event seqs.
-const project = (a: AttemptView) =>
-  JSON.stringify([
-    a.attemptId,
-    a.evseId,
-    a.connectorId,
-    a.startedAt,
-    a.trigger,
-    a.first,
-    a.status,
-    a.decidedAt,
-    a.failureReason,
-    a.energyWh,
-    a.chargingDurationMs,
-    a.sessionId,
-    a.policyVersion,
-    a.evidence,
-  ]);
 const mismatches: string[] = [];
 for (const id of ids) {
   const fromApi = await get<{ attempts: AttemptView[] }>(
@@ -148,8 +132,8 @@ for (const id of ids) {
     chargerId: id,
     limit: 500,
   });
-  const a = new Set(fromApi.attempts.map(project));
-  const b = new Set(fromReplay.map(project));
+  const a = new Set(fromApi.attempts.map(attemptKey));
+  const b = new Set(fromReplay.map(attemptKey));
   for (const x of b) if (!a.has(x)) mismatches.push(`${id}: replay has ${x}`);
   for (const x of a) if (!b.has(x)) mismatches.push(`${id}: live has ${x}`);
 }
@@ -181,23 +165,6 @@ const idSet = new Set(ids);
 const replayFailures = (
   await replay.queries.diagnosis.failures({ from: wideFrom, to: wideTo, limit: 10_000_000 })
 ).filter((f) => idSet.has(f.chargerId));
-const answerOf = (f: FailureView) =>
-  JSON.stringify([
-    f.attemptId,
-    f.chargerId,
-    f.evseId,
-    f.failureReason,
-    f.startedAt,
-    f.decidedAt,
-    f.domain,
-    f.unknownReason,
-    f.confidence,
-    f.mrecCode,
-    f.mrecUnmappedReason,
-    f.rule,
-    f.nextAction,
-    f.policyVersion,
-  ]);
 // Paired by attempt, so each difference reads as one line: what the replay answered, what live did.
 const brief = (f: FailureView | undefined) =>
   f === undefined ? 'no failure' : [f.domain, f.unknownReason ?? f.mrecCode ?? '-', f.rule].join(' · ');
@@ -223,7 +190,7 @@ const compareFailures = async () => {
   for (const id of new Set([...replayById.keys(), ...liveById.keys()])) {
     const r = replayById.get(id);
     const l = liveById.get(id);
-    if (r === undefined || l === undefined || answerOf(r) !== answerOf(l))
+    if (r === undefined || l === undefined || answerKey(r) !== answerKey(l))
       differ.push(`${id}: replay ${brief(r)} | live ${brief(l)}`);
   }
   differ.sort();

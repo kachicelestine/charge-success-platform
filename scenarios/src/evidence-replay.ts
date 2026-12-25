@@ -1,3 +1,5 @@
+import type { AttemptView } from '@csp/charging-sessions';
+import type { FailureView } from '@csp/diagnostics';
 import type { OcppFrameRecordV1 } from '@csp/event-contracts';
 
 /**
@@ -164,3 +166,48 @@ export const checkCompleteness = (rows: readonly EvidenceRow[], manifest: LiveMa
     problems.push(`evidence for chargers outside this run: ${[...strangers].join(', ')}`);
   return problems;
 };
+
+/**
+ * An attempt as a consumer sees it, evidence included, for comparing live with replay: equal
+ * evidence means equal charger-event seqs.
+ */
+export const attemptKey = (a: AttemptView): string =>
+  JSON.stringify([
+    a.attemptId,
+    a.evseId,
+    a.connectorId,
+    a.startedAt,
+    a.trigger,
+    a.first,
+    a.status,
+    a.decidedAt,
+    a.failureReason,
+    a.energyWh,
+    a.chargingDurationMs,
+    a.sessionId,
+    a.policyVersion,
+    a.evidence,
+  ]);
+
+/**
+ * The answer a failure gives, for comparing live with replay. Revision and evidence are left out:
+ * they can legitimately differ when a late fact lands on a different side of an attempt in the two
+ * runs (docs/specs/fault-attribution.md §4).
+ */
+export const answerKey = (f: FailureView): string =>
+  JSON.stringify([
+    f.attemptId,
+    f.chargerId,
+    f.evseId,
+    f.failureReason,
+    f.startedAt,
+    f.decidedAt,
+    f.domain,
+    f.unknownReason,
+    f.confidence,
+    f.mrecCode,
+    f.mrecUnmappedReason,
+    f.rule,
+    f.nextAction,
+    f.policyVersion,
+  ]);

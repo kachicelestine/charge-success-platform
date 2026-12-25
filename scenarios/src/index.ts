@@ -1,5 +1,7 @@
 export { BASELINE, MIXED_FAULTS, POWER_LIMITED, SCENARIOS, SMOKE } from './catalog.ts';
 export {
+  answerKey,
+  attemptKey,
   checkCompleteness,
   type EvidenceRow,
   type LiveManifest,

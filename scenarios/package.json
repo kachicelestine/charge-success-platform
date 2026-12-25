@@ -13,7 +13,8 @@
     "offline": "node src/cli/offline.ts",
     "live": "node src/cli/live.ts",
     "verify": "node src/cli/verify.ts",
-    "accuracy": "node src/cli/accuracy.ts"
+    "accuracy": "node src/cli/accuracy.ts",
+    "real-charger": "node src/cli/real-charger.ts"
   },
   "dependencies": {
     "@csp/charger-health": "workspace:*",

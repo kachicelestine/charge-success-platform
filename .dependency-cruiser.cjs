@@ -73,12 +73,17 @@ module.exports = {
     {
       name: 'no-peeking-at-ground-truth',
       comment:
-        'Fault labels are read only by the verifier: its CLI, its own files and the scenario tests ' +
-        '(design doc 0002 §4.4). Nothing that infers or attributes may import them, so the pipeline ' +
-        'is graded against labels it cannot see.',
+        'Fault labels are read only by the verifiers (the accuracy and real-charger CLIs), their own ' +
+        'files and the scenario tests (design doc 0002 §4.4, ADR 0024). Nothing that infers or ' +
+        'attributes may import them, so the pipeline is graded against labels it cannot see.',
       severity: 'error',
       from: {
-        pathNot: ['^scenarios/src/ground-truth/', '^scenarios/src/cli/accuracy\\.ts$', '^scenarios/test/'],
+        pathNot: [
+          '^scenarios/src/ground-truth/',
+          '^scenarios/src/cli/accuracy\\.ts$',
+          '^scenarios/src/cli/real-charger\\.ts$',
+          '^scenarios/test/',
+        ],
       },
       to: { path: '^scenarios/src/ground-truth/' },
     },

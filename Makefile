@@ -17,7 +17,7 @@ COMPOSE  := docker compose $(foreach p,$(PROFILES),--profile $(p))
 
 .DEFAULT_GOAL := help
 .PHONY: help bootstrap doctor install up down stop reset logs logs-once ps top demo demo-offline \
-        accuracy test test-int mutation typecheck lint fix arch contracts verify
+        accuracy real-charger real-charger-down test test-int mutation typecheck lint fix arch contracts verify
 
 help: ## List targets
 	@node scripts/make-help.mjs Makefile
@@ -73,6 +73,12 @@ accuracy: SCENARIO = mixed-faults
 accuracy: SEED =
 accuracy: ## Grade the pipeline's attempts against the simulator's hidden labels (default: mixed-faults)
 	node scenarios/src/cli/accuracy.ts $(SCENARIO) $(if $(SEED),--seed=$(SEED))
+
+real-charger: ## Opt-in, pulls about 4.3 GiB of images once: EVerest → gateway → CitrineOS, five graded scenarios (ADR 0024; CI runs it)
+	bash infra/real-charger/run.sh
+
+real-charger-down: ## Remove the real-charger stack and its volumes (its own Compose project: the main stack is untouched)
+	docker compose -p csp-real-charger -f infra/compose/compose.yaml -f infra/compose/real-charger.yaml down --volumes
 
 test: ## Unit, property and contract tests (in-memory)
 	pnpm test

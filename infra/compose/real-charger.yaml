@@ -1,0 +1,123 @@
+# A real charger stack behind the gateway (ADR 0024): EVerest's charger software, run as
+# software-in-the-loop with a simulated car, → the gateway, unchanged → CitrineOS, an open-source CSMS.
+# EVerest offers OCPP 2.1 and 2.0.1, and CitrineOS chooses 2.1 through the gateway. Opt-in, never part
+# of `docker compose up`: the EVerest image is about 4 GB.
+#
+#   bash infra/real-charger/run.sh     # start the stack, drive the scenarios, grade them
+#
+# Its own project name and no host ports, so it never touches the main `csp` stack. CI runs it as the
+# real-charger job. Images are pinned by digest; the CitrineOS and EVerest pairing is the one
+# CitrineOS v2.1.0's own EVerest harness uses. All credentials are development-only.
+
+services:
+  # The core services publish no host ports here: everything talks on the project network.
+  kafka: { ports: !reset [] }
+  postgres: { ports: !reset [] }
+  pipeline: { ports: !reset [] }
+  api: { ports: !reset [] }
+  gateway:
+    ports: !reset []
+    environment:
+      # CitrineOS's port 8081 takes unknown stations and commissions them on connect (testing only).
+      UPSTREAM_URL: ws://citrine:8081
+    depends_on: !override
+      citrine: { condition: service_healthy }
+
+  # ── CitrineOS v2.1.0 (2026-10-21), the server and the two services it needs ──
+  citrine:
+    image: ghcr.io/citrineos/citrineos-server:v2.1.0@sha256:45aedf1e5908ea9aeea29028790bfaeb51a6baf5d7c5fefb94d00e549a7aeece
+    environment:
+      APP_NAME: all
+      DB_STRATEGY: migrate
+      CITRINEOS_HOST: 0.0.0.0
+      CITRINEOS_DATABASE_HOST: citrine-db
+      CITRINEOS_MESSAGEBROKER_AMQP_URL: amqp://guest:guest@citrine-amqp:5672
+      CITRINEOS_TIMEOUTS_MAXCALLLENGTHSECONDS: '20'
+      CITRINEOS_FILEACCESS_LOCAL_DEFAULTFILEPATH: /usr/local/apps/citrineos/apps/ocpp-server/dist/assets
+      CITRINEOS_SWAGGER_LOGOPATH: /usr/local/apps/citrineos/apps/ocpp-server/dist/assets/logo.png
+      # Its certificate authorities stay off: the job uses RFID tokens, not Plug & Charge, and
+      # calls no outside PKI.
+    depends_on:
+      citrine-db: { condition: service_healthy }
+      citrine-amqp: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'node', '-e', "require('net').createConnection(8081,'127.0.0.1',function(){this.end();process.exit(0)}).on('error',()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+    deploy: { resources: { limits: { cpus: '1.0', memory: 2G } } }
+
+  citrine-amqp:
+    image: rabbitmq:3-management@sha256:e582c0bc7766f3342496d8485efb5a1df782b5ce3886ad017e2eaae442311f69
+    environment: { RABBITMQ_DEFAULT_USER: guest, RABBITMQ_DEFAULT_PASS: guest }
+    healthcheck:
+      test: rabbitmq-diagnostics -q check_port_connectivity
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    deploy: { resources: { limits: { cpus: '0.5', memory: 512M } } }
+
+  citrine-db:
+    image: postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+    environment: { POSTGRES_DB: citrine, POSTGRES_USER: citrine, POSTGRES_PASSWORD: citrine }
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -p 5432 -U citrine -d citrine']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    deploy: { resources: { limits: { cpus: '0.5', memory: 512M } } }
+
+  # ── EVerest 2025.6.1 (everest-demo images): the charger, its simulated hardware and car ──
+  everest-mqtt:
+    image: ghcr.io/everest/everest-demo/mqtt-server:2025.6.1-dt-esdp@sha256:622f28e48f6140c41001996d946a0f5ebcbc675134dd72632fd8d902762659c4
+    networks: [everest]
+    deploy: { resources: { limits: { cpus: '0.25', memory: 128M } } }
+
+  everest-manager:
+    image: ghcr.io/everest/everest-demo/manager:2025.6.1-dt-esdp@sha256:534555650316cba39f585b8166a90e5995550af2c3cb6c6bd852d48b9a223c23
+    entrypoint: ['/bin/sh', '/csp/everest-start.sh']
+    environment:
+      MQTT_SERVER_ADDRESS: everest-mqtt
+      OCPP_VERSION: '2.0.1'
+      # The charger's CSMS is the gateway; the gateway's upstream is CitrineOS.
+      EVEREST_TARGET_URL: ws://gateway:9000/ocpp/cp001
+    volumes: ['../real-charger/everest-start.sh:/csp/everest-start.sh:ro']
+    sysctls: { net.ipv6.conf.all.disable_ipv6: 0 }
+    networks: [default, everest]
+    depends_on:
+      everest-mqtt: { condition: service_started }
+      gateway: { condition: service_healthy }
+    deploy: { resources: { limits: { cpus: '2.0', memory: 4G } } }
+
+  # The driver and verifier (scenarios/src/cli/real-charger.ts): steers the simulated car and
+  # hardware over MQTT, grades the pipeline's answers, checks live equals replay, and writes the
+  # trace to .real-charger/ in the repo (run.sh creates it). Started with `run`, not `up`.
+  real-charger:
+    build: { context: ../.., dockerfile: infra/docker/node-app.Dockerfile, args: { APP: scenarios } }
+    image: csp/scenarios:dev
+    profiles: [driver]
+    init: true
+    command: ['node', '/repo/scenarios/src/cli/real-charger.ts']
+    working_dir: /tmp
+    environment:
+      API_URL: http://api:8080
+      DATABASE_URL: postgres://csp:csp-dev-only@postgres:5432/csp
+      MQTT_HOST: everest-mqtt
+      MQTT_PORT: 1883
+      CITRINE_DATABASE_URL: postgres://citrine:citrine@citrine-db:5432/citrine
+      CHARGER_ID: cp001
+      TRACE_OUT: /out/trace.json
+      TRACE_RECORDED_BY: ${TRACE_RECORDED_BY:-a local run}
+    volumes: ['../../.real-charger:/out']
+    networks: [default, everest]
+    depends_on:
+      api: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      citrine: { condition: service_healthy }
+      everest-manager: { condition: service_started }
+    deploy: { resources: { limits: { cpus: '0.5', memory: 512M } } }
+
+networks:
+  everest:
+    enable_ipv6: true

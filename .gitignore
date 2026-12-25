@@ -4,6 +4,7 @@ node_modules/
 dist/
 coverage/
 reports/
+.real-charger/
 .stryker-tmp/
 *.tsbuildinfo
 .env

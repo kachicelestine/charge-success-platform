@@ -4,7 +4,7 @@
 |---|---|
 | Author | Kachi Celestine |
 | Status | **Accepted, in progress.** Supersedes the M2 row of [design doc 0001](0001-charge-success-platform.md) §10. |
-| Last updated | 2026-12-22 |
+| Last updated | 2026-12-25 |
 | Builds on | [FTCSR spec](../specs/metric-ftcsr.md) · [NEVI uptime spec](../specs/nevi-uptime.md) · [threat model](../threat-model.md) · ADRs 0006, 0008, 0009 |
 
 ## 1. Why this milestone
@@ -354,6 +354,30 @@ terminals mean more holds, and more chances to take money for a charge that neve
 - **Scenarios:** payment timeout, double tap, a capture bug on zero-energy sessions, holds never
   released.
 
+*Slice 7 (2026-12-25), [spec](../specs/payment-assurance.md), ADR 0015:*
+- **`StationPayments`, not `PaymentCase`.** A hold can arrive before its attempt, after it, or
+  match no attempt at all, and a second hold must find the first. So holds, attempts and sessions
+  are entities in one per-station aggregate, as failure cases are (ADR 0020). A case per attempt
+  had nowhere to keep a hold that matches none.
+- **`sessions.v1` is needed, not optional.** An attempt is decided `Succeeded` about two minutes
+  into charging, so its decision is no settle deadline. Only the session's end says when the driver
+  stopped, and only its final energy says whether anything was delivered.
+- **The port is a published language,** `payment-events.v1`, not an in-process feed: each source
+  gets its own adapter in front of the topic, so the consumer doesn't change when a source is added.
+- **Where the invariants above changed.**
+  - "Every hold ends within a window" became a check, `StaleHold`: money still held at the settle
+    deadline, which is the session's end plus 15 minutes. A long session is not stale.
+  - "A capture never exceeds its hold" and "no capture on a failed attempt" are findings, not
+    invariants: the module audits a provider it doesn't control, so the facts say what happened
+    and the findings say what was wrong with it.
+  - Conservation needs a fourth term, *overrun*, for captures and releases beyond the hold:
+    authorised + overrun = captured + released + open.
+- **One finding per hold, with a status:** `Open`, `Resolved` once the money came back, or
+  `Withdrawn` once a late fact means no rule applies.
+- **Built in the first pull request:** the domain, the Postgres and in-memory stores (one contract
+  suite), the two contracts and the inbound adapters. Next: the pipeline wiring, the simulated
+  provider with labelled payment faults, the grader in `verify`, and the API and dashboard view.
+
 ## 6. Region rule packs
 
 Reliability is defined differently in each jurisdiction. `compliance` (new context) holds each
@@ -436,6 +460,9 @@ then 7, then 8. The stretch in §4.3 fits only if slices 3–5 finish early.
 2. Which vehicle details do real OCPP 2.0.1 chargers publish in practice? Check the OCA
    specification and EVerest's device model before relying on anything beyond Autocharge.
 3. Which OCPP messages carry payment-terminal outcomes, and does the payment port need them, or
-   are provider webhooks and CDRs enough?
+   are provider webhooks and CDRs enough? *Answered (ADR 0015):* OCPP 1.6 and 2.0.1 carry no
+   payment messages; OCPP 2.1 adds `NotifySettlement`. Webhooks and CDRs are enough for v1, and
+   every source maps to the same `payment-events.v1` facts through its own adapter, so the port
+   doesn't depend on which a station has.
 4. Should a session at a fraction of the promised power ever count as a failed attempt? A v2
    success policy, decided with the delivered-power data in hand.

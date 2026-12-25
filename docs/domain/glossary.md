@@ -77,3 +77,16 @@ in code. Terms that mean different things in different places are named apart.
 | Data-quality issue | open-data-ingestion | A way a feed breaks its own rules: a non-OCPI status or envelope; a missing, unreadable or future timestamp; a status change without a new timestamp; a duplicate EVSE; an unreadable record |
 | Freshness | open-data-ingestion | How old a feed's own EVSE timestamps were when it was read |
 | Relay / publish checkpoint | open-data-ingestion | The relay publishes the poll log's facts as `status-observations.v1` afterwards, at least once and in order; the checkpoint records the newest `seq` published and the topic (by id) it went to (ADR 0016) |
+| Payment fact | payment-assurance (consumed) | One thing a payment provider did to a hold (`payment-events.v1`): `HoldPlaced`, `HoldIncreased`, `Captured`, `HoldReleased` or `Refunded`, in minor units of an ISO 4217 currency. Never card data |
+| Hold | payment-assurance | Every payment fact with one payment reference: the money set aside for one charge, and what happened to it |
+| Payment reference | payment-assurance | The provider's opaque identifier for a hold (`paymentRef`). Not a card number, not a session |
+| Authorised · captured · released · refunded · open | payment-assurance | Money the card agreed to (placed plus increases); taken; given back before it was taken; given back after; still held (authorised less captured and released, never below zero). Minor units, never floats |
+| Excess · overrun | payment-assurance | Captured beyond authorised; captured and released together beyond authorised. Overrun keeps the books whole: authorised + overrun = captured + released + open |
+| Anchor | payment-assurance | When a hold began: its `HoldPlaced`, or its earliest fact if that never came |
+| Hold match | payment-assurance | The attempt a hold paid for: by token hash within 10 minutes of the attempt's start, else by an attempt active on the same EVSE at the anchor, else none |
+| Settle deadline | payment-assurance | When a hold must be settled: the driver stopped charging (session end, or the attempt's decision when there is no session) plus 15 minutes; an unmatched hold's anchor plus 60 minutes. Not due while the attempt is open or the session runs |
+| Payment finding | payment-assurance (published) | One hold's verdict (`payment-findings.v1`): `DoubleHold`, `ChargedForFailedAttempt`, `CaptureExceedsHold` or `StaleHold`, with a recommendation and evidence. At most one per hold. Not a *failure*, which is diagnostics' word |
+| Recommendation | payment-assurance | The refund and the release, in minor units, that would put the driver right. Advice only: payment-assurance never moves money (ADR 0015) |
+| Finding status | payment-assurance | `Open` while the recommendation is not zero; `Resolved` once the money came back; `Withdrawn` once no rule applies. A finding is never deleted |
+| Tick | payment-assurance | The pipeline's clock moving a quiet station forward, so its holds fall due without new events. It decides what is due, never what is pruned |
+| Station payments | payment-assurance | The `StationPayments` aggregate: one station's holds, attempts, sessions and findings (ADR 0015) |

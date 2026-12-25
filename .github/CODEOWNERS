@@ -6,6 +6,7 @@
 /modules/charging-sessions/    @kachicelestine
 /modules/charger-health/       @kachicelestine
 /modules/diagnostics/          @kachicelestine
+/modules/payment-assurance/    @kachicelestine
 
 # Supporting contexts
 /modules/ocpp-ingestion/       @kachicelestine

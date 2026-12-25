@@ -52,11 +52,16 @@ jobs:
       - run: pnpm test:int
 
   mutation:
-    # M2 exit criterion 5: a mutation score of at least 80% on the diagnostics domain. Stryker fails
-    # below it (modules/diagnostics/stryker.config.mjs). The HTML report shows every surviving mutant.
-    name: mutation (Stryker, diagnostics domain)
+    # M2 exit criterion 5: a mutation score of at least 80% on the diagnostics domain, and the same bar
+    # for the payment-assurance domain. Stryker fails below it (each module's stryker.config.mjs).
+    # The HTML report shows every surviving mutant.
+    name: mutation (Stryker, ${{ matrix.module }} domain)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [diagnostics, payment-assurance]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -65,13 +70,13 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @csp/diagnostics mutation
+      - run: pnpm --filter @csp/${{ matrix.module }} mutation
       - name: Mutation report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-report-diagnostics
-          path: modules/diagnostics/reports/mutation/
+          name: mutation-report-${{ matrix.module }}
+          path: modules/${{ matrix.module }}/reports/mutation/
           if-no-files-found: ignore
           retention-days: 14
 

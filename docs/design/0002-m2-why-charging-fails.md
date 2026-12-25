@@ -375,8 +375,14 @@ terminals mean more holds, and more chances to take money for a charge that neve
 - **One finding per hold, with a status:** `Open`, `Resolved` once the money came back, or
   `Withdrawn` once a late fact means no rule applies.
 - **Built in the first pull request:** the domain, the Postgres and in-memory stores (one contract
-  suite), the two contracts and the inbound adapters. Next: the pipeline wiring, the simulated
-  provider with labelled payment faults, the grader in `verify`, and the API and dashboard view.
+  suite), the two contracts and the inbound adapters.
+- **Built in the second (7b):** the pipeline wiring, with a tick for quiet stations; a simulated
+  card-payment provider with the scenarios planned above, five labelled faults in all; and the
+  grader. Grading found a bug the unit tests had missed: pruning a double tap's settled first hold
+  a week on turned its `DoubleHold` into a `StaleHold`. Pruning now never changes an answer. On
+  `payment-faults` all 228 injected faults are found with the right kind, money and attempt, and
+  none of the 1,794 holds settled right is flagged. Next: simulated payment facts in the live stack
+  (and the live-equals-replay check in `verify`), the API and the dashboard view.
 
 ## 6. Region rule packs
 

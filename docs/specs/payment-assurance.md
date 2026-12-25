@@ -231,13 +231,16 @@ proves a `DoubleHold`). An attempt stays while a kept hold matches it, while it 
 hold dated after the horizon could still match it (by token, it started within the match window; by
 EVSE, its driver was still charging). A session stays while a kept attempt uses it, or ended within
 the retention. A pruned hold's reference is remembered for 30 days: a fact for it after that counts
-as late, rather than starting a new hold that lacks its money.
+as late, rather than starting a new hold that lacks its money. Late facts, and facts a full hold
+refuses, are counted on the aggregate (`lateFacts`, `refusedFacts`). The pipeline meters them as
+`payment_facts_uncounted_total` by reason and logs every batch that has any, and the verifier
+fails a run with any late fact.
 
 ## 9. Sources of payment facts
 
 | Source | Status | What it gives |
 |---|---|---|
-| Simulated provider (`scenarios/`) | **first**: built in the pull request after the module | Holds, increases, captures, releases and refunds for simulated drivers, with labelled faults the pipeline can't see |
+| Simulated provider (`scenarios/src/payments.ts`) | **built** (slice 7b) | Holds, increases, captures and releases for simulated drivers who pay by card, delivered up to 3 minutes late and some twice, with five labelled faults the pipeline can't see: a double tap, a capture for nothing, an over-capture, a hold never released, a payment timeout. Graded in `scenarios/src/ground-truth/payments.ts` ([ground-truth spec](ground-truth.md) §6) |
 | Provider webhooks | later | The same facts from a real provider. The receiver is the anti-corruption layer: it verifies each webhook's signature, maps it to `payment-events.v1`, hashes the token and drops card data |
 | OCPP 2.1 `NotifySettlement` | later | The final settlement from a payment terminal at the charger, through the gateway. It gives a capture or a cancellation, not the hold, so it corroborates the provider's facts rather than replacing them |
 | OCPI 2.2.1 CDRs | later | The roaming record of a session's cost (`total_cost`, `auth_method`, `authorization_reference`). A CDR can't be deleted; it is corrected by a credit CDR with negative amounts ([OCPI 2.2.1 CDR module](https://github.com/ocpi/ocpi/blob/release-2.2.1-bugfixes/mod_cdrs.asciidoc)). Useful for contract (roaming) payments, which have no hold |

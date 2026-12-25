@@ -16,9 +16,12 @@ It **audits and never bills**: it moves no money, calls no payment provider and 
 Rules: [payment-assurance spec](../../docs/specs/payment-assurance.md) · decision: ADR 0015 (audit,
 never bill; one published language; a per-station aggregate).
 
-**Status.** The domain, both stores, the use cases and the inbound adapters are built and tested.
-The pipeline wiring (the consumer group, migrations, outbox relay and tick timer) and the simulated
-payment provider come next (design doc 0002 §5.2); until then nothing runs this module in the stack.
+**Status.** Built and tested: the domain, both stores, the use cases and the inbound adapters. It
+runs in the pipeline (consumer group `csp-payment-assurance` on its three topics, co-partitioned;
+its migrations; an outbox relay; a tick for quiet stations every minute) and offline, where a
+simulated card-payment provider is its first source and the verifier grades every finding (design
+doc 0002 §5.2). Next: publishing simulated payment facts in the live stack, the API and the
+dashboard view.
 
 ## Ubiquitous language
 
@@ -67,7 +70,7 @@ payment provider come next (design doc 0002 §5.2); until then nothing runs this
 | `PaymentsUnitOfWork` / `PaymentsTransaction` | outbound | `PostgresPaymentsStore` (the pipeline); `InMemoryPaymentsStore` (the offline pipeline, tests). One contract suite runs against both |
 | `FindingsReadModel` | outbound (query) | the same store: each hold's latest finding, and their counts by kind, status and currency with the money at issue (counted in the store) |
 | `assurePayments`, `tickQuietStations`, `flushAllPayments` | command | `createPaymentEventsHandler`, `createPaymentAttemptsHandler`, `createPaymentSessionsHandler`: Kafka batches in the pipeline, the same handlers offline. The tick runs on a timer in the pipeline; the flush is offline only |
-| `paymentQueries` | query | the API and the verifier (planned in the next pull request) |
+| `paymentQueries` | query | the verifier (`make accuracy SCENARIO=payment-faults`); the API next |
 
 ## Storage (schema `payments`)
 

@@ -1,11 +1,14 @@
 # Verification spec: ground truth for "who failed"
 
-- Status: **v1, in force** · 2026-12-23
+- Status: **v1, in force** · 2026-12-25
 - Code: [`behaviors.ts`](../../packages/testing/src/behaviors.ts) (what each fault puts on the wire),
   [`fleet.ts`](../../scenarios/src/fleet.ts) (the run manifest),
   [`labels.ts`](../../scenarios/src/ground-truth/labels.ts) (who really failed),
   [`verify.ts`](../../scenarios/src/ground-truth/verify.ts) (grading),
   [`nevi.ts`](../../scenarios/src/ground-truth/nevi.ts) (grading NEVI exclusions),
+  [`payments.ts`](../../scenarios/src/payments.ts) (the simulated card-payment provider, with its
+  knobs in [`payments-spec.ts`](../../scenarios/src/payments-spec.ts)) and
+  [`ground-truth/payments.ts`](../../scenarios/src/ground-truth/payments.ts) (grading payment findings),
   [`accuracy.ts`](../../scenarios/src/cli/accuracy.ts) (`make accuracy`)
 - Owner: the scenario verifier. It is test infrastructure, not a bounded context.
 - Design: [design doc 0002](../design/0002-m2-why-charging-fails.md) §4.4
@@ -113,6 +116,8 @@ supply itself, and the 1.6 twins offer the same power ([fault-attribution spec](
 | `evseId` | The EVSE the driver used |
 | `behavior` | Which behaviour was played |
 | `from`, `to` | When it began and ended, in simulation time (ISO 8601, UTC) |
+| `token` | The token the driver presented, raw, or null: what a simulated payment provider holds money against |
+| `energyWh` | How far the charger's meter advanced during the behaviour: what a provider prices |
 
 **The join.** An attempt belongs to an entry when:
 - it is on the same charger;
@@ -156,7 +161,8 @@ including the offline pipeline. Checked by planting three forbidden imports (in 
 in the offline pipeline and in the API app): `pnpm arch` failed on all three.
 
 Two more guards:
-- `playOffline` returns the manifest to its caller and never pushes it into the pipeline.
+- `playOffline` returns the manifest, and the payment provider's ledger, to its caller and never
+  pushes either into the pipeline. The webhooks carry neither the fault nor the raw token.
 - The tokens that steer the reference CSMS (`BLOCKED-…`, `NORESP-…`) reach other contexts only
   hashed by ingestion.
 
@@ -202,6 +208,30 @@ names (Power for a utility interruption, Vehicle for a vehicle fault); the CLI f
 one. It also reports how many outages a Power or Vehicle fault began, and how many of those were
 excluded: on `mixed-faults` 519 of 519 and none wrong, on `power-limited` 105 of 105, on
 `baseline` none to exclude. The full table is in the [nevi-uptime spec](nevi-uptime.md) §6.
+
+**Who pays.** `payment-faults` (seed 11, 40 chargers over 14 days, the baseline's driver mix)
+adds a simulated card-payment provider ([payment-assurance spec](payment-assurance.md) §9). 60% of
+drivers with a token pay by card at the charger: the provider holds £50 when they tap, sometimes
+raises it mid-charge, and after they leave captures 79p per kWh delivered and releases the rest.
+Webhooks arrive up to 3 minutes late, and 10% are delivered twice. On some payments it gets one
+thing wrong, recorded in its **ledger**, which only the verifier reads:
+
+| Provider fault | Where it can happen | What it does | Expected finding and money |
+|---|---|---|---|
+| `doubleTap` | A charge that started | A second hold seconds after the first, never settled | `DoubleHold` on the second hold: release it |
+| `chargedForNothing` | A failed attempt that delivered nothing (not a timeout) | Captures a fifth of the hold, releases the rest | `ChargedForFailedAttempt`: refund the capture |
+| `overCapture` | A charge that delivered energy | Captures more than it authorised | `CaptureExceedsHold`: refund the excess |
+| `neverReleased` | Any approved payment but a timeout | Captures the price, never releases the rest | `StaleHold`: release what is held |
+| `paymentTimeout` | `authTimeout` | The card was approved but the charger never heard; nothing is settled | `StaleHold`: release the hold |
+
+A finding is right only with the right kind, the right money and `Open`, matched to an attempt on
+the hold's EVSE; a hold the provider settled right must have none. The CLI fails otherwise, or if
+any fact arrived too late to count. Measured: 2,022 card holds, 6,327 webhooks; 228 faults injected
+(`doubleTap` 60, `chargedForNothing` 36, `overCapture` 40, `neverReleased` 54,
+`paymentTimeout` 38), all found; 0 of 1,794 holds settled right flagged; £773.00 to refund and
+£7,417.08 to release, which the summary query serves to the penny. The attempts match too: 3,719 of
+3,719. `scenarios/test/payments.test.ts` grades a 3-day run in CI, and replays it with every webhook
+after every attempt and the other way round: the final answers are the same.
 
 **What the match measures.** M1's attempt inference, graded per intent at fleet scale: reported
 outages, two EVSEs per charger, both protocol versions and reboots mid-session. It's a

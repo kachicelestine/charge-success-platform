@@ -70,5 +70,20 @@ Pruning runs in 1-hour steps, so a busy station doesn't rescan its holds on ever
 ## Throughput and size
 
 One save per station per batch on any of its three topics. A station sees a few holds an hour at
-most (one per charge), so the aggregate holds tens of holds, not thousands. Sizes are measured on the
-simulated payment provider in the pull request that wires it into the pipeline, and recorded here.
+most (one per charge), so the aggregate holds tens of holds, not thousands.
+
+Measured offline on `payment-faults` (simulated, seed 11: 40 chargers over 14 days, 2,022 card
+holds, 6,327 webhooks), at the end of the run:
+
+| Per station | Median | Largest |
+|---|---|---|
+| Aggregate as JSON | 38.6 kB | 52.1 kB |
+| Holds kept | 28 | 43 |
+| Attempts kept | 50 | 66 |
+| Sessions kept | 40 | 49 |
+| Findings kept | 5 | 12 |
+| Retired references | 21 | 29 |
+| Saves over the run | 277 | 372 |
+
+Retention keeps it flat: two weeks in, a station holds about a week of its charges, so the
+aggregate stays around 50 kB however long it runs.

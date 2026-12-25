@@ -33,6 +33,18 @@ Stryker, dependency-cruiser and Turborepo all come from the `pnpm-workspace.yaml
 | `node:26-bookworm-slim` | digest in `infra/docker/node-app.Dockerfile` | Base for the five app images (glibc, needed for the Kafka client's native addon) |
 | `grafana/otel-lgtm:0.43.0` | tag only, `obs` profile | Local traces, metrics and logs. Development use only, per Grafana. |
 
+The real-charger run (ADR 0024) adds five more, all pinned by digest in
+`infra/compose/real-charger.yaml` and pulled only by `make real-charger`. Sizes are compressed, for
+linux/amd64, read from the registries on 2026-12-25:
+
+| Image | Size | Use |
+|---|---|---|
+| `ghcr.io/everest/everest-demo/manager:2025.6.1-dt-esdp` | 3,963 MiB | EVerest, the charger software, as software-in-the-loop |
+| `ghcr.io/everest/everest-demo/mqtt-server:2025.6.1-dt-esdp` | 4 MiB | EVerest's MQTT broker, which the driver also uses to inject faults |
+| `ghcr.io/citrineos/citrineos-server:v2.1.0` | 103 MiB | CitrineOS, the CSMS behind the gateway |
+| `rabbitmq:3-management` | 109 MiB | CitrineOS's message broker |
+| `postgis/postgis:16-3.5` | 207 MiB | CitrineOS's database |
+
 ### The Kafka client's native binary
 
 `@confluentinc/kafka-javascript` wraps librdkafka through a native addon. Its npm tarball doesn't
@@ -96,6 +108,7 @@ it detected. Measured resource use is in [capacity.md](capacity.md).
 | `make verify` | Lint, architecture rules, contract compatibility, typecheck, unit and property tests (what CI runs first) |
 | `make test-int` | Integration tests against real Postgres (Testcontainers) |
 | `make mutation` | Mutation testing of the diagnostics domain (Stryker); fails below a score of 80%. Slow on two cores, so CI runs it on every PR; the report is in `modules/diagnostics/reports/mutation/` |
+| `make real-charger` | Opt-in. Charger software and a CSMS written by others around our gateway and pipeline: EVerest → gateway → CitrineOS, five scenarios graded against fixed answers, every frame printed (ADR 0024). Pulls about 4.3 GiB of images the first time. The scenarios play in real time, about 10 minutes, and CI's runner takes 14 minutes in all; CI runs it on every PR. It runs as its own Compose project (`csp-real-charger`) with no host ports, so it can't touch the main stack, but on two cores stop the main stack first (`make stop`). Remove it with `make real-charger-down` |
 | `make top` | `docker stats` for this project's containers |
 | `docker volume create csp-open-data && docker compose --profile open-data up -d open-data-collector` | Start collecting real UK and EU open data (ADR 0014, ADR 0017). While the core stack runs, it also publishes the facts to Kafka as `status-observations.v1`, catching up from its log whenever Kafka returns (ADR 0016). Metrics at http://localhost:10040/metrics; logs with `docker compose logs -f open-data-collector`. Stop: `docker compose stop open-data-collector`. The data lives in the external volume `csp-open-data`, which no compose or make command removes |
 | `make reset` | **Destructive:** removes containers **and** volumes (Postgres, Kafka, the gateway WAL). Not `csp-open-data`: the collector notices the new topic and publishes its whole log to it again |

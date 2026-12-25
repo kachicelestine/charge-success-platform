@@ -26,3 +26,4 @@ Numbers 0013 and 0015 are reserved for M2 decisions not yet taken (design doc 00
 | [0021](0021-per-session-power-summaries-on-signals-v1.md) | Power signals: one summary per session, from charger-health, on `signals.v1` | Accepted |
 | [0022](0022-diagnostics-waits-for-supply-verdicts.md) | Diagnostics waits for a session's supply verdict, and a late verdict reclassifies | Accepted |
 | [0023](0023-nevi-exclusions-from-outage-segments.md) | NEVI exclusions: outage segments from charger-health, joined to failure cases at query time | Accepted |
+| [0024](0024-a-real-charger-stack-in-ci.md) | A real charger stack in CI: EVerest behind the gateway, CitrineOS as the CSMS | Accepted |

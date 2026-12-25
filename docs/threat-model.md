@@ -85,3 +85,12 @@ Reviewed again on 2026-12-23 for the EU access point (ADR 0017). The shape is th
 HTTPS to two catalogue URLs per feed. The one addition is a header the access point asks clients
 to name themselves in; it carries the same generic name as the User-Agent, and the catalogue
 refuses a standard or credential header there.
+
+Reviewed on 2026-12-25 for the real-charger run (ADR 0024). It adds no interface to the main stack:
+it runs as its own Compose project, `csp-real-charger`, with no host ports at all, and only in CI or
+by `make real-charger`. Inside it, CitrineOS's port 8081 commissions any station that connects
+(security profile 0), which its maintainers mark as for testing only, and the gateway relays to it
+over `ws://`. That is the same open spoofing and tampering as the table's first rows, on a network
+nothing outside the job can reach. The run seeds one public demo token (`DEADBEEF`) into CitrineOS,
+and its third-party images are pinned by digest. Nothing from this stack belongs in a deployment:
+the five steps above still apply.

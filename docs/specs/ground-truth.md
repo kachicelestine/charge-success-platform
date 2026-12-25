@@ -149,8 +149,9 @@ against these rows by `attemptId`.
 ## 5. The no-peeking rule
 
 `.dependency-cruiser.cjs`, rule `no-peeking-at-ground-truth`: nothing may import
-`scenarios/src/ground-truth/` except the verifier's own files, `scenarios/src/cli/accuracy.ts` and
-`scenarios/test/`. That covers every module, app and package, and the rest of `scenarios`,
+`scenarios/src/ground-truth/` except the verifier's own files, `scenarios/src/cli/accuracy.ts`,
+`scenarios/src/cli/real-charger.ts` (the real charger stack's driver, which grades its own runs: ADR
+0024) and `scenarios/test/`. That covers every module, app and package, and the rest of `scenarios`,
 including the offline pipeline. Checked by planting three forbidden imports (in a module's domain,
 in the offline pipeline and in the API app): `pnpm arch` failed on all three.
 

@@ -93,6 +93,11 @@ Against INL's published MREC table, when it can be read:
 2. CX006: the supply's voltage or the charger's output.
 3. CX009: whether a backend timeout is included.
 4. The names of every code above, and whether INL assigns a responsible party per code.
+5. Eight codes EVerest's simulated hardware can raise and its OCPP 2.0.1 module reports, which v1
+   doesn't recognise: CX004, CX017, CX018, CX019 and CX023 to CX026 (by EVerest's names: over-current,
+   contactor fault, two cable over-temperatures, proximity fault, connector voltage high, broken
+   latch, cut cable). Until INL's table confirms them, each is answered as above: the code, an empty
+   domain, Unknown. Found while building the real charger stack (ADR 0024).
 
 A change is a new policy version (the next after `attribution/v2`), a new revision of this spec, and an update to
 the labels where they cite a code.
@@ -107,5 +112,8 @@ the labels where they cite a code.
 - EVerest error definitions (open-source charger stack), MREC entries:
   https://www.mintlify.com/EVerest/everest-core/api-reference/errors (seen through search excerpts,
   2026-12-23)
+- EVerest everest-core 2025.6.0, `modules/simulation/YetiSimulator` (the errors it raises) and
+  `modules/OCPP201/error_handling.hpp` (the MREC codes it reports in `techCode`), read through the
+  GitHub API, 2026-12-25
 - OCPP 1.6 `ChargePointErrorCode`: the OCA 1.6 JSON schema for `StatusNotification`, as checked in
   the [ground-truth spec](ground-truth.md) §7

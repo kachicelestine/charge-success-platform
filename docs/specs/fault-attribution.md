@@ -251,6 +251,13 @@ extensible.
   the rule most likely to be wrong on real chargers. Reading `SetChargingProfile` and site limits is
   future work; until then the rule stays `direct` only because the charger said it held energy
   back.
+- **A `SuspendedEV` may not be the car's doing either.** EVerest, the charger software in the
+  real-charger job (ADR 0024), reports the car as `SuspendedEV` when its own EVSE faults, next to
+  `Faulted`. Its fault codes come first in the rule order, so its answers are right; but a charger
+  that faults without sending a code would have the fault put on the car (rule 11d). Replaying the
+  job's recorded trace without its `NotifyEvent` frames gives exactly that, for both of its faults.
+  Whether a `Faulted` connector should outrank `SuspendedEV` is a question for the next policy
+  version.
 - **The CX001 domain is unverified.** The [MREC mapping spec](mrec-mapping.md) records the codes
   still to check against INL's published table.
 
@@ -268,7 +275,9 @@ simulator checks consistency, not real-world accuracy. The guards
   offered. That is the supply being judged, not an incidental amount. The OCPP 1.6 twins (`noEnergy`
   and `powerModuleFailure`) offer the same power, so they stay twins, and the test that proves their
   frames identical still passes.
-- The outside check is a real charger stack: EVerest behind the gateway (slice 6).
+- The outside check is a real charger stack: EVerest behind the gateway and CitrineOS in front, in CI
+  on every PR (ADR 0024). Its five scenarios get the answers fixed before measuring, and one recorded
+  run is replayed by the unit tests.
 
 ## 9. Measured (simulated data, offline)
 

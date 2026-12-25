@@ -239,9 +239,10 @@ evidence decides when it is not; otherwise the answer is Unknown.**
   intervals in `Down` or `Offline`, in the same transaction as its uptime accruals. Compliance joins
   them to diagnostics' failure cases when a report is asked for, by place and time, and stores
   nothing (ADR 0023). A segment is excluded only when every case about it is `direct` and in one
-  excludable domain and the port went straight back to `Up`; every other segment stays counted with
-  a reason. The API serves the report (`/v1/compliance/nevi`), the dashboard shows uptime with and
-  without exclusions, and `verify` checks the live report against the replay's.
+  excludable domain and the segment is the whole outage, from `Up` straight back to `Up`; every
+  other segment stays counted with a reason. The API serves the report (`/v1/compliance/nevi`),
+  the dashboard shows uptime with and without exclusions, and `verify` checks the live report
+  against the replay's.
   - **Measured** on `mixed-faults`: 519 exclusions, 889 of 10,849.5 outage minutes, uptime 99.3262% →
     99.3814%. Graded against the faults the simulator played, no exclusion is wrong, and every outage
     a power or vehicle fault began during a failed attempt is excluded (also 105 of 105 on
@@ -285,6 +286,31 @@ driver intent, so the README can report measured accuracy instead of a configure
   `mixed-faults` (3,598). 5.2% of mixed-faults' 1,475 failed attempts can only be answered Unknown.
 - **Deferred.** On-site battery depletion moves to slice 4, with the power signals that could detect
   it: one derated session looks like a car that draws slowly. Payment timeouts belong to slice 7.
+
+*Slice 6 (2026-12-25), [ADR 0024](../adr/0024-a-real-charger-stack-in-ci.md):*
+- **The chain.** EVerest's demo images (the charger software as software-in-the-loop, with simulated
+  hardware and car) behind the unchanged gateway, CitrineOS v2.1.0 in front, over the OCPP 2.1 the
+  two negotiate. CI runs it on every PR; `make real-charger` runs it on a laptop. The job's driver
+  plays five scenarios through EVerest's own MQTT interfaces and holds their labels; the pipeline
+  sees only OCPP.
+- **Measured** (three CI runs, 2026-12-25): all five got the answers fixed before measuring, every
+  time. A clean three-minute charge and an over-temperature derate succeeded (503 and 470 Wh in the
+  run whose trace is committed). A token CitrineOS doesn't know was refused: the service.
+  EVerest's under-voltage reported CX006 and faulted the EVSE: the power. Its pilot fault reported
+  CX014: Unknown, with the code. The stored evidence, replayed in memory, gives the same attempts and
+  answers, and that run is a golden trace the unit tests replay.
+- **What it found.** Two faults of our own: the pipeline read its new topics' partition counts
+  before the broker's metadata showed them, so it could exit on boot (`ensureTopics` now waits for
+  them), and the run script restarted the gateway under the charger. Two mistakes in the first
+  plan: CitrineOS rejects a malformed ISO 14443 token as a protocol error (which the pipeline rightly
+  answered `service.authorization-unanswered`), and EVerest's high temperature derates rather than
+  faulting. The charger and CSMS negotiated OCPP 2.1, not 2.0.1. And one question for the next
+  policy: EVerest reports the car as `SuspendedEV` when its own EVSE faults, so without its fault
+  codes the rules would blame the car ([fault-attribution spec](../specs/fault-attribution.md) §7).
+- **Where it differs from the plan above.** No vehicle-side fault: EVerest raises none that is the
+  car's alone. No charger-side failure: the one charger code both EVerest and our table know
+  derates, and eight codes EVerest reports aren't mapped yet ([MREC spec](../specs/mrec-mapping.md)
+  §4). Those two domains stay measured on our simulator.
 
 ### 4.5 Vehicle identification and privacy
 A **vehicle cohort** is the best available signature, with its provenance: the vendor prefix (OUI)

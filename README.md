@@ -88,7 +88,10 @@ charging link and a charger whose modem drops it send the same messages, so the 
 there is Unknown. In the mixed-faults scenario, all 1,475 failed attempts get the right answer: 100%
 precision in every domain, 5.2% Unknown (exactly those look-alikes), and no power failure blamed on
 the charger (`make accuracy`). The simulator and the rules share an author, so this shows the rules
-are consistent with the evidence, not that they're right about real chargers.
+are consistent with the evidence, not that they're right about real chargers. A second check uses
+charger software and a CSMS written by others, EVerest behind the gateway and CitrineOS in front:
+five scenarios injected through EVerest get the answers fixed before measuring, in CI on every PR
+([ADR 0024](docs/adr/0024-a-real-charger-stack-in-ci.md)).
 
 A site can run out of power without any fault code. For every charging session, the platform also
 says whether the site could give it power: from the power the charger *offered* (never what the car
@@ -161,7 +164,8 @@ dashboard open on all 14 days; without it, it shows the quickstart's 2-day range
 To develop: `make bootstrap` installs the pinned Node 26 and pnpm, `make verify` runs the quality
 gate, and `make demo SCENARIO=baseline SEED=42` reloads the stack from empty with that scenario.
 No Docker? `make demo-offline SCENARIO=baseline` runs the same bounded contexts in memory, and
-`make accuracy` grades them against the simulator's hidden fault labels.
+`make accuracy` grades them against the simulator's hidden fault labels. `make real-charger` runs
+the real charger stack locally (opt-in: it pulls about 4.3 GiB of images once).
 Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 
 ## How it works
@@ -203,29 +207,36 @@ Windows notes, ports and every tool: [docs/dev-setup.md](docs/dev-setup.md).
 | Each failure gets the right answer | `make accuracy`: every failed attempt answered as the hidden labels require (1,475 of 1,475 mixed-faults, 978 of 978 baseline; 542 of 543 power-limited, the miss explained in the [spec](docs/specs/fault-attribution.md) §9); property tests for one answer per failure whatever the order of the three input topics; Stryker mutation score 93.76% on the diagnostics domain, run by CI on every PR, which fails below 80% |
 | Power signals point at the drained sites | `make accuracy SCENARIO=power-limited`: 74 of 74 turned-away drivers judged `Exhausted`, and all 74 blamed on the power. The command fails on any `Depleting` or `Exhausted` verdict at a charger without a battery, and on any wrong answer inferred across sessions; a ground-truth test on a shorter run of the same scenario fails if any turned-away driver is judged otherwise or answered anything but Power |
 | NEVI exclusions only with evidence | `make accuracy`: every excluded outage began during a fault of the side its category names, and every outage a power or vehicle fault began during a failed attempt is excluded (519 of 519 mixed-faults, 105 of 105 power-limited); property tests: excluded time never exceeds outage time, exclusions never overlap, every outage is excluded or counted with a reason |
+| Works with charger software and a CSMS we didn't write | The real-charger CI job ([ADR 0024](docs/adr/0024-a-real-charger-stack-in-ci.md)): EVerest's charger software behind the unchanged gateway, CitrineOS in front, over the OCPP 2.1 they negotiate. Five scenarios played through EVerest's own interfaces get the answers fixed before measuring: a clean charge and an over-temperature derate succeed, a refused token is the service's, an under-voltage (CX006) is the power's, a pilot fault (CX014) is Unknown. The stored evidence replayed in memory gives the same answers, and a recorded run is a golden trace the unit tests replay |
 | Boundaries hold | `pnpm arch`: 14 dependency-cruiser rules (one keeps the fault labels away from the pipeline), module README checks, context-map check |
 | Contracts don't break | `pnpm contracts:check`: seven topics, FULL_TRANSITIVE compatibility |
 
-`make verify` runs lint, architecture rules, contract checks, typecheck and 710 unit and property
+`make verify` runs lint, architecture rules, contract checks, typecheck and 731 unit and property
 tests. `make test-int` runs the integration tests against real Postgres (Testcontainers).
 `make mutation` runs Stryker on the diagnostics domain; it is slow on a laptop, so CI runs it.
 
 **Bugs the verification caught,** each fixed with a regression test:
 - events dated before a charger's clock was known expired every pending call;
 - replies to untracked calls were reported as anomalies;
-- a 13 ms backwards step of the gateway's wall clock made the evidence replay invent a gap.
+- a 13 ms backwards step of the gateway's wall clock made the evidence replay invent a gap;
+- the pipeline read its new topics' partition counts before the broker's metadata showed them, and
+  exited on boot (found by the real charger stack).
 
 ## Known limitations
 
 - **The numbers above are simulated.** Real UK open status data is being collected; reports from
   it come later in M2.
-- **Tested against this repo's own simulator and stub CSMS.** A run with an open-source charger
-  stack behind the gateway and an open-source CSMS in front is part of M2.
+- **One real charger stack, five scenarios.** CI runs open-source charger software (EVerest) and an
+  open-source CSMS (CitrineOS) around the gateway, but EVerest's simulated hardware raises no fault
+  that is the car's alone, its one charger fault our table knows derates rather than stops, and it
+  reports eight MREC codes our table doesn't map yet ([ADR 0024](docs/adr/0024-a-real-charger-stack-in-ci.md)).
+  The Vehicle and Charger domains are still measured on our simulator.
 - **No TLS at the gateway yet.** It accepts `ws://` and passes charger credentials through to the
   CSMS. That's fine for a local, simulated stack, not for real chargers. See the
   [threat model](docs/threat-model.md); OCPP security profiles are M4.
-- **Attribution is graded on simulated faults only.** The simulator emits the stop reasons and
-  codes the rules read, so the score checks consistency, not real-world accuracy. The rule most
+- **Attribution is graded on simulated faults.** Our simulator emits the stop reasons and codes the
+  rules read, so its score checks consistency, not real-world accuracy. The real charger stack's
+  faults come from EVerest's own reporting, but its hardware is simulated too. The rule most
   likely to be wrong on real chargers blames the charger when it holds energy back, which a site
   power cap would also cause. A drained site battery is now caught first, from the supply verdicts,
   but a cap set by a CSMS is still blamed on the charger. Three MREC codes are still unverified
@@ -258,7 +269,7 @@ tests. `make test-int` runs the integration tests against real Postgres (Testcon
 |---|---|
 | [Design doc](docs/design/0001-charge-success-platform.md) · [M2 plan](docs/design/0002-m2-why-charging-fails.md) | Problem, goals, design, alternatives, risks, rollout · M2: did it fail, who failed, who pays |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, modules, deployables, enforced rules, where each rule lives |
-| [ADRs](docs/adr/README.md) | 22 decisions, from the in-path gateway to waiting for supply verdicts |
+| [ADRs](docs/adr/README.md) | 22 decisions, from the in-path gateway to a real charger stack in CI |
 | [FTCSR spec](docs/specs/metric-ftcsr.md) · [NEVI uptime spec](docs/specs/nevi-uptime.md) | Versioned metric definitions, worked examples, known biases |
 | [Status time](docs/specs/status-time.md) · [UK reliability](docs/specs/uk-reliability.md) · [EU AFIR data](docs/specs/eu-afir-data.md) · [Open-data quality](docs/specs/open-data-quality.md) | Real open data: what the feeds published, the rule packs that read it, and whose doing the gaps were |
 | [Ground truth](docs/specs/ground-truth.md) | Who really failed in each simulated fault, the faults only Unknown answers rightly, and how attribution is graded without grading our own exam |

@@ -1,13 +1,25 @@
 import Link from 'next/link';
-import { api, type Failure, loadShown, optional, rangeFrom, settleAll } from '../../../lib/api.ts';
+import {
+  api,
+  type Failure,
+  loadShown,
+  optional,
+  type PaymentFinding,
+  rangeFrom,
+  settleAll,
+} from '../../../lib/api.ts';
 import {
   actionLabel,
   addDays,
   answerLabel,
   dayLabel,
   int,
+  matchedLabel,
+  money,
+  paymentKindLabel,
   portLabel,
   reasonLabel,
+  recommendationLabel,
 } from '../../../lib/format.ts';
 
 export const dynamic = 'force-dynamic';
@@ -51,6 +63,31 @@ function WhoFailed({ failure, available }: { failure: Failure | undefined; avail
   );
 }
 
+/** One payment finding's hold, match and evidence, behind a disclosure like who failed's. */
+function PaymentDetail({ f }: { f: PaymentFinding }) {
+  const m = (minor: number) => money(minor, f.currency);
+  return (
+    <details className="answer">
+      <summary>
+        <code>{f.paymentRef}</code>
+      </summary>
+      <p className="muted">
+        held {m(f.hold.authorisedMinor)}, captured {m(f.hold.capturedMinor)}, released{' '}
+        {m(f.hold.releasedMinor)}, refunded {m(f.hold.refundedMinor)}, still held {m(f.hold.openMinor)}
+        <br />
+        attempt {f.attempt.attemptId ? <code>{f.attempt.attemptId}</code> : 'none'}
+        {f.attempt.status ? `, ${f.attempt.status}` : ''}
+        {f.attempt.energyWh !== null ? `, ${(f.attempt.energyWh / 1000).toFixed(1)} kWh` : ''}
+        <br />
+        due by {time(f.deadline)} · {f.policyVersion}, revision {f.revision}
+        <br />
+        payment events <code>{f.evidence.paymentEventIds.length}</code>, charger events{' '}
+        <code>{f.evidence.chargerEventSeqs.join(', ') || '—'}</code>
+      </p>
+    </details>
+  );
+}
+
 export default async function ChargerPage({ params, searchParams }: Props) {
   const { id: raw } = await params;
   const id = decodeURIComponent(raw);
@@ -58,16 +95,22 @@ export default async function ChargerPage({ params, searchParams }: Props) {
   const asked = rangeFrom(await searchParams, meta.defaultRange);
   const [shown, ports] = await Promise.all([
     loadShown(asked, meta.defaultRange, (r) =>
-      settleAll([api.attempts(id, r), optional(api.failureCases(r, { chargerId: id }))]),
+      settleAll([
+        api.attempts(id, r),
+        optional(api.failureCases(r, { chargerId: id })),
+        optional(api.paymentFindings(r, { chargerId: id })),
+      ]),
     ),
     api.ports(id),
   ]);
   const {
     range,
     notice,
-    data: [attempts, failures],
+    data: [attempts, failures, payments],
   } = shown;
   const answers = new Map((failures.ok ? failures.value : []).map((f) => [f.attemptId, f]));
+  // A withdrawn finding no longer applies: a later fact showed the hold was settled right.
+  const standing = payments.ok ? payments.value.filter((f) => f.status !== 'Withdrawn') : [];
   const failed = attempts.filter((a) => a.status === 'Failed').length;
 
   return (
@@ -111,6 +154,56 @@ export default async function ChargerPage({ params, searchParams }: Props) {
             ))}
           </tbody>
         </table>
+      </section>
+
+      <section className="card" style={{ marginBottom: 12 }}>
+        <h2>Payments</h2>
+        {payments.ok ? (
+          <>
+            <p className="desc">
+              Card holds at this charger that broke a payment rule, newest first: what went wrong, the money
+              to move, and the attempt the hold paid for. Open a reference for the hold's totals and evidence.
+            </p>
+            {standing.length === 0 ? (
+              <p className="muted">No card hold at this charger broke a payment rule in this range.</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Held</th>
+                    <th>Port</th>
+                    <th>Finding</th>
+                    <th>Status</th>
+                    <th>To do</th>
+                    <th>Attempt matched</th>
+                    <th>Payment reference</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {standing.map((f) => (
+                    <tr key={f.findingId}>
+                      <td>{time(f.placedAt)}</td>
+                      <td>{f.attempt.evseId === null ? '—' : portLabel(f.attempt.evseId)}</td>
+                      <td>{paymentKindLabel(f.kind)}</td>
+                      <td>
+                        <span className={`status ${f.status === 'Open' ? 'bad' : 'ok'}`}>{f.status}</span>
+                      </td>
+                      <td>{recommendationLabel(f.recommendation, f.currency)}</td>
+                      <td>{matchedLabel(f.attempt.matchedBy)}</td>
+                      <td>
+                        <PaymentDetail f={f} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        ) : (
+          <p className="error" role="status">
+            Who pays is unavailable ({payments.reason}). The attempts below don't depend on it.
+          </p>
+        )}
       </section>
 
       <section className="card">

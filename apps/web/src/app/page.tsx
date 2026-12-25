@@ -10,6 +10,8 @@ import {
   gapPts,
   int,
   minutesLabel,
+  moneyList,
+  paymentKindRows,
   pct,
   pctOf100,
   reasonLabel,
@@ -54,9 +56,10 @@ export default async function Dashboard({ searchParams }: Props) {
       optional(api.attribution(r)),
       // The NEVI report can refuse a range the others accept (too many failed attempts to read).
       optional(api.nevi(r), { onRefused: 'unavailable' }),
+      optional(api.paymentSummary(r)),
     ]),
   );
-  const [summary, daily, chargers, failures, who, nevi] = data;
+  const [summary, daily, chargers, failures, who, nevi, pays] = data;
   const gap = gapPts(summary.uptimePct, summary.ftcsr);
   const firstAttempts = summary.counts.firstSucceeded + summary.counts.firstFailed;
   const ranked = [...chargers].sort(
@@ -197,6 +200,58 @@ export default async function Dashboard({ searchParams }: Props) {
         </section>
       )}
 
+      {pays.ok ? (
+        <section className="grid2">
+          <div className="card">
+            <h2>Who pays</h2>
+            <p className="desc">
+              Every card hold, checked against the attempt it paid for once it should have been settled. The
+              audit recommends refunds and releases; it moves no money. {int(pays.value.findings)} holds broke
+              a payment rule, {int(pays.value.open)} still need money moved.
+            </p>
+            <div className="pair">
+              <div className="tile">
+                <div className="label">To refund</div>
+                <div className="value">
+                  {moneyList(pays.value.atIssue.map((m) => ({ currency: m.currency, minor: m.refundMinor })))}
+                </div>
+                <div className="note">Captured for nothing, or above the hold</div>
+              </div>
+              <div className="tile">
+                <div className="label">To release</div>
+                <div className="value">
+                  {moneyList(
+                    pays.value.atIssue.map((m) => ({ currency: m.currency, minor: m.releaseMinor })),
+                  )}
+                </div>
+                <div className="note">Still held on drivers' cards</div>
+              </div>
+            </div>
+          </div>
+          <div className="card">
+            <h2>Which payment rule broke</h2>
+            <p className="desc">
+              Open findings by rule. Open a charger to see each hold, the attempt it paid for and the money to
+              move.
+            </p>
+            <BarList
+              caption="Open payment findings by rule"
+              unit="open findings"
+              labelHeading="Rule"
+              rows={paymentKindRows(pays.value)}
+              empty="No card hold in this range needs money moved."
+            />
+          </div>
+        </section>
+      ) : (
+        <section className="card" style={{ marginBottom: 12 }}>
+          <h2>Who pays</h2>
+          <p className="error" role="status">
+            Who pays is unavailable ({pays.reason}). The figures above don't depend on it.
+          </p>
+        </section>
+      )}
+
       {nevi.ok ? (
         <section className="grid2">
           <div className="card">
@@ -297,8 +352,9 @@ export default async function Dashboard({ searchParams }: Props) {
       </section>
       <p className="muted" style={{ fontSize: 12, marginTop: 16 }}>
         Policies: success {meta.policies['success']}, first attempt {meta.policies['firstAttempt']},
-        attribution {meta.policies['attribution'] ?? '—'}, NEVI {meta.policies['nevi'] ?? '—'}. Definitions:
-        docs/specs/metric-ftcsr.md, docs/specs/nevi-uptime.md and docs/specs/fault-attribution.md.
+        attribution {meta.policies['attribution'] ?? '—'}, NEVI {meta.policies['nevi'] ?? '—'}, payments{' '}
+        {meta.policies['payments'] ?? '—'}. Definitions: docs/specs/metric-ftcsr.md,
+        docs/specs/nevi-uptime.md, docs/specs/fault-attribution.md and docs/specs/payment-assurance.md.
       </p>
     </main>
   );

@@ -108,6 +108,46 @@ export type Nevi = Range & {
   }[];
   counted: Record<CountedReason, number>;
 };
+export type PaymentKind = 'DoubleHold' | 'ChargedForFailedAttempt' | 'CaptureExceedsHold' | 'StaleHold';
+/** Who pays over a range: payment findings by kind, and the money to move (docs/specs/payment-assurance.md). */
+export type PaymentSummary = Range & {
+  findings: number;
+  open: number;
+  resolved: number;
+  byKind: { kind: PaymentKind; open: number; resolved: number }[];
+  atIssue: { currency: string; refundMinor: number; releaseMinor: number }[];
+};
+/** One card hold that broke a payment rule: its latest revision. Amounts in minor units. */
+export type PaymentFinding = {
+  findingId: string;
+  chargerId: string;
+  paymentRef: string;
+  kind: PaymentKind;
+  status: 'Open' | 'Resolved' | 'Withdrawn';
+  currency: string;
+  hold: {
+    authorisedMinor: number;
+    capturedMinor: number;
+    releasedMinor: number;
+    refundedMinor: number;
+    openMinor: number;
+  };
+  recommendation: { refundMinor: number; releaseMinor: number };
+  attempt: {
+    attemptId: string | null;
+    matchedBy: 'token' | 'evse-time' | 'none';
+    status: string | null;
+    failureReason: string | null;
+    energyWh: number | null;
+    evseId: number | null;
+    decidedAt: string | null;
+  };
+  placedAt: string;
+  deadline: string;
+  policyVersion: string;
+  revision: number;
+  evidence: { paymentEventIds: string[]; chargerEventSeqs: number[] };
+};
 export type Port = {
   evseId: number;
   state: 'Up' | 'Down' | 'Offline' | 'Unknown';
@@ -159,6 +199,13 @@ export const api = {
       )
     ).failures,
   nevi: (r: Range) => get<Nevi>(`/v1/compliance/nevi?${q(r)}`),
+  paymentSummary: (r: Range) => get<PaymentSummary>(`/v1/payments/summary?${q(r)}`),
+  paymentFindings: async (r: Range, o: { chargerId?: string; limit?: number } = {}) =>
+    (
+      await get<{ findings: PaymentFinding[] }>(
+        `/v1/payments/findings?${q(r)}&limit=${o.limit ?? 200}${o.chargerId ? `&chargerId=${encodeURIComponent(o.chargerId)}` : ''}`,
+      )
+    ).findings,
   ports: async (id: string) =>
     (await get<{ ports: Port[] }>(`/v1/chargers/${encodeURIComponent(id)}/ports`)).ports,
 };

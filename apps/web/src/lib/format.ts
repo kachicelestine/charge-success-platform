@@ -92,3 +92,50 @@ export const countedRows = (counted: Readonly<Record<string, number>>): { label:
     : Object.entries(counted)
         .map(([reason, value]) => ({ label: COUNTED[reason] ?? reason, value }))
         .sort((x, y) => y.value - x.value);
+
+/** The payment rules in the order payment-assurance applies them, named for an operator. */
+export const PAYMENT_KINDS: Record<string, string> = {
+  DoubleHold: 'Card held twice',
+  ChargedForFailedAttempt: 'Charged for a failed attempt',
+  CaptureExceedsHold: 'Captured more than the hold',
+  StaleHold: 'Hold not settled',
+};
+export const paymentKindLabel = (k: string) => PAYMENT_KINDS[k] ?? k;
+/** How a hold was tied to the attempt it paid for. */
+export const MATCHED_BY: Record<string, string> = {
+  token: 'by card token',
+  'evse-time': 'by port and time',
+  none: 'no attempt found',
+};
+export const matchedLabel = (m: string) => MATCHED_BY[m] ?? m;
+
+/**
+ * Whole minor units as money: 77300 GBP is "£773.00". The currency's own decimals decide the
+ * divisor, so 500 JPY is "JP¥500".
+ */
+export const money = (minor: number, currency: string): string => {
+  const f = new Intl.NumberFormat('en-GB', { style: 'currency', currency });
+  return f.format(minor / 10 ** (f.resolvedOptions().maximumFractionDigits ?? 2));
+};
+/** Every currency's amount, joined: "£773.00", or "£12.00 + €4.50"; a dash when there is none. */
+export const moneyList = (amounts: readonly { readonly currency: string; readonly minor: number }[]) =>
+  amounts.length === 0 ? '—' : amounts.map((a) => money(a.minor, a.currency)).join(' + ');
+/** What an open finding asks the operator to do: "Refund £2.00", "Release £50.00", or both. */
+export const recommendationLabel = (r: { refundMinor: number; releaseMinor: number }, currency: string) => {
+  const parts = [
+    ...(r.refundMinor > 0 ? [`Refund ${money(r.refundMinor, currency)}`] : []),
+    ...(r.releaseMinor > 0 ? [`Release ${money(r.releaseMinor, currency)}`] : []),
+  ];
+  return parts.length === 0 ? 'Nothing to move' : parts.join(', ');
+};
+/** The open findings by kind, largest first; none when nothing is open, so the chart shows its empty state. */
+export const paymentKindRows = (s: {
+  readonly open: number;
+  readonly byKind: readonly { readonly kind: string; readonly open: number }[];
+}): { label: string; value: number }[] =>
+  s.open === 0
+    ? []
+    : s.byKind
+        .filter((k) => k.open > 0)
+        .map((k) => ({ label: paymentKindLabel(k.kind), value: k.open }))
+        .sort((x, y) => y.value - x.value);

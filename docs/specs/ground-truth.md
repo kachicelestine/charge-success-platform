@@ -221,7 +221,7 @@ thing wrong, recorded in its **ledger**, which only the verifier reads:
 | `doubleTap` | A charge that started | A second hold seconds after the first, never settled | `DoubleHold` on the second hold: release it |
 | `chargedForNothing` | A failed attempt that delivered nothing (not a timeout) | Captures a fifth of the hold, releases the rest | `ChargedForFailedAttempt`: refund the capture |
 | `overCapture` | A charge that delivered energy | Captures more than it authorised | `CaptureExceedsHold`: refund the excess |
-| `neverReleased` | Any approved payment but a timeout | Captures the price, never releases the rest | `StaleHold`: release what is held |
+| `neverReleased` | Any approved payment but a timeout, if the price leaves part of the hold | Captures the price, never releases the rest | `StaleHold`: release what is held |
 | `paymentTimeout` | `authTimeout` | The card was approved but the charger never heard; nothing is settled | `StaleHold`: release the hold |
 
 A finding is right only with the right kind, the right money and `Open`, matched to an attempt on

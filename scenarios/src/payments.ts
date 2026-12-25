@@ -46,8 +46,11 @@ const DECLINED: ReadonlySet<Behavior> = new Set<Behavior>(['authRejected', 'tapR
 /** Whether the attempt a hold pays for fails: the last one the behaviour makes (simulation truth). */
 const fails = (b: Behavior): boolean => EXPECTED[b].at(-1)?.status === 'Failed';
 
-/** Where a fault can happen at all. */
-const applies = (f: PaymentFault, m: ManifestEntry): boolean => {
+/** What the provider captures for the energy an intent delivered, in minor units. */
+const priceOf = (spec: PaymentsSpec, wh: number): number => Math.round((wh * spec.pricePerKwhMinor) / 1_000);
+
+/** Where a fault can happen at all, and leave money a finding can name. */
+const applies = (spec: PaymentsSpec, f: PaymentFault, m: ManifestEntry): boolean => {
   switch (f) {
     case 'doubleTap':
       return STARTS_TRANSACTION.has(m.behavior);
@@ -56,7 +59,8 @@ const applies = (f: PaymentFault, m: ManifestEntry): boolean => {
     case 'overCapture':
       return m.energyWh > 0;
     case 'neverReleased':
-      return m.behavior !== 'authTimeout';
+      // Something must be left to release: a charge whose price takes the whole hold leaves none.
+      return m.behavior !== 'authTimeout' && priceOf(spec, m.energyWh) < spec.holdMinor;
     case 'paymentTimeout':
       return m.behavior === 'authTimeout';
   }
@@ -87,7 +91,6 @@ export const simulatePayments = (
   const facts: Fact[] = [];
   let holds = 0;
   const nextRef = () => `pay_${fnv1a64(`${chargerSeed}:${chargerId}:${++holds}`)}`;
-  const price = (wh: number) => Math.round((wh * spec.pricePerKwhMinor) / 1_000);
 
   for (const m of manifest) {
     if (m.chargerId !== chargerId || m.token === null || DECLINED.has(m.behavior)) continue;
@@ -111,7 +114,7 @@ export const simulatePayments = (
       facts.push({ type: 'HoldIncreased', paymentRef: ref, at: placedAt + 2 * MIN, amountMinor: more });
       authorised += more;
     }
-    const cost = Math.min(price(m.energyWh), authorised);
+    const cost = Math.min(priceOf(spec, m.energyWh), authorised);
     let captured = 0;
     let released = 0;
     switch (fault) {
@@ -185,7 +188,7 @@ const pickFault = (spec: PaymentsSpec, m: ManifestEntry, draw: number): PaymentF
   let r = draw;
   for (const f of PROVIDER_FAULTS) {
     const p = spec.faults[f] ?? 0;
-    if (!applies(f, m)) continue;
+    if (!applies(spec, f, m)) continue;
     if (r < p) return f;
     r -= p;
   }

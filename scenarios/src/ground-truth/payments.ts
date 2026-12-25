@@ -73,7 +73,10 @@ export type PaymentGrade = {
   readonly falseFindings: number;
   /** Findings on payment references the provider never issued. Must be 0. */
   readonly strangers: number;
-  /** Money the right findings recommend, in minor units: what the faults took or still hold. */
+  /**
+   * Money the faults took or still hold, in minor units: what every injected fault's right finding
+   * recommends, whether or not it was found.
+   */
   readonly atIssue: Recommendation;
   /** Every fault found, and nothing else flagged. */
   readonly perfect: boolean;
@@ -110,6 +113,9 @@ export const gradePayments = (
     }
     const g = byFault[e.fault];
     g.injected++;
+    const want = expectedRecommendation(e);
+    atIssue.refundMinor += want.refundMinor;
+    atIssue.releaseMinor += want.releaseMinor;
     if (f === undefined) {
       g.missed++;
       continue;
@@ -118,7 +124,6 @@ export const gradePayments = (
       g.wrongKind++;
       continue;
     }
-    const want = expectedRecommendation(e);
     const got = f.recommendation;
     if (
       got.refundMinor !== want.refundMinor ||
@@ -133,8 +138,6 @@ export const gradePayments = (
       continue;
     }
     g.found++;
-    atIssue.refundMinor += want.refundMinor;
-    atIssue.releaseMinor += want.releaseMinor;
   }
   const strangers = standing.size;
   const perfect =

@@ -106,8 +106,22 @@ describe('the simulated card-payment provider', () => {
       if (e.fault === 'chargedForNothing') expect(fails(e) && e.behavior !== 'authTimeout').toBe(true);
       if (e.fault === 'overCapture') expect(e.capturedMinor).toBeGreaterThan(e.authorisedMinor);
       if (e.fault === 'paymentTimeout') expect(e.behavior).toBe('authTimeout');
+      if (e.fault === 'neverReleased') expect(e.capturedMinor).toBeLessThan(e.authorisedMinor);
     }
     for (const f of PROVIDER_FAULTS) expect(run.ledger.some((e) => e.fault === f)).toBe(true);
+  });
+
+  it('never leaves a hold unreleased where the price took all of it', () => {
+    // A hold smaller than most charges cost: only the cheap ones can have money left to release.
+    const small = { ...PAYMENTS, holdMinor: 300, faults: { neverReleased: 1 } };
+    const plan = planFleet(SPEC)[0];
+    if (!plan) throw new Error('a fleet');
+    const mine = run.manifest.filter((m) => m.chargerId === plan.chargerId);
+    const { ledger } = simulatePayments(small, plan.seed, plan.chargerId, mine, run.pipeline.hashToken);
+    const unreleased = ledger.filter((e) => e.fault === 'neverReleased');
+    expect(unreleased.length).toBeGreaterThan(0);
+    for (const e of unreleased) expect(e.capturedMinor).toBeLessThan(e.authorisedMinor);
+    expect(ledger.some((e) => e.fault === null && e.capturedMinor === e.authorisedMinor)).toBe(true);
   });
 });
 
@@ -125,6 +139,15 @@ describe('who pays, end to end through payment-assurance', () => {
     }
     expect(g.perfect).toBe(true);
     expect([...run.pipeline.stores.payments.payments.values()].every((s) => s.lateFacts === 0)).toBe(true);
+  });
+
+  it('counts the money a missed fault holds in the truth, and is not perfect', () => {
+    const e = run.ledger.find((x) => x.fault === 'neverReleased');
+    if (!e) throw new Error('a neverReleased hold');
+    const g = gradePayments([e], []);
+    expect(g.byFault.neverReleased).toMatchObject({ injected: 1, found: 0, missed: 1 });
+    expect(g.atIssue).toEqual({ refundMinor: 0, releaseMinor: e.authorisedMinor - e.capturedMinor });
+    expect(g.perfect).toBe(false);
   });
 
   it('serves the money at issue the grader expects', async () => {
